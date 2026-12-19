@@ -1,0 +1,436 @@
+"""Moteurs de calcul externes : xtb, PySCF, AutoDock Vina, smina, Meeko, PDBFixer, OpenMM, OpenFF, MDTraj.
+
+Tout est EMBARQUÉ dans l'installeur : le dossier « engines » est posé à côté de Lilian.exe et contient un environnement
+Python complet (conda-forge + roues PyPI) plus les exécutables de docking. **Il n'y a aucun bouton « installer » dans
+l'application** : rien à télécharger, rien à configurer, tout fonctionne hors ligne.
+
+`install()` ne subsiste que pour celui qui lance Lilian depuis les sources sans dossier « engines » ; c'est alors
+`tools/build_engines.py` qui fait le travail, exactement comme en compilation.
+"""
+import glob
+import json
+import os
+import shutil
+import subprocess
+import sys
+import urllib.request
+from pathlib import Path
+from typing import Callable, Dict, List, Optional
+
+IS_WIN = os.name == "nt"
+NO_WINDOW = 0x08000000 if IS_WIN else 0
+MAMBA_URL = ("https://github.com/mamba-org/micromamba-releases/releases/latest/download/"
+             + ("micromamba-win-64" if IS_WIN else "micromamba-linux-64"))
+# Secours pour un lancement depuis les sources. La vraie construction est tools/build_engines.py, qui résout
+# tout d'un coup : installer les paquets un par un dans un environnement déjà peuplé par pip casse le solveur.
+PACKAGES = ["numpy", "scipy", "xtb", "smina", "openbabel", "openmm", "pdbfixer", "openff-toolkit", "meeko", "mdtraj"]
+# lxml : exigé par openmmforcefields pour écrire le modèle de résidu du ligand (`convert_system_to_ffxml`
+# l'importe), mais absent de ses dépendances puisqu'on l'installe avec --no-deps. Sans lui, la préparation
+# d'une dynamique avec ligand s'arrête sur « ModuleNotFoundError: No module named 'lxml' », après la
+# solvatation, c'est-à-dire après plusieurs minutes. Licence BSD à trois clauses : libre, redistribuable.
+PIP_PACKAGES = ["pyscf", "dftd3", "geometric", "pyscf-properties", "tinydb", "validators",
+                "importlib_resources", "lxml"]
+# Installés dans un SECOND appel, avec --no-deps : openmmforcefields n'est pas sur PyPI, et son paquet
+# conda déclare « ambertools » en dépendance dure alors qu'AmberTools n'a aucun binaire Windows. Le code
+# dont Lilian se sert — le générateur SMIRNOFF — ne l'appelle jamais. Sans ce contournement, la dynamique
+# avec ligand reste impossible sous Windows. Licence MIT. Voir tools/build_engines.py.
+PIP_NODEPS = ["https://github.com/openmm/openmmforcefields/archive/refs/tags/0.16.0.tar.gz"]
+
+
+def bundled_root() -> Path:
+    """Dossier `engines` placé À CÔTÉ de Lilian par l'installeur (moteurs embarqués : aucune installation ni Internet)."""
+    if getattr(sys, "frozen", False):
+        base = Path(sys.executable).resolve().parent
+    else:
+        base = Path(__file__).resolve().parents[2]
+    return base / "engines"
+
+
+def is_bundled() -> bool:
+    return (bundled_root() / "env").exists() and not os.environ.get("LILIAN_ENGINES")
+
+
+def root() -> Path:
+    base = os.environ.get("LILIAN_ENGINES")
+    if base:
+        return Path(base)
+    if (bundled_root() / "env").exists():
+        return bundled_root()
+    if IS_WIN:
+        return Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "Lilian" / "engines"
+    return Path.home() / ".local" / "share" / "Lilian" / "engines"
+
+
+def env_dir() -> Path:
+    return root() / "env"
+
+
+def mamba_exe() -> Path:
+    return root() / ("micromamba.exe" if IS_WIN else "micromamba")
+
+
+def _first(paths: List[Path]) -> Optional[Path]:
+    for p in paths:
+        if p.exists():
+            return p
+    return None
+
+
+def xtb_exe() -> Optional[Path]:
+    e = env_dir()
+    found = _first([e / "Library" / "bin" / "xtb.exe", e / "Scripts" / "xtb.exe", e / "bin" / "xtb"])
+    if found:
+        return found
+    w = shutil.which("xtb")
+    return Path(w) if w else None
+
+
+def vina_exe() -> Optional[Path]:
+    r = root() / "vina" / ("vina.exe" if IS_WIN else "vina")
+    if r.exists():
+        return r
+    w = shutil.which("vina")
+    return Path(w) if w else None
+
+
+def smina_exe() -> Optional[Path]:
+    """smina : fork libre d'AutoDock Vina (Apache-2.0), installé par conda-forge dans l'environnement."""
+    e = env_dir()
+    found = _first([e / "Library" / "bin" / ("smina.exe" if IS_WIN else "smina"),
+                    e / "Scripts" / "smina.exe", e / "bin" / "smina"])
+    if found:
+        return found
+    w = shutil.which("smina")
+    return Path(w) if w else None
+
+
+def python_exe() -> Optional[Path]:
+    e = env_dir()
+    return _first([e / "python.exe", e / "bin" / "python"])
+
+
+def pyscf_ok() -> bool:
+    return _has_module("pyscf") and python_exe() is not None
+
+
+def _has_module(name: str) -> bool:
+    e = env_dir()
+    name = name.replace(".", "/")
+    pats = [str(e / "Lib" / "site-packages" / name), str(e / "lib" / "python3*" / "site-packages" / name)]
+    return any(glob.glob(p) for p in pats)
+
+
+def status() -> Dict[str, bool]:
+    """Composants présents. Clés utilisées par l'interface pour griser ce qui manque."""
+    return {"xtb": xtb_exe() is not None, "pyscf": pyscf_ok(),
+            "d3": _has_module("dftd3"), "geometric": _has_module("geometric"), "nmr": _has_module("pyscf/prop"),
+            "vina": vina_exe() is not None or _has_module("vina"),
+            "smina": smina_exe() is not None,
+            "meeko": _has_module("meeko"), "pdbfixer": _has_module("pdbfixer"), "openmm": _has_module("openmm"),
+            "openff": _has_module("openff/toolkit"), "interchange": _has_module("openff/interchange"),
+            "mdtraj": _has_module("mdtraj"),
+            # Les deux maillons de la dynamique AVEC LIGAND, qui manquaient à cette liste : le test
+            # d'environnement les affichait donc toujours « ABSENT », et l'absence réelle de lxml ne se
+            # découvrait qu'après la solvatation, plusieurs minutes plus tard.
+            "openmmforcefields": _has_module("openmmforcefields"),
+            "lxml": _has_module("lxml"),
+            "nagl": _has_module("openff/nagl"),
+            "openbabel": _has_module("openbabel") or bool(_first([env_dir() / "Library" / "bin" / "obabel.exe",
+                                                                  env_dir() / "bin" / "obabel"]))}
+
+
+_PROBE_CACHE: Dict[str, Dict[str, str]] = {}
+
+
+def probe_modules(names: List[str], force: bool = False) -> Dict[str, str]:
+    """Essaie VRAIMENT d'importer chaque module dans le Python des moteurs. Renvoie {nom: "" si OK, sinon erreur}.
+
+    `status()` se contente de regarder si le dossier du paquet existe. C'est rapide, mais un paquet présent
+    n'est pas un paquet importable : OpenMM, par exemple, se charge par des DLL qui ne sont trouvées que si le
+    dossier de l'environnement est dans le chemin de recherche. Un utilisateur recevait « openMM introuvable »
+    alors que le dossier était bien là — le message désignait la mauvaise cause et ne donnait aucune piste.
+    Ici, on importe pour de bon, dans le même environnement que les calculs, et on remonte l'erreur exacte.
+    Le résultat est mis en cache : l'appel coûte un lancement de Python.
+    """
+    todo = [n for n in names if force or n not in _PROBE_CACHE]
+    if todo:
+        py = python_exe()
+        if py is None:
+            for n in todo:
+                _PROBE_CACHE[n] = "Python des moteurs absent (compilation sans moteurs)"
+        else:
+            code = ("import json,importlib\nout={}\n"
+                    "for n in %r:\n"
+                    "    try:\n        importlib.import_module(n)\n        out[n]=''\n"
+                    "    except Exception as e:\n        out[n]='%%s: %%s'%%(type(e).__name__,str(e).splitlines()[0][:200])\n"
+                    "print('LILIANPROBE'+json.dumps(out))" % (todo,))
+            from lilian.engines.preamble import PREAMBLE
+            try:
+                r = subprocess.run([str(py), "-c", PREAMBLE + "\n" + code], capture_output=True, text=True,
+                                   timeout=180, env=child_env(), cwd=str(root()))
+                line = [l for l in (r.stdout or "").splitlines() if l.startswith("LILIANPROBE")]
+                got = json.loads(line[-1][11:]) if line else {}
+            except Exception as e:
+                got = {}
+                for n in todo:
+                    _PROBE_CACHE[n] = "%s: %s" % (type(e).__name__, str(e)[:160])
+            for n in todo:
+                if n in got:
+                    _PROBE_CACHE[n] = got[n]
+                elif n not in _PROBE_CACHE:
+                    _PROBE_CACHE[n] = "import impossible (le Python des moteurs n'a rien répondu)"
+    return {n: _PROBE_CACHE.get(n, "") for n in names}
+
+
+def child_env(extra: Optional[Dict[str, str]] = None) -> Dict[str, str]:
+    """Variables d'environnement pour lancer les moteurs (DLL de l'environnement dans le PATH)."""
+    env = dict(os.environ)
+    e = env_dir()
+    # Dossiers où chercher les DLL. Les quatre premiers sont la disposition conda habituelle ; les suivants
+    # ont été ajoutés parce qu'« ImportError: DLL load failed while importing openmm » persistait malgré eux.
+    # OpenMM pose ses bibliothèques à DEUX endroits : le cœur dans Library/bin ou Library/lib, et les
+    # extensions compilées dans le dossier du paquet lui-même, sous site-packages/openmm. Si ce dernier n'est
+    # pas dans le chemin de recherche, le module s'importe à moitié et échoue sans nommer le fichier manquant.
+    dirs = [e, e / "Library" / "bin", e / "Library" / "mingw-w64" / "bin", e / "Library" / "usr" / "bin",
+            e / "Library" / "lib", e / "Scripts", e / "bin"]
+    for sp in (e / "Lib" / "site-packages", e / "lib" / "site-packages"):
+        if sp.exists():
+            dirs.append(sp)
+            for pkg in ("openmm", "openmm/lib", "pdbfixer"):
+                d = sp / pkg
+                if d.exists():
+                    dirs.append(d)
+            try:
+                dirs.extend(sorted(d for d in sp.glob("*.libs") if d.is_dir()))
+            except Exception:
+                pass
+    # Et surtout : on CHERCHE où se trouve réellement la bibliothèque d'OpenMM au lieu de parier sur une
+    # disposition. Les paquets ne la posent pas tous au même endroit selon qu'ils viennent de conda-forge,
+    # d'un wheel ou d'une compilation locale ; une liste fixe finit toujours par manquer un cas, et l'erreur
+    # qui en résulte ne nomme aucun fichier. La recherche est faite une fois, puis mise en cache.
+    dirs.extend(found_lib_dirs())
+    env["PATH"] = os.pathsep.join(str(d) for d in dirs if d.exists()) + os.pathsep + env.get("PATH", "")
+    env.setdefault("OMP_STACKSIZE", "256M")
+    env["CONDA_PREFIX"] = str(e)
+    env["CONDA_DLL_SEARCH_MODIFICATION_ENABLE"] = "1"          # Python conda/Windows : recherche des DLL via PATH
+    env["LILIAN_DLLS"] = os.pathsep.join(str(d) for d in dirs if d.exists())
+    if extra:
+        env.update(extra)
+    return env
+
+
+_LIB_DIRS: Optional[List[Path]] = None
+
+
+def found_lib_dirs() -> List[Path]:
+    """Dossiers de l'environnement qui contiennent une bibliothèque partagée des moteurs. Cherché une fois."""
+    global _LIB_DIRS
+    if _LIB_DIRS is None:
+        e = env_dir()
+        out: List[Path] = []
+        if e.exists():
+            for pat in ("**/OpenMM.dll", "**/libOpenMM*.so*", "**/libOpenMM*.dylib",
+                        "**/OpenMMPME*.dll", "**/libOpenMMPME*.so*"):
+                try:
+                    for f in e.glob(pat):
+                        if f.parent not in out:
+                            out.append(f.parent)
+                except Exception:
+                    pass
+        _LIB_DIRS = out[:12]
+    return list(_LIB_DIRS)
+
+
+def dll_report() -> str:
+    """Où se trouvent les bibliothèques d'OpenMM dans cette installation, et quels dossiers sont cherchés.
+
+    Quand l'import échoue, Windows ne dit PAS quel fichier manque. Ce rapport répond à la seule question
+    utile : la bibliothèque est-elle là, et le dossier qui la contient est-il dans le chemin de recherche ?
+    """
+    e = env_dir()
+    lines = []
+    found = []
+    try:
+        for pat in ("**/OpenMM.dll", "**/libOpenMM*.so*", "**/libOpenMM*.dylib"):
+            found.extend(str(f.parent) for f in e.glob(pat))
+    except Exception as exc:
+        lines.append("recherche impossible : %s" % exc)
+    searched = child_env().get("LILIAN_DLLS", "").split(os.pathsep)
+    if found:
+        lines.append("bibliothèque OpenMM trouvée dans : " + ", ".join(sorted(set(found))[:4]))
+        missing = [d for d in sorted(set(found)) if d not in searched]
+        if missing:
+            lines.append("ATTENTION : ce(s) dossier(s) ne sont PAS dans le chemin de recherche : "
+                         + ", ".join(missing))
+    else:
+        lines.append("aucune bibliothèque OpenMM trouvée dans %s : le paquet est absent ou incomplet." % e)
+    lines.append("dossiers cherchés : " + ", ".join(d for d in searched if d))
+    return "\n".join(lines)
+
+
+def run_stream(cmd: List[str], log: Callable[[str], None], cwd=None, env=None,
+               cancel: Optional[Callable[[], bool]] = None, holder: Optional[list] = None) -> int:
+    """Lance une commande, envoie chaque ligne à `log`, renvoie le code de retour (−15 si annulé)."""
+    p = subprocess.Popen(cmd, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                         stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace",
+                         creationflags=NO_WINDOW)
+    if holder is not None:
+        holder[:] = [p]
+    for line in p.stdout:
+        log(line.rstrip("\n"))
+        if cancel and cancel():
+            p.terminate()
+            p.wait()
+            return -15
+    return p.wait()
+
+
+def download_mamba(log: Callable[[str], None]) -> Path:
+    dest = mamba_exe()
+    if dest.exists():
+        return dest
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    log(f"Téléchargement de micromamba : {MAMBA_URL}")
+    tmp = dest.with_suffix(".part")
+    urllib.request.urlretrieve(MAMBA_URL, tmp)
+    tmp.replace(dest)
+    if not IS_WIN:
+        dest.chmod(0o755)
+    return dest
+
+
+def install(log: Callable[[str], None], packages: Optional[List[str]] = None,
+            cancel: Optional[Callable[[], bool]] = None) -> int:
+    """Crée (ou complète) l'environnement des moteurs. Renvoie 0 si tout va bien."""
+    packages = packages or PACKAGES
+    if is_bundled():
+        log("Les moteurs sont déjà inclus dans Lilian : rien à installer.")
+        return 0
+    try:
+        mamba = download_mamba(log)
+    except Exception as e:
+        log(f"ERREUR : téléchargement de micromamba impossible ({e}). Vérifie ta connexion Internet.")
+        return 1
+    root().mkdir(parents=True, exist_ok=True)
+    env = env_dir()
+    verb = "install" if env.exists() else "create"
+    cmd = [str(mamba), verb, "-y", "-r", str(root() / "mamba"), "-p", str(env), "-c", "conda-forge",
+           "--override-channels"] + (["python=3.12"] if verb == "create" else []) + packages
+    log("Commande : " + " ".join(cmd))
+    rc = run_stream(cmd, log, cancel=cancel)
+    if rc != 0:
+        return rc
+    py = python_exe()
+    if py:                                              # PySCF et ses compléments viennent de PyPI (roues Windows)
+        log("Installation des paquets PyPI : " + ", ".join(PIP_PACKAGES))
+        rc = run_stream([str(py), "-m", "pip", "install", "--no-input"] + PIP_PACKAGES, log, cancel=cancel)
+        if rc == 0 and PIP_NODEPS:
+            log("Installation d'openmmforcefields (archive GitHub, sans ses dépendances)")
+            run_stream([str(py), "-m", "pip", "install", "--no-input", "--no-deps"] + PIP_NODEPS,
+                       log, cancel=cancel)
+    return rc
+
+
+def diagnostic() -> str:
+    """Relevé BRUT de ce que contient réellement le dossier des moteurs.
+
+    C'est le texte à copier-coller quand quelque chose manque : il dit où Lilian cherche, ce qu'il trouve, et ce qui
+    est dans site-packages. Sans ça, un « ✘ » n'apprend rien.
+    """
+    lines = [f"Lilian cherche ses moteurs dans : {root()}",
+             f"  dossier présent        : {'oui' if root().exists() else 'NON'}",
+             f"  environnement (env)    : {'oui' if env_dir().exists() else 'NON'}  -> {env_dir()}",
+             f"  python du moteur       : {python_exe() or 'ABSENT'}",
+             f"  moteurs embarqués      : {'oui' if is_bundled() else 'non (lancement depuis les sources ?)'}",
+             f"  LILIAN_ENGINES         : {os.environ.get('LILIAN_ENGINES', '(non défini)')}",
+             "",
+             "Exécutables attendus :",
+             f"  xtb   : {xtb_exe() or 'ABSENT'}",
+             f"  vina  : {vina_exe() or 'ABSENT'}   (cherché dans {root() / 'vina'})",
+             f"  smina : {smina_exe() or 'ABSENT'}",
+             ""]
+    for label, d in (("Contenu de engines/", root()), ("Contenu de engines/env/", env_dir()),
+                     ("Contenu de engines/vina/", root() / "vina"),
+                     ("Exécutables de env/Library/bin/", env_dir() / "Library" / "bin")):
+        if not d.exists():
+            lines.append(f"{label} : dossier absent")
+            continue
+        try:
+            names = sorted(p.name for p in d.iterdir())
+        except OSError as e:
+            lines.append(f"{label} : illisible ({e})")
+            continue
+        if label.startswith("Exécutables"):
+            names = [n for n in names if n.lower().endswith(".exe")] or names
+        lines.append(f"{label} ({len(names)} entrées) : " + ", ".join(names[:60]) +
+                     (" …" if len(names) > 60 else ""))
+    site = None
+    for cand in (env_dir() / "Lib" / "site-packages",):
+        if cand.exists():
+            site = cand
+    if site is None:
+        for cand in glob.glob(str(env_dir() / "lib" / "python3*" / "site-packages")):
+            site = Path(cand)
+    lines.append("")
+    if site is None:
+        lines.append("site-packages : INTROUVABLE (l'environnement n'a pas été construit)")
+    else:
+        try:
+            pkgs = sorted(p.name for p in site.iterdir() if not p.name.endswith((".dist-info", ".pth")))
+        except OSError as e:
+            pkgs = [f"(illisible : {e})"]
+        lines.append(f"site-packages : {site}")
+        lines.append(f"  {len(pkgs)} entrées : " + ", ".join(pkgs[:80]) + (" …" if len(pkgs) > 80 else ""))
+    rep = root() / "BUILD_REPORT.txt"
+    lines.append("")
+    if rep.exists():
+        lines.append("--- BUILD_REPORT.txt (écrit à la compilation) ---")
+        lines.append(rep.read_text(encoding="utf-8", errors="replace")[:6000])
+    else:
+        lines.append("BUILD_REPORT.txt ABSENT du dossier des moteurs : la construction des moteurs n'est pas allée "
+                     "jusqu'au bout, ou le fichier n'a pas été copié dans l'installeur. "
+                     "Regarde l'artefact « Lilian-build-logs » de la compilation GitHub.")
+    return "\n".join(lines)
+
+
+def versions(with_pyscf: bool = True) -> Dict[str, str]:
+    out: Dict[str, str] = {}
+    s = smina_exe()
+    if s:
+        try:
+            r = subprocess.run([str(s), "--version"], capture_output=True, text=True, env=child_env(),
+                               stdin=subprocess.DEVNULL, creationflags=NO_WINDOW, timeout=60)
+            out["smina"] = (r.stdout or r.stderr).strip().splitlines()[0][:70] if (r.stdout or r.stderr) else "?"
+        except Exception:
+            out["smina"] = "?"
+    v = vina_exe()
+    if v:
+        out["vina"] = str(v.name) + " (exécutable embarqué)"
+    x = xtb_exe()
+    if x:
+        try:
+            r = subprocess.run([str(x), "--version"], capture_output=True, text=True, env=child_env(),
+                               stdin=subprocess.DEVNULL, creationflags=NO_WINDOW, timeout=60)
+            for line in (r.stdout + r.stderr).splitlines():
+                if "version" in line.lower():
+                    out["xtb"] = line.strip()
+                    break
+        except Exception:
+            out["xtb"] = "?"
+    py = python_exe()
+    if with_pyscf and py and pyscf_ok():
+        code = ("import json;d={}\n"
+                "for n in ('pyscf','rdkit','openmm','meeko','mdtraj','openff.toolkit','dftd3'):\n"
+                "    try:\n"
+                "        m=__import__(n); d[n]=getattr(m,'__version__','?')\n"
+                "    except Exception as e:\n"
+                "        d[n]='absent'\n"
+                "print(json.dumps(d))")
+        try:
+            r = subprocess.run([str(py), "-c", code], capture_output=True, text=True, env=child_env(),
+                               stdin=subprocess.DEVNULL, creationflags=NO_WINDOW, timeout=180)
+            import json as _json
+            out.update(_json.loads(r.stdout.strip().splitlines()[-1]))
+        except Exception:
+            out["pyscf"] = "?"
+    return out

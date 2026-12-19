@@ -1,0 +1,2130 @@
+"""Journal des versions de Lilian et relevé des logiciels tiers.
+
+Deux raisons d'avoir ce fichier plutôt qu'un texte noyé dans l'interface :
+
+1. **retrouver précisément ce qui a été fait** à chaque étape — y compris ce qui a été retiré et pourquoi ;
+2. **citer correctement les auteurs** de chaque logiciel employé, avec sa licence et sa référence.
+
+L'onglet Info affiche les deux tels quels. À chaque modification du logiciel on ajoute une entrée en tête de
+`CHANGELOG`, et tout logiciel ajouté ou retiré est répercuté dans `SOFTWARE`.
+"""
+from dataclasses import dataclass, field
+from typing import List, Tuple
+
+
+@dataclass
+class Release:
+    version: str
+    date: str
+    title: str
+    added: List[str] = field(default_factory=list)
+    changed: List[str] = field(default_factory=list)
+    fixed: List[str] = field(default_factory=list)
+    removed: List[str] = field(default_factory=list)
+    limits: List[str] = field(default_factory=list)      # ce qui N'EST PAS fait, et pourquoi
+
+
+@dataclass
+class Software:
+    name: str
+    version: str                 # « embarqué » quand la version est celle de la compilation
+    licence: str
+    authors: str
+    reference: str
+    role: str
+    bundled: bool = True
+
+
+# ----------------------------------------------------------------------------- logiciels tiers
+SOFTWARE: List[Software] = [
+    Software("RDKit", "voir Info", "BSD-3-Clause", "Greg Landrum et collaborateurs",
+             "G. Landrum et al., RDKit: Open-source cheminformatics, https://www.rdkit.org",
+             "dessin 2D, perception chimique, MMFF94/UFF, conformères ETKDGv3, SMILES, descripteurs, PAINS"),
+    Software("Qt for Python (PySide6)", "voir Info", "LGPL-3.0", "The Qt Company et le projet Qt",
+             "https://doc.qt.io/qtforpython/", "toute l'interface graphique"),
+    Software("NumPy", "voir Info", "BSD-3-Clause", "Charles R. Harris et collaborateurs",
+             "C. R. Harris et al., Nature 2020, 585, 357–362", "calcul numérique (géométrie, grilles, maillages)"),
+    Software("SciPy", "voir Info", "BSD-3-Clause", "Pauli Virtanen et collaborateurs",
+             "P. Virtanen et al., Nat. Methods 2020, 17, 261–272", "racine carrée de matrice (charges de Löwdin)"),
+    Software("xtb", "6.8.0", "LGPL-3.0", "Stefan Grimme, Christoph Bannwarth, Sebastian Ehlert et collaborateurs",
+             "C. Bannwarth et al., WIREs Comput. Mol. Sci. 2021, 11, e1493 ; GFN2-xTB : J. Chem. Theory Comput. "
+             "2019, 15, 1652–1671", "méthodes semi-empiriques GFN-FF, GFN1-xTB, GFN2-xTB ; solvatation ALPB"),
+    Software("PySCF", "≥ 2.15", "Apache-2.0", "Qiming Sun et collaborateurs",
+             "Q. Sun et al., J. Chem. Phys. 2020, 153, 024109",
+             "HF, DFT, MP2, CCSD(T), fréquences, thermochimie, écrans RMN GIAO, solvatation PCM/COSMO"),
+    Software("pyscf-properties", "0.1.0", "Apache-2.0", "projet PySCF",
+             "https://github.com/pyscf/properties", "écrans RMN GIAO (module nmr)"),
+    Software("simple-dftd3", "1.7", "LGPL-3.0", "Sebastian Ehlert",
+             "S. Grimme et al., J. Comput. Chem. 2011, 32, 1456–1465 (D3(BJ)) ; "
+             "implémentation : https://github.com/dftd3/simple-dftd3",
+             "correction de dispersion D3(BJ), énergie et gradient ajoutés à PySCF"),
+    Software("geomeTRIC", "1.1", "BSD-3-Clause", "Lee-Ping Wang et Chenchen Song",
+             "L.-P. Wang, C. Song, J. Chem. Phys. 2016, 144, 214108",
+             "optimisation de géométrie en coordonnées internes, contraintes de distance"),
+    Software("AutoDock Vina", "1.2.5", "Apache-2.0", "Oleg Trott, Arthur J. Olson, puis Jerome Eberhardt, "
+             "Diogo Santos-Martins, Andreas F. Tillack, Stefano Forli",
+             "O. Trott, A. J. Olson, J. Comput. Chem. 2010, 31, 455–461 ; J. Eberhardt et al., J. Chem. Inf. Model. "
+             "2021, 61, 3891–3898", "docking (exécutable officiel embarqué)"),
+    Software("smina", "2020.12.10", "Apache-2.0", "David Ryan Koes, Matthew P. Baumgartner, Carlos J. Camacho",
+             "D. R. Koes et al., J. Chem. Inf. Model. 2013, 53, 1893–1904",
+             "docking des métalloprotéines : fork de Vina acceptant une fonction de score personnalisée "
+             "(c'est lui qui permet le terme de coordination métallique de Lilian)"),
+    Software("Vinardo (fonction de score)", "—", "incluse dans smina", "Rodrigo Quiroga et Marcos A. Villarreal",
+             "R. Quiroga, M. A. Villarreal, PLoS ONE 2016, 11, e0155183",
+             "fonction de score alternative proposée en mode métalloprotéine"),
+    Software("Open Babel", "3.2", "GPL-2.0", "Noel M. O'Boyle, Michael Banck et collaborateurs",
+             "N. M. O'Boyle et al., J. Cheminform. 2011, 3, 33",
+             "lecture des formats chimiques par smina (PDB, SDF, MOL2)"),
+    Software("Meeko", "0.8", "LGPL-2.1", "Forli Lab (Scripps Research)",
+             "https://github.com/forlilab/Meeko", "préparation du récepteur et du ligand en PDBQT pour Vina"),
+    Software("PDBFixer", "1.9+", "MIT", "Peter Eastman et le projet OpenMM",
+             "https://github.com/openmm/pdbfixer",
+             "complétion des structures, résidus non standard, protonation au pH demandé"),
+    Software("OpenMM", "8.6", "MIT / LGPL", "Peter Eastman, Vijay S. Pande et collaborateurs",
+             "P. Eastman et al., PLoS Comput. Biol. 2017, 13, e1005659",
+             "dynamique moléculaire, SMD, umbrella sampling"),
+    Software("OpenFF Interchange", "0.5", "MIT", "Open Force Field Initiative",
+             "https://github.com/openforcefield/openff-interchange",
+             "construction du système MD d'un ligand paramétré par SMIRNOFF (remplace openmmforcefields, qui exige "
+             "AmberTools, indisponible pour Windows)"),
+    Software("OpenFF Toolkit", "0.19", "MIT", "Open Force Field Initiative",
+             "S. Boothroyd et al., J. Chem. Theory Comput. 2023, 19, 3251–3275", "champ de force des ligands"),
+    Software("MDTraj", "1.9", "LGPL-2.1", "Robert T. McGibbon et collaborateurs",
+             "R. T. McGibbon et al., Biophys. J. 2015, 109, 1528–1532", "lecture et analyse des trajectoires"),
+Software("micromamba / conda-forge", "—", "BSD-3-Clause", "QuantStack, Mamba et la communauté conda-forge",
+             "https://github.com/mamba-org/mamba ; https://conda-forge.org",
+             "construction de l'environnement embarqué à la compilation"),
+    Software("PyInstaller", "—", "GPL-2.0 avec exception", "le projet PyInstaller",
+             "https://pyinstaller.org", "fabrication de l'exécutable Windows"),
+    Software("Inno Setup", "6", "licence Inno Setup (libre d'usage)", "Jordan Russell",
+             "https://jrsoftware.org/isinfo.php", "fabrication de l'installeur"),
+]
+
+# Logiciels dont Lilian IMITE la présentation sans en utiliser le code : à dire clairement.
+INSPIRED: List[Tuple[str, str]] = [
+    ("Avogadro 2", "M. D. Hanwell et al., J. Cheminform. 2012, 4, 17 — les outils et icônes de la vue 3D "
+                   "(navigation, crayon, gomme, sélection, déplacement, mesure) s'en inspirent. Aucun code repris."),
+    ("BIOVIA Discovery Studio Visualizer",
+     "le diagramme 2D des interactions s'inspire de sa présentation (cercles de résidus, traits pointillés colorés). "
+     "La détection et le dessin sont écrits dans Lilian ; aucun code ni aucune donnée de ce logiciel n'est utilisé, "
+     "et Lilian reste libre."),
+    ("Unreal Engine 5 (Blueprints)", "l'idée d'une chaîne de briques déplaçables à la souris, dans un canevas qu'on "
+                                     "zoome et qu'on déplace, vient de son éditeur de Blueprints."),
+]
+
+# ----------------------------------------------------------------------------- journal des versions
+CHANGELOG: List[Release] = [
+    Release(
+        "0.33.0", "2026-12-19", "Mélange alpha corrigé, figures hors processus, lxml embarqué",
+        added=[
+            "<b>Les figures sont produites dans un processus à part.</b> C'est l'étape qui alloue le "
+            "plus et qui touche le plus de code natif — grilles de plusieurs millions de points, images "
+            "de 5 000 pixels de côté, densités atomiques calculées par PySCF, dont le noyau est en C et "
+            "dont le support de Windows n'est pas officiel. Tant qu'elle se faisait dans le processus "
+            "principal, un arrêt au niveau du système emportait le logiciel ET la campagne. Le pire des "
+            "cas est désormais « cette pose n'a pas de figures », avec le code de sortie traduit dans le "
+            "journal ; la campagne continue.",
+            "<b>Le diagnostic de la vue 3D détaille les étapes</b> : envoi de la géométrie, dessin, "
+            "relecture de l'image. Cette dernière oblige la carte à terminer son travail puis à "
+            "redescendre l'image vers le processeur ; son coût suit le nombre de pixels, pas le nombre "
+            "de triangles, et c'est elle qui domine une fois le reste assaini.",
+            "<b>Le test d'environnement importe vraiment les modules</b> au lieu de les chercher sur le "
+            "disque, et il connaît enfin openmmforcefields, lxml et NAGL.",
+        ],
+        fixed=[
+            "<b>Un atome situé derrière une surface transparaissait deux fois trop.</b> Le mélange "
+            "appliquait la même formule aux quatre canaux, si bien que le canal alpha recevait α·α au "
+            "lieu de α — 0,846 au lieu de 0,92 après une paroi. L'image rendue est ensuite POSÉE sur la "
+            "molécule déjà peinte, et Qt se fie à cet alpha : mesuré, 22 niveaux de rouge en trop sur un "
+            "atome clair, et d'autant plus que le nombre de parois superposées variait — d'où les "
+            "plaques claires qui suivaient la géométrie. Le canal alpha a maintenant sa propre formule, "
+            "celle de l'opérateur « over » prémultiplié.",
+            "<b>Un disque centré sur chaque atome perdait le canal dominant du lobe</b> — turquoise au "
+            "milieu d'un lobe rouge, olive au milieu d'un bleu. C'est la signature d'un masque de "
+            "couleur partiel. Le passage qui écrit la profondeur des atomes est désormais verrouillé "
+            "deux fois : masque de couleur ET mélange ZERO × source + UN × destination, qui ne peut "
+            "rien écrire quoi qu'il arrive.",
+            "<b>La préparation d'une dynamique avec ligand s'arrêtait sur « No module named lxml »</b>, "
+            "après la solvatation. openmmforcefields en a besoin pour écrire le modèle de résidu du "
+            "ligand, mais il s'importe très bien sans : le contrôle de construction passait donc au "
+            "vert. lxml est maintenant installé sans condition et vérifié pour lui-même. Licence BSD à "
+            "trois clauses, libre et redistribuable.",
+            "<b>Pendant une rotation, la vue 3D rend aux trois quarts de la résolution</b> — 44 % de "
+            "pixels en moins à relire, pour une image qu'on ne regarde pas fixement. C'est déjà pour "
+            "cela qu'un maillage allégé y est utilisé.",
+        ],
+    ),
+    Release(
+        "0.32.0", "2026-12-19", "La carte graphique fait enfin le travail, charges du ligand, grille plafonnée",
+        added=[
+            "<b>Les charges du ligand ont trois recours, du plus fidèle au plus grossier.</b> AM1-BCC "
+            "d'abord ; puis NAGL, un réseau entraîné à reproduire AM1-BCC, qui donne le même résultat à "
+            "0,01 e près en quelques millisecondes ; puis Gasteiger, et dans ce cas le journal le dit "
+            "franchement — utilisable pour dégrossir, pas pour un résultat publiable. Ce qui a été "
+            "retenu est toujours écrit, car cela se répercute sur toutes les énergies électrostatiques.",
+            "<b>La grille de densité s'adapte à la taille de l'agrégat</b> et s'évalue par tranches.",
+        ],
+        fixed=[
+            "<b>Les orbitales ramaient parce que la carte graphique ne faisait presque rien.</b> La "
+            "géométrie lui arrivait DÉJÀ projetée à l'écran : à chaque image, le processeur "
+            "retransformait les 59 000 triangles en numpy, tournait leurs normales et assemblait un "
+            "tableau neuf — et comme ce tableau était neuf, les trois tampons de la carte étaient "
+            "réalloués et renvoyés en entier. Il ne restait à la carte que la rastérisation, la seule "
+            "partie qui ne coûtait rien. Les tableaux de la surface partent désormais tels quels, une "
+            "fois, et toute la transformation tient dans une matrice — vérifiée au millième de pixel "
+            "près contre la projection de la caméra, perspective comprise, et dont l'ordre en "
+            "profondeur est exactement celui de la caméra.",
+            "<b>Le découpage avant/arrière des surfaces est retiré.</b> Mesuré en rastérisant la même "
+            "orbitale repliée : à nombre de paquets égal il est un peu MOINS fidèle qu'un simple "
+            "dessin dans l'ordre (1,53 % d'écart contre 0,84 %), pour deux fois plus d'appels de "
+            "dessin. Les paquets sont aussi quatre fois plus gros : 27 appels par image au lieu de 420.",
+            "<b>Le cache des paquets ne servait jamais</b> : il était indexé par le dictionnaire qui "
+            "transporte le tableau, reconstruit à chaque image. Il l'est maintenant par le tableau.",
+            "<b>La préparation d'une dynamique échouait sur « No registered toolkits can provide the "
+            "capability assign_partial_charges ».</b> AM1-BCC, le défaut d'OpenFF, demande AmberTools — "
+            "aucun binaire Windows — ou OpenEye, sous licence commerciale.",
+            "<b>Le logiciel se fermait d'un coup pendant les figures</b> avec une soixantaine d'atomes "
+            "en région quantique. La grille de densité couvrait alors 25 Å de côté, soit 2,7 millions "
+            "de points demandés en une seule fois : l'allocation dépassait plusieurs gigaoctets et le "
+            "système tuait le processus sans un mot.",
+            "<b>Le journal de la dynamique est réduit de moitié</b> au profit des réglages.",
+        ],
+    ),
+    Release(
+        "0.31.0", "2026-12-18", "Surfaces sans marbrure, figures lisibles à 600 dpi, dynamique qui échoue vite",
+        added=[
+            "<b>Les figures sortent à 600 dpi</b>, résolution inscrite dans le fichier. Sans elle, un "
+            "PNG de 5 000 pixels est importé à 96 dpi par un traitement de texte, qui l'étale sur un "
+            "mètre. La vue d'isodensité, rastérisée par le processeur, est plafonnée à trois fois la "
+            "taille d'écran : elle sort plus petite en centimètres, jamais floue.",
+            "<b>Un « ? » à côté de chaque figure</b> : ce qu'elle est, à quoi elle sert, comment la "
+            "lire, et ce qu'elle ne dit pas — avec les ordres de grandeur qui permettent de juger "
+            "(ρ ≈ 0,002 pour un contact de van der Waals, 0,01 à 0,03 pour une liaison hydrogène).",
+            "<b>Le nombre de cœurs est réglable</b> pour le QTAIM ; 0 vaut automatique, c'est-à-dire "
+            "tous sauf un. Le point simple tournait sur DEUX cœurs en dur, quelle que soit la machine.",
+            "<b>Le mode comparatif montre sa liste de résidus</b> dès qu'on le choisit, en recalculant "
+            "l'union sur toutes les molécules et leurs conformères, au lieu de laisser croire que rien "
+            "n'a changé.",
+            "<b>La livraison est scindée en parties de moins de 100 fichiers</b>, la limite d'un envoi "
+            "par l'interface web de GitHub.",
+        ],
+        fixed=[
+            "<b>Les surfaces étaient marbrées de plaques plus sombres et un lobe passait encore devant "
+            "un autre.</b> Dessiner « toutes les parois arrière puis toutes les parois avant » n'est "
+            "exact que pour une forme CONVEXE ; un lobe d'orbitale ne l'est pas, et un rayon qui le "
+            "traverse coupe sa surface quatre fois ou davantage. Mesuré en rastérisant le même maillage "
+            "selon les deux schémas : l'ancien s'écartait d'un tri exact par triangle sur <b>36,5 % des "
+            "pixels</b>. Les triangles sont maintenant rangés en paquets compacts, ordonnés par "
+            "profondeur à chaque image — <b>0,1 %</b> d'écart, et rien ne repart sur la carte.",
+            "<b>L'affichage d'une surface était long.</b> Le découpage en composantes connexes demandait "
+            "scipy et jusqu'à 250 ms à chaque arrivée de maillage ; le découpage en paquets en prend 4.",
+            "<b>La dynamique divergeait encore en « Particle position is NaN ».</b> Le ligand repéré "
+            "dans le PDB partait sans ordres de liaison ni hydrogènes — un fichier PDB n'en porte pas — "
+            "et le champ de force lui donnait des paramètres qui ne correspondaient à rien. Il est "
+            "maintenant écrit explicitement en .sdf, avec ses liaisons et ses hydrogènes : c'est la "
+            "molécule montrée par « Voir le ligand détecté en 2D » qui est simulée, et son SMILES est "
+            "noté dans le journal.",
+            "<b>L'échec arrivait après de longues minutes.</b> Un système intenable se reconnaît dès la "
+            "fin de la minimisation — énergie non finie, ou deux atomes à moins de 0,05 nm — et c'est "
+            "maintenant vérifié là, en une seconde, avec le contact le plus serré indiqué dans le "
+            "journal, au lieu d'être découvert à la production.",
+            "<b>Le graphe QTAIM était illisible.</b> Les liaisons venaient des chemins de liaison, qui "
+            "ne sont pas des liaisons chimiques : il manquait celles où la densité est plate et il en "
+            "apparaissait entre atomes éloignés, d'où des carbones isolés et des C–H impossibles. Le "
+            "squelette est désormais celui des rayons covalents, les points critiques se posent "
+            "par-dessus. Le ligand est gros et cerclé de noir, le site pâle, et chaque résidu porte son "
+            "nom et son numéro (SER102, LEU55) écrits une fois au milieu de ses atomes.",
+            "<b>Le tableau était illisible dans un tableur</b> et <b>le journal de la dynamique prenait "
+            "trop de place</b> : sa hauteur baisse d'un cinquième au profit des réglages.",
+        ],
+    ),
+    Release(
+        "0.30.0", "2026-12-18", "Lobes triés un par un, région QM comparative, images dans le logiciel",
+        added=[
+            "<b>Deux modes de région quantique.</b> <i>Adaptative</i> — celle d'avant — applique le "
+            "rayon autour de chaque pose : au plus juste, au moins cher, mais deux ligands qui ne se "
+            "posent pas au même endroit se retrouvent entourés d'acides aminés différents, et leurs "
+            "énergies ne portent plus sur le même objet. <i>Comparative</i> relève les résidus proches "
+            "de CHAQUE pose puis impose l'union à toutes : même environnement pour tous, donc "
+            "comparaison franche, pour un coût nettement supérieur.",
+            "<b>Un onglet « Images ».</b> Les figures s'ouvrent dans le logiciel, pose par pose ; le "
+            "dossier reste accessible mais n'est plus obligatoire. Quand une figure manque, la galerie "
+            "dit pourquoi au lieu de laisser un vide — et les échecs sont désormais comptés dans le "
+            "compte rendu final, alors qu'ils défilaient dans un journal que personne ne relit.",
+            "<b>Le complexe quantique est écrit en .pdb</b> à côté de chaque pose, avec ses acides "
+            "aminés nommés et numérotés et les hydrogènes de rebouchage dans un résidu CAP à part. Le "
+            ".xyz ne portait ni résidu ni chaîne : l'agrégat n'y était qu'un nuage d'atomes anonymes.",
+            "<b>La jauge de chargement est un cadran</b> : un disque gris qui se remplit de bleu dans "
+            "le sens horaire, avec le pourcentage au centre.",
+            "<b>Chaque pose dit où passe son temps</b> dans le journal : nombre d'atomes quantiques "
+            "(ligand, récepteur, rebouchage), durée du point simple, durée de la topologie. « Cinq "
+            "minutes pour du CO2 » ne se discute pas tant qu'on ignore ce qui a été calculé — "
+            "l'agrégat n'est pas le ligand, et la recherche des points critiques balaie une grille "
+            "dont la taille ne dépend pas de celle du ligand.",
+        ],
+        fixed=[
+            "<b>Un lobe rouge passait derrière un lobe bleu pourtant plus loin</b>, et le maillage se "
+            "brouillait là où deux lobes se recouvrent. Le tri par profondeur portait sur les SURFACES, "
+            "or une surface d'orbitale les contient tous : le maillage positif d'une orbitale d a son "
+            "centre sur le noyau, exactement entre ses deux lobes, et trier là-dessus ne veut rien "
+            "dire. Chaque lobe est maintenant isolé à l'arrivée du maillage (22 ms pour 77 000 "
+            "triangles, une seule fois) et trié pour lui-même.",
+            "<b>Les orbitales ne cachaient les atomes qu'en leur centre.</b> Les occulteurs étaient des "
+            "points, et leur taille est plafonnée par le pilote — souvent 63 pixels. Ce sont maintenant "
+            "des quadrilatères dilatés dans le nuanceur, sans limite de taille.",
+            "<b>La dynamique divergeait sur « Particle position is NaN »</b> après des avertissements "
+            "« duplicate atom » que rien ne reliait entre eux. Quand un ligand arrive avec plusieurs "
+            "atomes portant le même nom, OpenMM n'y voit qu'un seul atome : la topologie construite est "
+            "fausse, des atomes se superposent, et les forces explosent mille lignes plus loin. Les "
+            "noms sont rendus uniques avant toute lecture du fichier, les coordonnées intactes. Le "
+            "message d'OpenMM est en outre traduit — la table ne connaissait que « Particle coordinate "
+            "is NaN », si bien que la trace Python brute remontait jusqu'à l'écran.",
+            "<b>Le tableau final était illisible dans un tableur</b> : « ligandâ€“protÃ©ine », "
+            "« molÃ©cule dessinÃ©e ». Un tableur ouvre un .csv dans l'encodage de la machine et non dans "
+            "celui du fichier. Entêtes en anglais sans accent et abrégées (BCP, RCP, CCP), valeurs "
+            "translittérées, signature UTF-8 en tête.",
+            "<b>Un benzène ressortait avec deux doubles liaisons au lieu de trois</b> dans le ligand "
+            "détecté par la dynamique. Il suffit qu'une arête du cycle soit un peu longue pour qu'elle "
+            "soit lue comme simple. La longueur de chaque arête est incertaine, mais le fait que les "
+            "six soient toutes entre 1,31 et 1,45 Å ne l'est pas : c'est la signature d'un cycle "
+            "délocalisé, et un tel cycle alterne. Tenu sur vingt-cinq molécules, liaison par liaison, "
+            "et jusqu'à ±0,06 Å de bruit sur la géométrie.",
+            "<b>Le bouton « Test QM » était en double</b> dans l'onglet de la région quantique, l'un "
+            "resté d'avant la liste des résidus.",
+            "<b>Dans la fenêtre de dynamique, le journal restait coupé</b> à l'ouverture, puis prenait "
+            "toute la place après un agrandissement. Les facteurs d'étirement d'un séparateur ne "
+            "répartissent que la place EN PLUS : les deux hauteurs sont maintenant posées une fois, en "
+            "proportion, et la poignée appartient ensuite à celui qui regarde.",
+            "<b>La fin du docking menait à l'onglet 5</b> au lieu de l'onglet 4.",
+        ],
+    ),
+    Release(
+        "0.29.0", "2026-12-18", "Docking qui retient enfin ses poses, orbitales sans à-coups",
+        added=[
+            "<b>Les ordres de liaison d'un ligand de PDB sont déduits des LONGUEURS.</b> Un fichier PDB "
+            "n'en porte aucun et ses ligands n'ont le plus souvent pas d'hydrogène : la perception "
+            "habituelle, qui raisonne sur les valences, s'arrête net. La longueur, elle, est mesurée — "
+            "une C–C de 1,39 Å est aromatique, une de 1,53 Å ne l'est pas. Le ligand détecté par la "
+            "fenêtre de dynamique revient donc avec ses doubles liaisons, ses cycles et ses NH, comme "
+            "dans l'éditeur 2D. Vérifié liaison par liaison sur vingt-cinq molécules (benzamidine, "
+            "adénine, guanosine, caféine, aspirine, sulfanilamide, phosphate…).",
+            "<b>L'exhaustivité est expliquée pour ce qu'elle est</b> : le nombre de recherches "
+            "indépendantes que lance Vina, chacune depuis une orientation tirée au sort. Ce n'est ni une "
+            "finesse de grille ni une précision d'énergie — la fonction de score ne change pas.",
+            "<b>Une poignée sépare les réglages du journal</b> dans la fenêtre de dynamique. La console "
+            "était coincée à 110 pixels : c'est pourtant là que le moteur écrit l'heure de chaque "
+            "sauvegarde, donc le moment où l'on peut quitter.",
+            "<b>Les codes de plantage de Windows sont traduits.</b> « code 3221225477 » avec un journal "
+            "muet devient « violation d'accès mémoire dans une bibliothèque native », suivi de ce qu'il "
+            "faut essayer. Le processus ayant été tué par le système avant d'écrire quoi que ce soit, "
+            "aucune trace Python n'existe : le code de sortie est la seule information disponible.",
+        ],
+        fixed=[
+            "<b>Le docking QtaiM/MM ne retenait AUCUNE pose</b>, avec un message qui ne pouvait pas "
+            "être lu : « 31 atomes au lieu de 31 ». La pose était comparée au ligand de départ ORDRE "
+            "COMPRIS, alors qu'Open Babel et Meeko réécrivent le fichier et replacent couramment les "
+            "hydrogènes en fin de liste. C'est la composition qui est désormais comparée — et le refus "
+            "donne la formule brute des deux côtés. L'ordre propre à la pose voyage avec elle jusqu'à "
+            "l'agrégat quantique, qui était l'autre moitié du problème : associer des coordonnées aux "
+            "éléments d'un autre ordre aurait donné des nombres faux sans rien signaler.",
+            "<b>Les orbitales : 69 ms par image en rotation, 234 ms sur la surface complète.</b> Le tri "
+            "par profondeur portait sur les 103 000 TRIANGLES, et chaque image recopiait puis renvoyait "
+            "onze méga-octets de sommets réordonnés — un travail de processeur, exactement "
+            "proportionnel au nombre de triangles, pendant que la carte dessinait le tout en moins "
+            "d'une milliseconde. Un lobe étant une surface fermée, il suffit d'ordonner les SURFACES "
+            "entre elles et de dessiner chacune en deux passes, paroi arrière puis paroi avant. Le tri "
+            "porte sur une poignée de nombres (0,013 ms au lieu de 11 ms pour les seules positions) et "
+            "la géométrie ne repart plus jamais sur la carte.",
+            "<b>Les atomes n'étaient cachés par les orbitales qu'en leur centre.</b> Les occulteurs "
+            "étaient des points, et `gl_PointSize` est plafonné par le pilote — souvent à 63 pixels. "
+            "Dès qu'on zoomait, l'occulteur restait petit et la surface repassait par-dessus le "
+            "pourtour de la boule. Ce sont maintenant des quadrilatères, sans limite de taille.",
+            "<b>Décocher « montrer le ligand co-cristallisé » laissait ses atomes à l'écran</b>, privés "
+            "de leurs liaisons : il était dessiné DEUX fois, en bâtons par un chemin et en semis de "
+            "pastilles par l'autre, et la case ne coupait que le premier.",
+            "<b>Le pourcentage d'avancement du docking ne bougeait pas.</b> Il ne progressait qu'entre "
+            "deux molécules ; avec la molécule dessinée, c'est-à-dire une seule, la barre restait à "
+            "zéro du début à la fin et rien ne distinguait un docking qui travaille d'un docking figé.",
+            "<b>Le texte de l'écran de chargement se lisait par-dessus la protéine.</b> Une feuille de "
+            "style ne peint pas le fond d'une classe dérivée de QWidget : le voile restait transparent. "
+            "Il est maintenant peint directement.",
+            "<b>La fin du docking menait à l'onglet 5</b> en sautant par-dessus l'onglet 4, qui est "
+            "celui où l'on choisit les poses à analyser.",
+        ],
+    ),
+    Release(
+        "0.28.0", "2026-12-18", "Ligand du cristal affichable, ruban nettoyé, chemins accentués acceptés",
+        added=[
+            "<b>Un bouton montre ou masque le ligand co-cristallisé</b> dans l'onglet de docking "
+            "QtaiM/MM, à côté de l'export en .glb. Il n'entre pas dans le calcul — notre molécule vient "
+            "prendre sa place — mais le voir dit d'un coup d'œil si la boîte tombe au bon endroit. Le "
+            "masquer ne change rien à la région quantique : c'est un repère, pas une entrée.",
+            "<b>Le ligand du cristal est tracé en bâtons</b> et non plus en semis de pastilles. Les "
+            "liaisons sont déduites des distances — un PDB ne les porte pas — et l'on reconnaît enfin la "
+            "molécule au lieu d'un nuage de points sans forme.",
+            "<b>La fenêtre de dynamique s'ouvre en grand d'emblée.</b> Une dynamique se suit longtemps : "
+            "l'agrandir à la main chaque fois n'avait aucune raison d'être.",
+        ],
+        fixed=[
+            "<b>L'éditeur 2D plantait au bouton Config, sur « NameError: name '_drawn' is not "
+            "defined ».</b> Le dessin de la stéréochimie lisait un nom posé par une AUTRE méthode : il "
+            "existait pendant le dessin de la molécule, plus au moment d'écrire les descripteurs. La "
+            "liste des atomes dessinés est maintenant reconstruite sur place. Une vérification des "
+            "portées parcourt désormais tout le fichier et refuserait la même faute ailleurs.",
+            "<b>Les orbitales retombaient encore sur le processeur, à trois images par seconde.</b> Le "
+            "dernier argument de `glDrawElements` est un pointeur que PySide6 refuse sous toutes ses "
+            "formes : `None` lève une TypeError, et `0` une ValueError — c'est la seconde qui restait. Le "
+            "tampon d'indices est abandonné : les sommets sont réordonnés et dessinés par `glDrawArrays`, "
+            "qui ne prend aucun pointeur. On transfère un peu plus et cela fonctionne, ce qui vaut mieux "
+            "qu'une économie qui coupe la carte graphique pour toute la session.",
+            "<b>Des traînées claires barraient l'espace entre les chaînes</b> de la protéine. Un chemin "
+            "est REMPLI si un pinceau est actif, et le pinceau restait celui de l'atome peint juste "
+            "avant : le ruban se remplissait d'un aplat translucide. On croyait à une densité de surface, "
+            "c'était une fuite d'état du dessinateur.",
+            "<b>Le docking échouait sur « Bad output file ... molécule dessinée\\dock_01\\"
+            "ligand_input.sdf ».</b> Open Babel et Meeko reçoivent les chemins en ligne de commande et "
+            "n'acceptent ni accent ni espace. Le nom de DOSSIER est désormais translittéré ; celui "
+            "qu'affiche l'interface reste le vôtre.",
+            "<b>Le ligand détecté dans le PDB était méconnaissable</b> dans la fenêtre de dynamique : des "
+            "symboles isolés alignés en colonne, alors que la formule brute était juste. Deux étapes "
+            "manquaient — déduire les liaisons des distances, puis calculer une disposition à plat.",
+            "<b>Les textes des réglages étaient rognés en plein écran</b> dans la fenêtre de dynamique, "
+            "et revenaient en changeant d'étape puis en revenant. La disposition n'était pas recalculée "
+            "après l'agrandissement.",
+        ],
+    ),
+    Release(
+        "0.27.0", "2026-12-18", "Fenêtre de dynamique refaite, orbitales débloquées, valences douteuses signalées",
+        added=[
+            "<b>La fenêtre de dynamique est refaite autour d'une FRISE D'ÉTAPES</b>, à la place des "
+            "onglets. Un cercle par étape, de la préparation à MM-GBSA, colorié selon son état : gris à "
+            "faire, jaune en cours, vert avec une coche une fois faite, orange quand elle est faite mais "
+            "sous d'autres réglages que ceux affichés. Une dynamique est une suite, pas un ensemble "
+            "d'onglets qu'on visite dans le désordre, et son état doit se lire d'un coup d'œil. Les "
+            "réglages affichés sont ceux de la SEULE étape choisie — on ne cherche plus un champ parmi "
+            "quatre-vingts — et la barre d'avancement est passée au-dessus de la console, là où on "
+            "regarde.",
+            "<b>Détection du ligand contenu dans le PDB</b>, avec un bouton « voir le ligand détecté en "
+            "2D ». C'est ainsi qu'on enchaîne après un docking : la pose est déjà dans le complexe, et "
+            "aller rechercher un fichier séparé n'ajoute qu'une occasion de se tromper de molécule.",
+            "<b>Nouvelle étape « Analyse »</b>, séparée de la production : RMSD de la protéine et du "
+            "ligand, RMSF, contacts et liaisons hydrogène. Elle relit la trajectoire déjà produite, donc "
+            "changer un seuil de contact ou l'occupation minimale d'une liaison hydrogène ne demande plus "
+            "de refaire des heures de dynamique.",
+            "<b>Les centres asymétriques sans configuration précisée sont signalés</b> dans l'éditeur 2D. "
+            "Une molécule dessinée à plat n'a pas de configuration : rien ne s'affichait, et l'on croyait "
+            "la fonction en panne alors qu'elle disait la vérité. Un « (?) » distingue désormais « aucun "
+            "centre » de « centre non précisé » — c'est le second qu'il faut corriger, en traçant une "
+            "liaison en coin.",
+            "<b>Conformères du docking QtaiM/MM : énergie et écart au premier.</b> « conformère 3 » ne "
+            "dit rien ; « conformère 3 · +2,4 kcal/mol · RMSD 1,8 Å » dit à quel point il est peuplé et à "
+            "quel point il diffère. L'écart se mesure APRÈS superposition : ici on compare des formes, "
+            "pas des emplacements.",
+            "<b>La protéine s'affiche en ruban coloré</b> dans l'onglet de docking QtaiM/MM, avec la "
+            "boîte posée dessus et les composants cochés en évidence — la même vue qu'après un docking "
+            "classique. Plusieurs milliers de points gris ramaient et ne montraient rien.",
+            "<b>Les composants hétéro sont regroupés par espèce.</b> Une structure contient couramment "
+            "quatre-vingts molécules d'eau : la liste faisait quatre-vingts lignes qu'on ne pouvait ni "
+            "lire ni cocher une à une. Ce qu'on décide, c'est « garde-t-on les eaux ? ».",
+            "<b>La formule semi-développée de chaque chaîne latérale</b> est écrite à côté des résidus de "
+            "la région QM. « SER 10 » ne se juge pas ; « SER 10 — CH2–OH » si.",
+        ],
+        fixed=[
+            "<b>Les orbitales retombaient sur le processeur, à 1 image par seconde.</b> Le dernier "
+            "argument de `glDrawElements` est un décalage en octets, pas un pointeur : PySide6 refuse "
+            "`None`. L'erreur était levée à la première image et coupait le chemin graphique pour toute "
+            "la session, alors que la carte était parfaitement capable.",
+            "<b>Le docking QtaiM/MM annonçait « aucune pose retenue après élagage » et se terminait en "
+            "une seconde.</b> Le journal du moteur était jeté : quand le docking échouait — moteur "
+            "absent, récepteur illisible, boîte vide — rien ne le disait, et le message accusait "
+            "l'élagage qui n'avait jamais rien eu à élaguer. L'écran de chargement porte maintenant un "
+            "journal, les deux cas sont distingués, et un échec est rapporté avec sa cause.",
+            "<b>Désigner les atomes d'un scan ouvrait l'onglet des charges</b>, et la fin du calcul "
+            "aussi : trois index d'onglet restaient écrits en dur à 3, qui est « Charges / Fukui ». Tous "
+            "passent désormais par la recherche du bon onglet.",
+            "<b>Scan 1D+1D : la distance de départ de la seconde étape ne veut rien dire.</b> Cette "
+            "étape reprend la géométrie où la première s'arrête, où la distance aura changé. La valeur "
+            "proposée est désormais annoncée comme indicative, et le graphe part de l'état réellement "
+            "atteint.",
+            "Le coût du docking dans le criblage annonçait « minutes à heures par molécule » : la cible "
+            "n'étant préparée qu'une fois, on est de l'ordre de la minute. Annoncer des heures faisait "
+            "renoncer à un criblage faisable dans l'après-midi.",
+        ],
+    ),
+    Release(
+        "0.26.0", "2026-12-18", "Orbitales fluides, profondeur correcte, dynamique conduite par étapes",
+        added=[
+            "<b>La dynamique classique s'ouvre directement en conduite par étapes.</b> C'est la seule "
+            "façon raisonnable de mener une dynamique : on prépare, on minimise, on chauffe, on "
+            "équilibre, on produit, et on regarde entre chaque étape. SMD, umbrella et PMF restent dans "
+            "le panneau latéral — ils partent d'une dynamique déjà équilibrée.",
+            "<b>Une étape peut devenir PÉRIMÉE.</b> Changer un réglage après avoir mené une étape, ou "
+            "relancer une étape amont, marque les suivantes comme faites « sous d'autres réglages ». "
+            "Sans cette distinction, on produisait sur une équilibration qui ne correspondait plus à ce "
+            "qui était affiché : le résultat a l'air bon et ne l'est pas.",
+            "<b>Téléchargement de la structure par son code</b> dans la conduite par étapes, avec le "
+            "même cache que le reste de Lilian.",
+            "<b>Les atomes cachent maintenant les orbitales qui passent derrière eux.</b> L'image "
+            "calculée par la carte graphique était posée par-dessus la molécule déjà peinte, sans "
+            "profondeur commune : un atome situé devant un lobe se retrouvait recouvert par lui. Les "
+            "atomes sont désormais dessinés d'abord dans la seule profondeur.",
+        ],
+        fixed=[
+            "<b>Les orbitales tournaient à 8 images par seconde.</b> Les deux nuanceurs étaient "
+            "recompilés et réédités, et un tampon de rendu 4× MSAA recréé, À CHAQUE IMAGE — une "
+            "compilation de nuanceur coûte des dizaines de millisecondes chez la plupart des pilotes. "
+            "Cela expliquait le symptôme déroutant : réduire le maillage de 85 000 à 25 000 triangles "
+            "pour la rotation ne changeait presque rien, puisque le coût n'était pas dans les triangles. "
+            "Nuanceurs, tampon de rendu et géométrie sont maintenant envoyés une fois et gardés ; "
+            "pendant une rotation, seule la matrice change.",
+            "<b>Un lobe bleu placé devant un lobe rouge disparaissait derrière lui.</b> Chaque surface "
+            "partait dans son propre appel de dessin : le mélange suivait l'ordre des appels et non la "
+            "profondeur, et aucun tri interne à une surface ne pouvait corriger cela. La couleur est "
+            "devenue un attribut de sommet, ce qui permet de dessiner toutes les surfaces translucides "
+            "en un seul appel, triées ensemble du fond vers l'avant.",
+            "<b>La conduite par étapes ne voyait pas la structure.</b> Les boutons n'étaient réexaminés "
+            "qu'après un parcours de fichiers : taper un chemin, le coller, ou le recevoir du panneau "
+            "laissait toutes les étapes grisées. Un chemin inexistant ne les débloque pas non plus — "
+            "l'étape échouerait aussitôt et on en chercherait la cause dans les réglages.",
+            "Le tri par profondeur passe par un tampon d'indices et des centres de triangles calculés "
+            "une fois : 2,7 ms par image pour 85 000 triangles, contre 6,2 ms en réordonnant les "
+            "sommets, et six fois moins de données transférées.",
+        ],
+    ),
+    Release(
+        "0.25.0", "2026-12-18", "Avertissement de valence, onglet Scan réparé, docking QtaiM/MM en deux temps",
+        added=[
+            "<b>Avertissement de valence dans l'éditeur 2D.</b> Un pictogramme apparaît en haut à droite "
+            "et les atomes concernés sont cerclés quand l'un d'eux porte un nombre inhabituel de "
+            "liaisons : azote neutre à quatre, oxygène à trois, carbone à cinq. Rien n'est interdit ni "
+            "corrigé — le chercheur décide, le logiciel suit. L'infobulle rappelle seulement qu'exporté "
+            "en SMILES, un tel atome peut être relu autrement ailleurs : un azote neutre à quatre "
+            "liaisons se relit souvent comme un azote portant un hydrogène. L'hypervalence courante "
+            "(sulfone, phosphate, iode) ne déclenche rien, sans quoi l'avertissement s'allumerait sur "
+            "des molécules ordinaires et on cesserait de le lire.",
+            "<b>Ajouter un hydrogène au-delà de la valence usuelle</b>, par le menu contextuel de "
+            "l'éditeur 2D. Il survit au complément automatique, qui l'effaçait aussitôt.",
+            "<b>La molette ne change plus un réglage au survol.</b> Partout dans Lilian : listes "
+            "déroulantes, compteurs, curseurs. Descendre dans un panneau de configuration modifiait "
+            "jusqu'ici plusieurs valeurs sans qu'on s'en aperçoive, et le calcul partait avec des "
+            "réglages que personne n'avait choisis. La page continue de défiler normalement.",
+            "<b>Le niveau de théorie est revenu dans l'onglet Scan</b>, lié à celui de la "
+            "configuration : c'est le premier réglage d'un balayage, et il n'était plus atteignable une "
+            "fois la configuration repliée.",
+            "<b>Avancement et journal pendant le scan, dans l'onglet Scan.</b> Ils vivaient dans la zone "
+            "du haut, réduite à presque rien dès qu'il y a des résultats : on ne savait plus si le "
+            "calcul avançait sans tirer la poignée à la main.",
+            "<b>Docking QtaiM/MM en DEUX TEMPS</b>, et cinq onglets. D'abord le docking de tous les "
+            "conformères, qui rend un tableau de poses et de scores qu'on regarde ; ensuite seulement "
+            "l'analyse topologique, depuis le cinquième onglet. Chaque temps a son propre bouton vert, "
+            "au bas de son onglet : il n'y a plus de bouton global sur lequel appuyer avant même d'avoir "
+            "choisi la structure.",
+            "<b>Téléchargement du PDB par son code</b> dans le docking QtaiM/MM, comme dans l'onglet "
+            "habituel et avec le même cache : une structure déjà récupérée ne repasse pas par le réseau.",
+            "<b>Le test QM nomme les résidus</b> qu'il va inclure, avec leur numéro, et propose ceux qui "
+            "passent juste à côté : si l'un d'eux porte l'interaction clé, on le coche et il entre pour "
+            "tous les ligands. Un rayon en ångströms ne dit rien tant qu'on ne voit pas ce qu'il attrape.",
+            "<b>Taille de boîte déduite de la plus grande molécule à tester</b>, et exhaustivité ramenée "
+            "à 8, la valeur par défaut de Vina. Une boîte fixe étrangle un peptide et le docking rend "
+            "des poses repliées sans dire pourquoi.",
+            "<b>Dossier de sortie en deux champs</b> : l'emplacement, puis le nom du dossier.",
+            "<b>Le critère de classement du criblage est une liste déroulante</b>, bâtie sur les "
+            "colonnes réellement produites par les blocs placés avant. Taper « logP » quand la colonne "
+            "s'appelle « logp » ne levait aucune erreur : le tri ne trouvait rien, gardait tout, et on "
+            "le découvrait à la fin devant un classement qui n'avait pas eu lieu.",
+            "<b>Les molécules dont le SMILES n'a pas été compris sortent en rouge</b> dans le tableau "
+            "du criblage, ligne entière. Seule la cellule « raison » l'était, souvent hors de l'écran.",
+            "<b>openmmforcefields est désormais embarqué</b>, ce qui débloque la dynamique avec ligand. "
+            "Son paquet conda déclare « ambertools » en dépendance dure et AmberTools n'a aucun binaire "
+            "Windows ; le paquet lui-même est pourtant du Python pur, et le générateur SMIRNOFF dont "
+            "Lilian se sert n'appelle jamais AmberTools. Il est donc installé par pip depuis son archive "
+            "GitHub, sans ses dépendances. Licence MIT. Seul GAFF reste indisponible sous Windows.",
+        ],
+        fixed=[
+            "<b>Aucun point critique sur les liaisons O–H.</b> La recherche partait du MILIEU de la "
+            "liaison. Dans une liaison O–H, le point critique est à 0,25 Å de l'hydrogène, soit près de "
+            "0,3 Å du milieu et du mauvais côté : au milieu, le gradient descend vers l'oxygène, la "
+            "recherche glissait jusqu'au noyau et rendait le point de l'oxygène, aussitôt écarté comme "
+            "doublon. Les hydroxyles d'un sucre n'avaient donc aucun point de liaison, et le message "
+            "accusait une géométrie non optimisée. Le départ est maintenant le minimum de densité le "
+            "long de la liaison, à 0,005 Å du point critique pour toutes les liaisons usuelles.",
+            "<b>L'onglet Scan ouvrait l'onglet des charges.</b> Son index était écrit en dur à 3, or "
+            "l'index 3 est « Charges / Fukui » : tout ce qui menait au scan — l'ouverture, la "
+            "désignation des atomes, le lancement, la fin du calcul — atterrissait à côté, et la "
+            "protection censée garder l'utilisateur sur le scan protégeait l'onglet des charges.",
+            "<b>Les panneaux s'étendaient en hauteur et masquaient le bas</b> (composition chimique, "
+            "sphère 3D, réglages des résultats). Le contenu d'un onglet réclamait toute sa hauteur et Qt "
+            "la prenait au bloc du dessus. L'onglet Scan défile désormais, et le bloc de configuration "
+            "récupère près du double de la place qu'il avait.",
+            "<b>« cannot pickle 'MainWindow' object »</b> en regardant un conformère dans le docking "
+            "QtaiM/MM : copier une molécule emportait ses auditeurs, c'est-à-dire l'interface entière. "
+            "Une copie est une molécule que personne ne regarde encore.",
+            "<b>Le récepteur était préparé par Meeko pour CHAQUE ligand.</b> Sur un criblage de quelques "
+            "centaines de molécules, cette préparation finissait par coûter autant que le docking, pour "
+            "un fichier identique à chaque fois. Il est maintenant préparé une fois et réutilisé, "
+            "reconnu par le contenu du PDB et non par son chemin — chaque ligand travaille dans son "
+            "propre dossier.",
+            "<b>Le ligand co-cristallisé entrait dans la région QM.</b> Le docking le retire du "
+            "récepteur, c'est sa place que notre molécule vient prendre ; la région, elle, était "
+            "découpée dans le fichier brut et contenait donc les deux ligands superposés. La vue 3D "
+            "montre elle aussi le récepteur tel que le docking le voit.",
+            "<b>Le RMSD des poses s'affichait sans ses décimales</b> : on ne distinguait plus 2,1 Å de "
+            "2,9 Å, alors que c'est autour de 2 Å que se décide « même mode de liaison ou non ».",
+            "<b>Dans les figures QTAIM, le cadre repeignait la carte</b> d'un aplat gris : il était "
+            "tracé avec le pinceau laissé par le dernier atome dessiné.",
+            "Les sous-sections de l'onglet Détails sont numérotées 9.1, 9.2, 9.3… au lieu de « bis », "
+            "« ter », « nonies » — il y avait d'ailleurs deux « 9 nonies ».",
+            "ChemSketch et ChemCanvas retirés des inspirations de l'éditeur 2D.",
+        ],
+    ),
+    Release(
+        "0.24.0", "2026-12-17", "Docking QtaiM/MM : la topologie de la densité au service du criblage",
+        added=[
+            "<b>Un troisième choix dans le menu Dock : « dock QtaiM/MM ».</b> Il ouvre une fenêtre plein "
+            "écran à quatre onglets, dans l'ordre où l'on prend les décisions : ce qu'on teste, ce qui a "
+            "été engendré, où ça se docke, ce qui sera traité quantiquement. Le menu, qui listait une "
+            "douzaine de modes dont la plupart n'étaient que des réglages du même panneau, n'en propose "
+            "plus que trois : Vina, smina, et celui-ci.",
+            "<b>La chaîne complète, pour chaque molécule.</b> Conformères (jusqu'à dix, élagués au RMSD), "
+            "docking par le moteur habituel de Lilian, élagage des poses devenues identiques, découpe "
+            "d'une région QM autour du ligand, rebouchage des liaisons coupées par des hydrogènes, calcul "
+            "quantique sur l'agrégat, recherche des points critiques, et un tableau à dix-huit colonnes "
+            "au choix.",
+            "<b>La région QM est figée.</b> Même rayon, même traitement des chaînes latérales, mêmes "
+            "composants forcés pour tous les ligands. Une région ajustée molécule par molécule donnerait "
+            "de meilleurs nombres pris un par un, et des colonnes incomparables entre elles — or comparer "
+            "est tout l'objet d'un criblage. Le bouton « Test QM » compte les atomes avant de lancer : "
+            "une région vide (centre mal placé) ou à quatre cents atomes se découvrait jusqu'ici après "
+            "deux heures de calcul.",
+            "<b>Seuls comptent les contacts qui franchissent la frontière.</b> Un point critique entre "
+            "deux atomes du ligand décrit une liaison interne, qui existe aussi bien en solution : il "
+            "n'apprend rien sur l'affinité. Le tableau ne retient que les points dont un bassin est dans "
+            "le ligand et l'autre dans le site. Sans ce tri, les colonnes classeraient les ligands par "
+            "nombre d'atomes.",
+            "<b>Descripteurs par contact</b> : ρ, ∇²ρ, G, V, H, le rapport −G/V (au-dessus de 1 : non "
+            "covalent), l'ellipticité, l'énergie d'Espinosa E ≈ ½·V, et le classement en liaison H selon "
+            "les critères topologiques publiés. Un fichier par pose les donne contact par contact.",
+            "<b>Six figures par pose</b> : graphe moléculaire avec les points critiques, carte de "
+            "densité, carte du laplacien avec le jeu de niveaux classique, carte de densité de "
+            "déformation, surface d'isodensité teintée par fragment — la couture entre les deux teintes "
+            "marque le contact — et un graphe en radar par campagne. Les trois cartes partagent le même "
+            "plan de coupe, celui qui contient le contact dominant et ses deux atomes, de sorte qu'elles "
+            "se lisent superposées.",
+            "<b>Sur le radar, « vers l'extérieur » veut dire « meilleur » sur tous les axes.</b> Les "
+            "énergies d'interaction et le score de docking sont d'autant meilleurs qu'ils sont négatifs : "
+            "laissés tels quels, leurs axes se lisaient à l'envers des autres et un ligand médiocre "
+            "dessinait une étoile flatteuse.",
+            "<b>Écran de chargement</b> avec l'avancement, l'étape en cours, un temps restant estimé sur "
+            "le rythme réellement observé, et un bouton d'arrêt. Les poses déjà analysées sont conservées "
+            "en cas d'arrêt.",
+            "<b>Vue de la boîte de docking sur la protéine</b>, avec export en .glb : c'est le seul moyen "
+            "de voir qu'un centre recopié depuis un article tombe bien sur le site, avant d'y passer des "
+            "heures.",
+        ],
+        fixed=[
+            "Les poses étaient relues sans leurs hydrogènes par la fonction de lecture du docking "
+            "classique, qui ne sert qu'à repérer la poche. Pour du QTAIM c'est rédhibitoire : une liaison "
+            "hydrogène est un contact entre un H et un accepteur. Pire, la liste des éléments ne "
+            "correspondait plus aux coordonnées et l'agrégat aurait été chimiquement faux, sans que rien "
+            "ne le signale. La campagne refuse désormais une pose dont les atomes ne correspondent pas.",
+            "L'élagage des poses comparait les coordonnées sous une clé que le moteur de docking "
+            "n'emploie pas : la campagne s'arrêtait juste après le docking, au pire moment.",
+            "Le RMSD des poses se calcule SUR PLACE, sans superposition préalable : deux poses aux deux "
+            "bouts de la poche se superposaient parfaitement et passaient pour la même.",
+            "Dans les figures, le cadre était tracé avec le pinceau laissé par le dernier atome dessiné : "
+            "il repeignait la carte entière d'un aplat gris. L'état du QPainter se transmet d'un appel au "
+            "suivant.",
+            "Le laplacien des cartes se calculait avec un pas hors-plan figé alors que le pas dans le "
+            "plan suit la grille : les trois dérivées secondes n'étaient pas lissées pareil et le contour "
+            "∇²ρ = 0, qui sépare concentration et déplétion de charge, se déplaçait.",
+            "L'échelle de la carte de déformation était fixée par les pics nucléaires, qui valent dix "
+            "fois la déformation de valence : la carte se réduisait à deux taches et du blanc.",
+            "La surface d'isodensité sortait le ligand en teinte froide alors que la légende annonçait du "
+            "chaud : la palette « coolwarm » de Lilian va du chaud au froid, l'inverse de la convention.",
+        ],
+    ),
+    Release(
+        "0.23.0", "2026-12-17", "Orbitales enfin lisses, scan configuré dans l'onglet",
+        added=[
+            "<b>Enregistrer l'animation du scan</b> en GIF animé, ou en MP4 si un codeur vidéo est "
+            "présent. Les images sont prises dans la vue 3D telle qu'elle est réglée — style, couleurs, "
+            "angle, orbitales affichées — pour que le film ressemble à ce qu'on a sous les yeux.",
+            "<b>Survol d'un point du graphe de scan</b> : distance en Å, énergie relative en kJ/mol, et "
+            "le nombre de fréquences imaginaires s'il y en a. C'est la question qu'on se pose devant une "
+            "courbe, et la seule réponse possible était de compter les pixels entre deux graduations.",
+            "<b>Configuration du scan entièrement dans l'onglet.</b> Le type (1D, 2D, 1D+1D) est une "
+            "rangée de boutons, les distances sont deux blocs colorés remplis automatiquement avec les "
+            "valeurs mesurées au moment où l'on désigne les atomes, et le nombre d'images total est "
+            "affiché en permanence. Plus aucune fenêtre ne s'ouvre.",
+            "<b>Les axes des surfaces portent les couleurs des couples</b> (bleu et rouge) au lieu de "
+            "« R₁ » et « R₂ » : c'est sous cette forme qu'on les a désignés à l'écran.",
+            "<b>Le fichier .glb emporte ses repères.</b> Les trois axes avec une encoche par graduation, "
+            "et un plan au niveau zéro, c'est-à-dire l'énergie du point de départ. Une surface colorée "
+            "seule est jolie et ne se lit pas : on ne sait ni le sens des distances, ni ce que vaut un "
+            "relief, ni où est le point de départ. Comme un glTF ne porte pas de texte, l'échelle est "
+            "donnée par l'espacement des encoches.",
+            "<b>Un seul menu « Outils » dans la vue 3D.</b> Il y en avait deux — « Outils » et « Tool ▾ », "
+            "le même mot dans deux langues — donc deux endroits où chercher la même chose.",
+            "<b>Les halogènes sortent sur le côté.</b> Dépliés vers le bas, ils allongeaient la barre "
+            "d'outils de quatre boutons et poussaient tout ce qui suit : la barre se recentrait et les "
+            "boutons du dessous se déplaçaient sous le curseur au moment de cliquer.",
+            "<b>Couleurs d'origine</b> dans le menu Outils : annule d'un coup toutes les couleurs "
+            "imposées aux atomes et revient à la palette par défaut.",
+        ],
+        fixed=[
+            "<b>« L'aspect triangle » des orbitales.</b> Ce n'était ni le maillage ni les normales, et "
+            "aucun raffinement de grille ne pouvait le faire disparaître — c'est pour cela qu'il "
+            "résistait. Une isosurface est FERMÉE : sous chaque point visible il y a la paroi du fond, et "
+            "le lobe est translucide, donc cette paroi se voit au travers. Deux causes se cumulaient. "
+            "Côté processeur, l'éclairage n'était pas à deux faces : les facettes du fond recevaient "
+            "l'ambiante seule et ressortaient sombres. Côté carte graphique, le test de profondeur était "
+            "actif AVEC écriture : le premier triangle peint à un endroit y fixait la profondeur, et "
+            "selon qu'il appartenait à la paroi de devant ou à celle du fond, le second était accepté ou "
+            "rejeté. Comme l'ordre des triangles suit le découpage tétraédrique, le résultat était un "
+            "treillis régulier de losanges. L'éclairage est désormais à deux faces des deux côtés, et les "
+            "surfaces translucides sont dessinées sans écriture de profondeur, triangles triés du fond "
+            "vers l'avant.",
+            "<b>« KeyError: 'optfreq' » en GFN2-xTB.</b> La table des tâches xtb n'en connaissait que six, "
+            "alors que les mots-clés cochés en produisent bien davantage : toute combinaison nouvelle "
+            "sortait en plantage, sans message. « Opt + Freq » est d'ailleurs une seule commande pour xtb "
+            "(<code>--ohess</code>). Au passage, Fukui était marqué « PySCF seulement » alors que xtb "
+            "donne très bien les indices condensés par atome.",
+            "<b>Graphe du scan 1D+1D en deux droites plates.</b> Les deux étapes portent sur des couples "
+            "d'atomes DIFFÉRENTS : leurs distances n'ont aucune raison de couvrir la même plage. Tracées "
+            "sur un axe commun, chacune se tassait sur une poignée de pixels. Chaque étape a maintenant "
+            "son panneau, son axe et la couleur de son couple ; l'échelle d'énergie reste commune, sinon "
+            "deux barrières très différentes paraîtraient identiques.",
+            "<b>« Rouge : 1/2 atomes » alors que les deux étaient désignés.</b> Une exception était levée "
+            "au quatrième clic — le compte des images cherchait des réglages posés par une fenêtre qui "
+            "n'existe plus — et l'affichage restait figé sur son dernier état valide.",
+            "<b>« Lancer le scan » ouvrait une fenêtre</b> au lieu de lancer, et cette fenêtre ne "
+            "reprenait pas ce qui venait d'être saisi dans l'onglet : on configurait deux fois et c'est "
+            "la seconde qui comptait.",
+            "<b>Le panneau basculait sur « Résultats »</b> au lancement de chaque calcul et à chaque "
+            "résultat reçu — donc en plein réglage d'un scan, puis une seconde fois à la fin, au moment "
+            "précis où l'on veut regarder la courbe. Un changement d'onglet décidé par le programme cède "
+            "maintenant devant ce que vous êtes en train de faire.",
+            "<b>La palette d'éléments mentait.</b> Les coches étaient posées une fois pour toutes à la "
+            "construction et jamais revues : après deux changements, deux entrées paraissaient actives, "
+            "et aucune ne correspondait forcément à la palette employée.",
+            "<b>Hydrogènes des carbones masqués</b> dans le diagramme d'interactions — ceux portés par un "
+            "azote ou un oxygène restent, ce sont les donneurs des liaisons hydrogène.",
+            "<b>Configurations repliées une fois le calcul lancé.</b> Celle du scan laisse la place à la "
+            "courbe et à l'animation, celle du calcul quantique disparaît pendant et après le calcul. Un "
+            "bouton les ramène, en rappelant le niveau employé.",
+            "<b>Le bouton « Animer » est vert</b> dans les deux thèmes.",
+        ],
+    ),
+    Release(
+        "0.22.0", "2026-12-15", "Scan 2D en xtb, configuration en deux temps, échecs expliqués",
+        added=[
+            "<b>Scan à deux coordonnées avec xtb (GFN-FF, GFN1, GFN2).</b> Chaque point de la grille est "
+            "une optimisation ordinaire avec les DEUX distances imposées — exactement le même principe "
+            "qu'en DFT, mais quelques centaines de fois plus rapide. C'est désormais le moteur à préférer "
+            "pour une surface, où le nombre de points compte bien plus que la finesse de chacun.",
+            "<b>Pourcentage d'avancement sur tous les scans.</b> « 37/120 — 31 % — reste ≈ 4 min », le "
+            "même libellé partout. Un scan long et un calcul bloqué se ressemblent beaucoup quand rien ne "
+            "bouge à l'écran ; le pourcentage dit que ça avance, l'estimation dit s'il faut attendre ou "
+            "aller faire autre chose.",
+            "<b>Les échecs du moteur sont expliqués.</b> « PySCF n'a rien produit (code 1) » n'apprenait "
+            "rien. Lilian reconnaît maintenant les causes habituelles et dit quoi faire : mémoire "
+            "insuffisante (avec la taille refusée et trois parades), SCF non convergée, base inexistante "
+            "pour un élément. Quand la cause n'est pas reconnue, la fin du journal est affichée telle "
+            "quelle plutôt qu'un numéro.",
+        ],
+        fixed=[
+            "<b>« malloc(1600136696) failed in CVHFallocate_JKArray ».</b> La mémoire annoncée à PySCF "
+            "n'est pas une limite mais une PROMESSE : il s'en sert pour choisir ses algorithmes, et dès "
+            "qu'une étape semble tenir dedans il la fait en mémoire. Lilian annonçait 4 Go sans vérifier "
+            "ce qui était libre, autorisant une allocation d'un gigaoctet et demi qui échoue — après "
+            "plusieurs minutes de calcul perdues. La promesse est maintenant plafonnée à ce que la "
+            "machine a réellement de disponible. Au-delà de 160 fonctions de base, Lilian passe aussi à "
+            "l'approximation de densité : le tableau d'intégrales croît comme la quatrième puissance du "
+            "nombre de fonctions, et cette approximation le ramène en N²M pour une erreur sur les "
+            "énergies relatives de l'ordre de 0,1 kcal/mol — très en dessous de celle de la méthode.",
+            "<b>La partie résultats est masquée tant qu'il n'y a rien dedans.</b> Elle occupait la moitié "
+            "basse du panneau pour afficher des onglets vides, pendant que la configuration était "
+            "comprimée au point qu'il fallait la faire défiler. Toute la place lui revient maintenant "
+            "jusqu'au premier résultat. Le journal, lui, apparaît dès le lancement : c'est la trace de ce "
+            "qui tourne, pas un résultat.",
+            "<b>Configuration du scan en deux temps.</b> On choisit d'abord le type (1D, 2D, 1D+1D), on "
+            "désigne les atomes, et seulement ensuite les distances — <b>déjà remplies avec les valeurs "
+            "mesurées</b>. Il fallait auparavant taper soi-même la distance de départ avant même d'avoir "
+            "désigné les atomes, donc avant que Lilian puisse la connaître : si elle ne correspondait pas "
+            "à la géométrie réelle, la première image commençait par un saut et le profil démarrait sur "
+            "une énergie qui ne voulait rien dire.",
+            "<b>Le zéro des énergies relatives est le premier point optimisé</b>, c'est-à-dire la "
+            "géométrie de départ — et non plus le minimum de la grille. C'est ce qu'on veut lire sur un "
+            "profil : « combien ça coûte à partir d'ici », et non « de combien on est au-dessus du creux "
+            "le plus profond », qui change de place dès qu'on étend la grille d'un cran. Une partie de la "
+            "surface peut donc passer sous zéro : ces régions sont plus stables que le point de départ.",
+            "<b>Surface entièrement négative illisible.</b> Conséquence du changement de référence, "
+            "trouvée en le vérifiant : la hauteur du relief 3D était normalisée par le maximum seul, ce "
+            "qui supposait des énergies toutes positives. Avec un départ situé sur un sommet, le maximum "
+            "valait zéro, la division explosait et la figure se réduisait à un point. La hauteur se "
+            "normalise désormais par l'étendue.",
+        ],
+    ),
+    Release(
+        "0.21.0", "2026-12-15", "Niveau de théorie libre, scans à deux coordonnées, TDDFT",
+        added=[
+            "<b>Fonctionnelle et base choisies séparément.</b> Deux listes groupées par famille — 22 "
+            "fonctionnelles (semi-empiriques, GGA, méta-GGA, hybrides, séparation de portée, post-HF) et "
+            "22 bases (minimales, Pople, Ahlrichs def2, Dunning cc, spécialisées RMN) — au lieu de couples "
+            "tout faits. On peut enfin garder B3LYP en passant à cc-pVTZ. Choisir une méthode "
+            "semi-empirique GRISE la liste des bases, avec la raison écrite à côté : GFN2 porte sa propre "
+            "base minimale, et laisser le choix actif ferait croire qu'il compte.",
+            "<b>Mots-clés en pastilles cliquables.</b> SP, Opt, OptTS, Freq, NMR, ESP, Fukui, TDDFT, "
+            "TightSCF, TightOpt, FineGrid : on clique, ça se surligne en bleu franc. Les trois mots-clés "
+            "de géométrie s'excluent automatiquement — on ne peut pas demander à la fois de ne pas bouger, "
+            "de descendre et de monter.",
+            "<b>« Vous pourrez ensuite voir » : la ligne qui manquait.</b> Sous les mots-clés, en vert et "
+            "en rouge, ce que le calcul permettra de regarder — orbitales, carte ESP, Fukui, spectre IR, "
+            "QTAIM, RMN, UV, charges, géométrie — avec, pour chaque manquant, le mot-clé à cocher. Elle se "
+            "met à jour à chaque clic. Jusqu'ici on lançait vingt minutes de calcul pour découvrir à la "
+            "fin que le spectre IR n'y était pas, faute d'avoir demandé les fréquences.",
+            "<b>TDDFT.</b> États excités, forces d'oscillateur et longueurs d'onde : le spectre UV-visible. "
+            "Vérifié sur l'eau en CAM-B3LYP. La note du catalogue prévient que B3LYP s'effondre sur les "
+            "états à transfert de charge et qu'il faut une base diffuse.",
+            "<b>Optimisation d'état de transition (OptTS).</b> geomeTRIC monte vers le point selle au lieu "
+            "de descendre. Suivie de Freq, Lilian contrôle la nature du point trouvé et le dit : un "
+            "minimum n'a aucune fréquence imaginaire, un état de transition en a exactement une.",
+            "<b>Scan 2D — surface d'énergie potentielle.</b> Les deux distances balayent toute leur "
+            "grille. Le résultat s'affiche en carte 2D (aplats, courbes de niveau, échelle) et en relief "
+            "3D orientable à la souris, côte à côte. Les deux s'exportent en PNG 600 dpi, et le relief "
+            "aussi en glTF binaire (.glb) pour être tourné ailleurs. La grille est parcourue en serpentin : "
+            "en repartant du bord opposé à chaque ligne, la géométrie saute brutalement, l'optimisation "
+            "tombe dans une autre vallée, et la surface prend une marche artificielle en plein milieu.",
+            "<b>Scan 1D puis 1D.</b> Deux scans enchaînés en UN seul calcul : le premier sur le couple "
+            "bleu, le second sur le couple rouge à partir de la géométrie d'arrivée du premier — approcher "
+            "un oxygène d'un carbone, puis rompre la liaison C–Cl. Un seul graphe, une seule animation. "
+            "Coût : la SOMME des deux séries, là où une grille coûte leur produit ; la fenêtre affiche les "
+            "deux nombres avant de lancer.",
+            "<b>Désignation des atomes par couples colorés.</b> Le premier couple se cercle de bleu, le "
+            "second de rouge, et le passage de l'un à l'autre est automatique dès que le premier est "
+            "complet.",
+            "<b>Export CSV du scan.</b> Distance en Å contre énergie relative en kJ/mol — et les deux "
+            "coordonnées pour une grille. Point-virgule et virgule décimale, lisibles directement par un "
+            "tableur français.",
+            "<b>Relevé de performance dans le diagnostic de rendu.</b> Nombre de triangles et temps par "
+            "image, mesurés sur le coup, en rotation et à l'arrêt. « Ça rame » est invérifiable à "
+            "distance ; ce relevé se copie en un clic.",
+        ],
+        fixed=[
+            "<b>Le bouton « Lancer » disparaissait.</b> Il était dans la zone défilante avec le reste de "
+            "la configuration : dès qu'un résultat arrivait et que le panneau se resserrait pour lui faire "
+            "de la place, le bouton passait sous le bord. Toute la zone de lancement est désormais "
+            "épinglée en bas, hors du défilement.",
+            "<b>Rouges délavés sur les cartes ESP.</b> L'échelle était forcée symétrique à ±max(|min|, "
+            "|max|), ce qui gardait bien le blanc sur le zéro mais empêchait le côté le moins étendu "
+            "d'atteindre sa couleur pleine : sur l'eau, le potentiel va de −45 à +55 kcal/mol, donc le "
+            "creux le plus négatif ne parcourait que 80 % du dégradé et ressortait rose pâle — précisément "
+            "la zone qu'on regarde en premier. L'échelle a maintenant deux pentes : le zéro reste au "
+            "milieu, et les DEUX extrêmes atteignent leur couleur pleine. Les graduations affichent les "
+            "mêmes bornes, la lecture reste exacte.",
+            "<b>Hydrogènes des carbones masqués</b> dans le diagramme d'interactions. Ceux portés par un "
+            "azote ou un oxygène restent : ce sont les donneurs des liaisons hydrogène, et sans eux le "
+            "trait part de nulle part. Un hydrogène impliqué dans une interaction reste visible quoi qu'il "
+            "porte. Les atomes sont masqués et non retirés : supprimer un atome renumérote les suivants, "
+            "et le nom porté par une interaction (« O12 ») ne désignerait plus le bon sommet.",
+            "<b>QTAIM : des points de liaison inventés et d'autres manquants.</b> Sans la liste des "
+            "éléments, chaque atome prenait le rayon covalent du CARBONE : deux hydrogènes d'un méthyle, "
+            "distants de 1,77 Å, tombaient sous la limite et passaient pour liés — la recherche partait "
+            "alors chercher des points critiques là où il n'y a rien. Par ailleurs un point « trouvé » à "
+            "densité nulle était conservé quand il venait d'une graine, alors que la densité électronique "
+            "ne s'annule nulle part : c'est un échec de convergence, pas un point critique. Enfin, quand "
+            "une liaison de la géométrie ne donne aucun point, Lilian le DIT et nomme laquelle, au lieu "
+            "d'afficher un compte muet. Vérifié sur l'acide acétique : sept liaisons, sept points, "
+            "Poincaré–Hopf = 1.",
+            "<b>Orbitales plus fluides.</b> Le coût d'une image est dominé par le rastériseur, pas par le "
+            "calcul du champ (mesuré : 23,7 ms de rastérisation sur 28,7 ms au total). Pendant une "
+            "rotation, Lilian affiche donc une surface extraite d'une grille plus lâche, préparée en même "
+            "temps que la vraie — sur l'orbitale frontière de CO₂ en 1200 × 800, de 91 ms à 39 ms par "
+            "image, soit de 13 à 25 images par seconde. Il ne s'agit surtout pas de garder un triangle sur "
+            "quatre : le maillage d'une isosurface n'est pas un nuage de facettes interchangeables, et en "
+            "retirer périodiquement donne une passoire d'éclats flottants. Le rastériseur, lui, "
+            "n'interpole plus couleur et profondeur que sur les pixels réellement peints au lieu de toute "
+            "la tuile (image fixe : 213 ms → 159 ms).",
+            "<b>Image fixe floue sur une grande fenêtre.</b> Le budget de pixels pouvait faire rendre la "
+            "surface SOUS la résolution de l'écran avant de l'agrandir : contours en escalier et aspect "
+            "pâteux. L'image à l'arrêt n'est plus jamais rendue en dessous de 1:1 — elle n'est calculée "
+            "qu'une fois et reste en mémoire.",
+            "<b>Deux étiquettes d'ESP superposées.</b> Quand les deux extrema se projettent au même "
+            "endroit — dès qu'on met la molécule de profil — les deux pastilles se recouvraient et aucune "
+            "des deux valeurs n'était lisible. Elles s'écartent maintenant jusqu'à se dégager.",
+            "<b>Plusieurs propriétés en un seul calcul.</b> Cocher « Opt + Freq + TDDFT » n'en gardait "
+            "qu'une : le moteur ne recevait qu'une tâche unique et les autres n'étaient jamais lancées, ce "
+            "qui donnait l'impression qu'elles avaient échoué.",
+        ],
+    ),
+    Release(
+        "0.20.0", "2026-12-15", "Rendu des figures, surfaces lisses, copier-coller 2D",
+        added=[
+            "<b>Valeurs écrites sur la carte ESP.</b> Le potentiel est inscrit aux deux endroits qui "
+            "portent le minimum et le maximum, sur une pastille blanche reliée au point par un filet. "
+            "Une barre de couleur seule oblige à comparer une teinte à un dégradé à l'œil, ce qui ne donne "
+            "jamais mieux que « très rouge ». Le point choisi est le médoïde de la bande extrême et non son "
+            "centre de gravité : une bande éparpillée en deux taches opposées a son centre de gravité ENTRE "
+            "les deux, c'est-à-dire dans le vide, où l'étiquette ne désignerait rien. Un extremum situé "
+            "derrière la surface est estompé et son filet passe en pointillé, au lieu de faire croire que "
+            "la valeur appartient à la face qu'on regarde. Une case permet de tout enlever pour une image "
+            "sans texte.",
+            "<b>Barre de couleur refaite.</b> Panneau opaque — les graduations étaient écrites à même la "
+            "scène et se perdaient dès qu'une protéine claire passait dessous —, unité en titre, et un "
+            "nombre de décimales qui suit l'étendue : une carte allant de −1,8 à +1,8 kcal/mol affichait "
+            "« −2, −1, 0, +1, +2 » et semblait plate alors qu'elle ne l'est pas.",
+            "<b>Copier-coller dans l'éditeur 2D.</b> Sélectionnez des atomes, <code>Ctrl+C</code> (ou "
+            "<code>Ctrl+X</code> pour couper), puis <code>Ctrl+V</code> : le fragment se colle au curseur et "
+            "vous cliquez où le poser. <code>Échap</code> annule. Les liaisons, leurs ordres et les charges "
+            "suivent la copie, et le fragment posé reste sélectionné pour que vous puissiez l'orienter dans la "
+            "foulée. Si le presse-papier du système contient un SMILES plutôt qu'une sélection de Lilian, il "
+            "est lu aussi : vous pouvez coller une structure venue d'un autre logiciel ou d'une page web.",
+            "<b>Points critiques QTAIM réglables.</b> Dans l'onglet QTAIM : une case par famille (noyaux, "
+            "liaisons, cycles, cages) pour choisir ce qui s'affiche, les numéros portés sur chaque point, un "
+            "réglage de taille, une couleur par famille, et un bouton pour enregistrer le tableau en CSV "
+            "(point-virgule et virgule décimale, lisible directement par un tableur français).",
+            "<b>Diagramme d'interactions au rendu des figures publiées.</b> Les pastilles de résidu "
+            "passent au lavis pâle cerclé de la couleur pleine, avec le nom en noir sur deux lignes "
+            "(« ASN » puis « A:318 ») : le remplissage était auparavant la couleur saturée, sur laquelle le "
+            "texte devenait illisible dès que la teinte était sombre, et l'œil voyait un aplat de couleur "
+            "avant de voir le nom du résidu. Les teintes suivent la convention de ces figures — vert pour "
+            "les liaisons hydrogène, rose pour les contacts alkyle, magenta pour l'empilement π, orange "
+            "pour π–cation et pont salin, cyan pour les halogènes — pour qu'un schéma de Lilian se lise "
+            "sans réapprendre un code. Chaque type a aussi son pointillé propre, afin qu'une figure "
+            "imprimée en noir et blanc reste déchiffrable. Les résidus de bordure sont dessinés en van der "
+            "Waals, vert très pâle en cercle pointillé, et la légende les mentionne.",
+            "<b>Réouverture d'un ancien résultat.</b> Un double-clic sur un résultat du projet ne se contente "
+            "plus d'ouvrir l'onglet : il relit le dossier de travail et repose tout — orbitales, carte ESP, "
+            "échelle de couleur, points critiques, spectres, tableaux. Vous retrouvez un calcul d'il y a trois "
+            "jours dans l'état où vous l'aviez laissé, sans le relancer.",
+        ],
+        fixed=[
+            "<b>« les orbitales ont un aspect moche, on voit trop que c'est des triangles dedans ».</b> La "
+            "grille était trop lâche : les facettes du maillage se voyaient à l'œil nu. Je l'ai mesurée avant "
+            "de la changer, et le constat était gênant — à finesse doublée, le champ de CO₂ se calculait en "
+            "0,17 s au lieu de 0,02 s. La lenteur ne venait pas de là du tout, je payais la laideur pour rien. "
+            "Le pas passe de 0,25 à 0,10 Å en qualité « normal » (0,06 Å en « fin ») : les arêtes des triangles "
+            "tombent sous 0,06 Å, bien en dessous de ce que l'œil distingue, et l'ombrage se fait par sommet et "
+            "non par facette, ce qui enlève l'aspect « petits carrés » qui restait.",
+            "<b>Carte ESP lente et laide.</b> Je calculais le potentiel électrostatique sur la même grille fine "
+            "que la densité, alors que ce sont deux besoins différents : la <i>forme</i> de la surface demande "
+            "de la finesse, la <i>couleur</i> posée dessus varie lentement dans l'espace. Deux grilles "
+            "séparées, donc — densité fine, potentiel grossier interpolé sur la surface. CO₂ passe de plusieurs "
+            "minutes à 5,9 s, avec une arête de 0,042 Å, et le nombre de bandes de couleur monte à 48 : la plus "
+            "grosse marche de teinte fait 13 valeurs sur 255, invisible à l'écran.",
+            "<b>Fukui volumique plantait</b> (<code>TypeError: list indices must be integers</code>). Deux "
+            "choses différentes portaient le même nom : les indices condensés par atome (xtb) et les grilles "
+            "volumiques (PySCF). Quand un calcul PySCF suivait un calcul xtb, le code cherchait une clé texte "
+            "dans une liste de coordonnées. Les deux formes sont maintenant distinguées, et les deux passent "
+            "les tests.",
+            "<b>CO₂ coudé après « nettoyer la structure ».</b> Le calcul de disposition 2D pliait les centres "
+            "sp à 150°. Les carbones à deux liaisons multiples sont désormais redressés à 180,0° exactement "
+            "(vérifié sur CO₂, l'acétonitrile, le but-2-yne et l'allène), avec les deux insaturations placées "
+            "de part et d'autre de l'axe. Un effet de bord : à 180°, un carbone n'est plus un coude visible, "
+            "et O=C=O se lisait comme une seule longue liaison O–O. Les centres linéaires portent donc "
+            "maintenant leur lettre « C ». Le benzène et l'éthanol ne changent pas.",
+            "<b>Boutons Lancer/Arrêter trop petits</b> dans le panneau quantique : ils passent à 34 px de haut, "
+            "et la liste de choix d'élément de la barre 3D, qui mangeait la place, est ramenée à 78 px avec "
+            "« Tableau périodique… » en dernière entrée.",
+            "<b>ESP proposé pour xtb, qui ne sait pas le faire.</b> L'entrée reste visible mais grisée, avec la "
+            "raison écrite dessus, plutôt que de disparaître ou de lancer un calcul voué à l'échec.",
+            "<b>Centre de la boîte de docking absent du rapport.</b> Il est désormais enregistré pour chaque "
+            "cible et imprimé dans « Matériel et méthodes ». Sans lui un docking n'est pas reproductible ; "
+            "quand il manque, le rapport le dit au lieu de l'omettre en silence.",
+            "<b>Un H isolé était invisible</b> dans l'éditeur 2D : il est maintenant toujours dessiné.",
+            "<b>Le cadre de légende se posait par-dessus un acide aminé</b> et le masquait entièrement. Il "
+            "est désormais une zone interdite, calculée avant le placement — et calculée sur TOUS les types "
+            "du résultat, pas seulement sur ceux qui restent affichés, sinon décocher « liaison hydrogène » "
+            "raccourcissait la légende, libérait de la place et faisait bouger tout le monde. Masquer un "
+            "type n'enlève que des traits.",
+            "<b>L'azote était dessiné en rouge</b> comme l'oxygène dans le diagramme : un N rouge se lit "
+            "comme un O. Chaque hétéroatome reprend sa couleur conventionnelle, assombrie juste ce qu'il "
+            "faut pour rester lisible sur blanc — le jaune du soufre y disparaissait.",
+            "<b>Deux interactions d'un même résidu se superposaient en un seul trait</b> quand elles "
+            "visaient des atomes voisins : le dessin annonçait une interaction là où il y en a deux. Elles "
+            "sont maintenant éventaillées de quelques pixels.",
+            "<b>Pastilles qui se touchaient.</b> La zone d'évitement valait 64 × 40 px alors que les "
+            "pastilles font 58 px de diamètre : deux résidus l'un au-dessus de l'autre à 45 px étaient "
+            "déclarés « sans chevauchement » tout en se touchant visiblement. Le critère est désormais "
+            "celui de deux disques. Et plus personne ne part se coller au bord de la fenêtre : "
+            "l'éloignement des résidus de bordure est plafonné, leur direction étant la seule chose "
+            "qu'ils apportent.",
+        ],
+    ),
+    Release(
+        "0.19.0", "2026-12-13", "Carte graphique réparée, résultats qui ne disparaissent plus, barre 3D rangée",
+        fixed=[
+            "<b>« GPU en vert mais ça lag », puis « wrong argument type » et retour au processeur.</b> Deux "
+            "uniformes étaient passés comme des nombres isolés : <code>setUniformValue(nom, float)</code> "
+            "n'existe pas avec un nom en texte selon la version de PySide6. L'appel échouait, mon repli "
+            "l'attrapait, et la carte graphique était déclarée inutilisable alors qu'elle fonctionnait "
+            "parfaitement — votre machine crée bien un contexte OpenGL, c'est mon code qui l'a perdu. "
+            "L'éclairage voyage maintenant dans un vecteur, les noms d'uniformes sont essayés en texte "
+            "puis en octets, et un échec NOMME l'uniforme fautif au lieu de livrer la liste des "
+            "signatures.",
+            "<b>Un calcul terminé disparaissait quand on déplaçait le panneau.</b> Qt émet "
+            "<code>visibilityChanged(False)</code> à chaque déplacement d'un panneau ancré — détachement, "
+            "rattachement, simple glissement — et j'y avais branché la remise à zéro. Six minutes de calcul "
+            "ESP perdues par un glissement de fenêtre. La remise à zéro écoute désormais l'événement de "
+            "FERMETURE, qui n'arrive que sur la croix ou en décochant le panneau.",
+            "<b>Deux onglets « IR ».</b> Le code marquait l'onglet d'indice 0, ce qui était juste quand l'IR "
+            "était le premier ; depuis l'ajout de « Résultats » devant, il renommait « Résultats » en "
+            "« IR ». L'onglet est maintenant repéré par son identité, plus par sa position.",
+            "<b>Panneau quantique devenu énorme et impossible à rétrécir.</b> Trois phrases d'explication "
+            "non enroulées réclamaient toute leur longueur : largeur minimale de 917 pixels. Les textes "
+            "s'enroulent, les libellés sont raccourcis, et le minimum tombe à 519 pixels.",
+            "<b>La poignée du panneau quantique ne bougeait pas</b> alors que le curseur changeait : les "
+            "trois blocs réclamaient chacun toute leur hauteur, donc aucun ne pouvait céder de place. La "
+            "configuration passe dans une zone défilante et la poignée fait sept pixels, comme au docking.",
+            "<b>Carte ESP trop pâle.</b> L'échelle était bornée aux centiles 1 et 99 : quelques triangles "
+            "extrêmes l'étiraient et toute la surface utile se tassait autour du blanc. Centiles 5 et 95, "
+            "blanc central resserré, et extrêmes volontairement clairs — l'éclairage multiplie la couleur "
+            "par 0,38 à 1,00 selon l'angle, et un rouge déjà sombre devenait presque noir sur les bords.",
+            "<b>Le diagnostic du rendu ne pouvait pas être copié.</b> C'était une boîte de message ; c'est "
+            "maintenant une fenêtre à texte sélectionnable, avec un bouton « Copier tout le texte ».",
+        ],
+        changed=[
+            "<b>Barre 3D rangée</b>, à votre demande : un seul bouton « Outils » regroupe les couleurs, les "
+            "palettes, le style de rendu (boules-bâtons, bâtons, volumes), le tableau périodique et le "
+            "diagnostic. Le bouton « Lobes » est retiré — une surface calculée s'affiche d'elle-même. Le "
+            "bouton TAB disparaît : le tableau périodique est en bas de la liste des éléments.",
+            "<b>Enregistrer les surfaces en 3D (.glb)</b> dans le menu Outils : orbitales, lobes de Fukui "
+            "et carte ESP, avec la transparence (mode BLEND, sans lequel les visionneuses l'ignorent) et "
+            "les couleurs en espace linéaire. Relu par un lecteur glTF indépendant.",
+            "Repères pour la finesse de grille ESP, dans l'infobulle : 40 brouillon, 56 correct, 64 défaut, "
+            "80 figure soignée. Le coût est CUBIQUE — de 64 à 128, huit fois plus de points et de temps.",
+            "Les onglets ESP et Fukui 3D disent maintenant qu'ils demandent un niveau PySCF : les méthodes "
+            "GFN-xtb ne calculent pas de potentiel électrostatique.",
+            "Les téléversements d'artéfacts du workflow GitHub n'échouent plus la compilation : un quota de "
+            "stockage saturé ne doit pas invalider un installeur correctement construit.",
+        ],
+        limits=[
+            "Je n'ai toujours aucune carte graphique ici : la correction vient de l'analyse du message "
+            "d'erreur que vous avez rapporté, et des signatures PySide6 vérifiées sur cette machine. Si "
+            "l'étiquette repasse au rouge, le diagnostic est désormais copiable — envoyez-le-moi.",
+            "MM-GBSA et la partie dynamique de la conduite par étapes restent non exécutés ici (OpenMM "
+            "absent de mon environnement).",
+        ],
+    ),
+    Release(
+        "0.18.0", "2026-12-12", "QTAIM, carte ESP, Fukui en 3D, dynamique conduite par étapes",
+        added=[
+            "<b>Analyse topologique de la densité (QTAIM).</b> Recherche des points critiques de ρ par "
+            "Newton–Raphson, classés par les signes des valeurs propres de la hessienne : noyaux (3,−3), "
+            "liaisons (3,−1), cycles (3,+1), cages (3,+3). Pour chacun : ρ, ∇²ρ, la densité d'énergie "
+            "cinétique G, la potentielle V par le théorème du viriel local, H = G+V, le rapport |V|/G et "
+            "l'ellipticité — les mêmes grandeurs que Multiwfn. Une case affiche les points critiques en "
+            "3D, et cliquer une ligne du tableau met le point correspondant en évidence. La relation de "
+            "Poincaré–Hopf est vérifiée et affichée : si la somme alternée ne tombe pas sur 1, Lilian le "
+            "dit au lieu de laisser croire que la liste est complète. Vérifié contre la littérature : "
+            "ρ = 0,2598 u.a. au point critique de H₂ (valeurs publiées 0,26–0,27), 0,0203 au point de "
+            "cycle du benzène (0,021), et topologie exacte du benzène (12 noyaux, 12 liaisons, 1 cycle).",
+            "<b>Carte ESP.</b> Le potentiel électrostatique et la densité sont calculés sur une même "
+            "grille, puis le potentiel est peint sur la surface d'isodensité. Six palettes (rouge–blanc–"
+            "bleu standard, arc-en-ciel, rouge–jaune–vert–bleu, inversée, chaude, niveaux de gris), "
+            "isovaleur, nombre de bandes, opacité et bornes réglables, et une <b>échelle graduée</b> en "
+            "kcal/mol qui s'affiche dans la vue 3D. Sur l'eau, la carte sort à −47 kcal/mol (rouge) du "
+            "côté des doublets de l'oxygène et +59 (bleu) du côté des hydrogènes.",
+            "<b>Fukui en volume, depuis le calcul principal.</b> Trois calculs sur la même géométrie et la "
+            "même grille donnent f⁻, f⁺ et f⁰ comme véritables fonctions de l'espace, affichées en lobes "
+            "verts (région positive, le site réactif) et rouge foncé. Le potentiel d'ionisation et "
+            "l'affinité électronique sont donnés au passage, par différence d'énergie entre états et non "
+            "par le théorème de Koopmans.",
+            "<b>Dynamique moléculaire conduite par étapes</b>, dans une fenêtre plein écran : la structure "
+            "et le ligand facultatif en haut, un onglet par étape — paramètres généraux (pas "
+            "d'intégration, répartition de la masse des hydrogènes, température, pression, salinité, champ "
+            "de forces, modèle d'eau, forme de boîte, pH), préparation, minimisation, chauffage NVT, "
+            "équilibrage NPT, production, MM-GBSA — chacun avec ses réglages et son bouton « Lancer cette "
+            "étape », et en bas la console avec la barre de progression et le temps restant estimé. "
+            "Chaque étape reprend l'état laissé par la précédente, ce qui est la seule façon de vérifier "
+            "avant de continuer.",
+            "<b>MM-GBSA</b> à trajectoire unique : l'énergie de chaque image est recalculée en solvant "
+            "implicite GBn2 pour le complexe, la protéine seule et le ligand seul. Le résultat est annoncé "
+            "pour ce qu'il est — une enthalpie de liaison <i>sans aucun terme d'entropie</i>, utile pour "
+            "classer des ligands sur une même protéine, jamais comme une énergie libre absolue.",
+        ],
+        fixed=[
+            "Le compte rendu d'une étape de dynamique (réussite comme échec) était effacé par le "
+            "rafraîchissement des boutons : on ne voyait jamais la cause d'un échec.",
+            "Le fichier d'orbitales retient maintenant les symboles chimiques : les points critiques "
+            "s'appellent « C2—O3 » au lieu de « ?2—?3 ».",
+            "L'analyse QTAIM tolère un fichier d'orbitales dont la géométrie ne correspond pas au dessin "
+            "en cours (calcul sur un fragment, géométrie optimisée puis dessin modifié) : les liaisons "
+            "sont alors déduites des distances au lieu de provoquer une erreur d'indice.",
+        ],
+        changed=[
+            "La vue 3D accepte deux surcouches de plus — points marqués et échelle de couleur — qui ne "
+            "dessinent rien quand personne ne s'en sert : image identique au pixel près, vérifié.",
+            "Les grilles volumiques ne passent pas par le fichier de résultats : le worker les écrit en "
+            "binaire à côté, et l'interface les relit. Plusieurs mégaoctets de chiffres en texte n'auraient "
+            "eu aucun sens.",
+        ],
+        limits=[
+            "<b>MM-GBSA n'a pas pu être exécuté ici</b> : OpenMM ne s'installe pas dans mon environnement. "
+            "Le code est écrit et relu, mais c'est votre premier essai qui le validera. Les cinq autres "
+            "étapes de la conduite pas à pas sont dans le même cas pour leur partie dynamique ; en "
+            "revanche l'enchaînement, le passage des réglages, le refus de MM-GBSA sans trajectoire et la "
+            "reprise d'état sont vérifiés.",
+            "QTAIM, ESP et Fukui, eux, ont été exécutés pour de vrai de bout en bout avec PySCF, et "
+            "contrôlés contre des valeurs publiées.",
+            "Les dérivées de la densité pour QTAIM sont prises numériquement (pas de 0,004 Å). C'est "
+            "stable et suffisant, mais plus lent qu'une dérivation analytique : comptez quelques secondes "
+            "sur une molécule de la taille du benzène.",
+        ],
+    ),
+    Release(
+        "0.17.0", "2026-12-12", "Régressions corrigées, bibliothèque BIO unifiée, quatre configurateurs",
+        fixed=[
+            "<b>« Au lieu de −NH₂ on voit juste −H ».</b> Régression de ma part. En décidant d'écrire les "
+            "hydrogènes des hétéroatomes comme des atomes à part, j'avais ignoré que les H ajoutés "
+            "automatiquement reçoivent <i>exactement</i> les coordonnées 2D de leur atome porteur : le H se "
+            "dessinait donc par-dessus l'azote et le masquait. La forme groupée (−NH₂, −OH) redevient celle "
+            "par défaut, et si on active l'autre mode, un H sans position propre n'est jamais dessiné. Le "
+            "défaut d'origine reste corrigé : un H isolé est visible et sélectionnable.",
+            "<b>« Le sucre part vraiment en couille » dans le configurateur de séquence.</b> En SMILES, un "
+            "numéro de cycle se referme au premier numéro identique rencontré. Le furanose, la base et le "
+            "résidu suivant écrivaient tous « 1 » : les cycles se refermaient entre eux, d'où des cycles à "
+            "4, 8 et 9 atomes au lieu de sucres et de bases. Trois numéros sont désormais réservés par "
+            "résidu. En vérifiant, j'ai aussi trouvé que la <b>stéréochimie du sucre était fausse</b> : le "
+            "mononucléotide construit tombe maintenant exactement sur l'AMP et le dAMP de référence.",
+            "<b>Benzènes dessinés en liaisons simples</b> dans le diagramme d'interactions. Pour une "
+            "liaison aromatique, RDKit renvoie un ordre de 1,5 ; le tronquer en entier donnait 1. Les "
+            "molécules sont maintenant kékulisées : le benzène sort en trois simples et trois doubles.",
+            "<b>Hydrogènes sur carbone cachés</b> dans le diagramme, comme demandé — je les avais ajoutés "
+            "au tour précédent, ils chargeaient la figure pour rien.",
+            "<b>Fenêtre de résultats qui ne fait pas la taille de l'écran.</b> Cette fois la cause est "
+            "trouvée : une boîte de dialogue Qt n'a pas de bouton d'agrandissement sous Windows, et le "
+            "gestionnaire de fenêtres y ignore purement et simplement la demande de maximisation. Les "
+            "attributs d'une vraie fenêtre lui sont désormais donnés explicitement, avec un repli qui la "
+            "place à la main dans l'écran si l'agrandissement est encore refusé.",
+            "<b>Erreurs de chimie trouvées en vérifiant mon propre catalogue</b> : la testostérone était en "
+            "réalité une seconde copie de la dihydrotestostérone (il manquait la double liaison Δ4), et les "
+            "acides glucuronique et galacturonique avaient une stéréochimie fausse — les ramener au sucre "
+            "correspondant ne redonnait ni glucose ni galactose. L'acide ascorbique, qui n'est pas un "
+            "sucre, est passé dans les vitamines.",
+        ],
+        added=[
+            "<b>Un seul bouton « BIO »</b> remplace AA, AG, AN et SU. Il ouvre un arbre : on cherche, on "
+            "déplie la catégorie voulue, on double-clique une molécule pour l'ajouter — ou on en "
+            "sélectionne plusieurs et on appuie sur Entrée. Les molécules posées ne se recouvrent pas.",
+            "<b>Trois nouvelles catégories</b> : hormones et neurotransmetteurs (20), vitamines et "
+            "cofacteurs (16), médicaments (27). Avec les familles existantes, 215 structures en sept "
+            "catégories et vingt sous-groupes.",
+            "<b>Configurateur de peptide</b> : séquence en code à une lettre ou à trois lettres, extrémités "
+            "libre, acétylée, amide ou ester méthylique. Vérifié résidu par résidu — un peptide d'un seul "
+            "résidu redonne exactement l'acide aminé libre du catalogue — et par la formule, qui doit valoir "
+            "la somme des résidus moins une molécule d'eau par liaison. C'est ce dernier contrôle qui a "
+            "révélé que l'azote de la liaison amide n'était pas écrit du tout.",
+            "<b>Configurateur de sucre</b> : squelette (glucose α ou β, galactose, mannose), position 2 "
+            "(OH, NH₂, N-acétyle, 2-désoxy) et position 6 (CH₂OH, 6-phosphate, 6-sulfate, acide uronique, "
+            "6-désoxy). Il ne compose pas un SMILES à la main — les descripteurs de stéréochimie changent "
+            "quand on change un substituant, sans que la molécule tourne — mais modifie un sucre vérifié "
+            "atome par atome. Les dix sucres du catalogue qu'il doit savoir reproduire sortent à "
+            "l'identique.",
+            "<b>Les configurateurs sont dans leur catégorie</b>, dépliés sous l'arbre quand on regarde la "
+            "famille concernée, et non plus dans des onglets à part.",
+            "<b>Boutons visibles dans la barre 3D</b> : « Coul. » pour les couleurs des atomes, « Lobes » "
+            "pour afficher ou masquer les surfaces sans jeter le calcul, et une étiquette <b>GPU</b> en "
+            "vert ou <b>CPU</b> en rouge qui dit quel rendu est réellement employé — cliquer dessus donne "
+            "le diagnostic complet. Tout cela n'existait que dans un menu contextuel que personne n'ouvre.",
+        ],
+        limits=[
+            "<b>Si l'étiquette de la barre 3D affiche CPU en rouge, les orbitales rameront</b> : cliquez "
+            "dessus et envoyez-moi ce qui s'affiche. Le défaut qui empêchait la carte graphique de "
+            "fonctionner a été corrigé au tour précédent, mais je n'ai aucun moyen d'exécuter ce chemin "
+            "ici : l'étiquette est là pour que la cause remonte en un clic au lieu de rester invisible.",
+            "<b>L'analyse QTAIM, la carte ESP et le Fukui lancé depuis le calcul principal ne sont pas "
+            "dans cette version</b>, ni l'interface de dynamique moléculaire par étapes. Ce tour-ci est "
+            "passé dans les régressions et la bibliothèque.",
+            "La dynamique moléculaire AVEC ligand reste non testée ici (OpenFF ne s'installe pas dans mon "
+            "environnement).",
+        ],
+    ),
+    Release(
+        "0.16.0", "2026-12-12", "Rendu graphique enfin fonctionnel, H isolés visibles, bibliothèques de fragments",
+        fixed=[
+            "<b>Le rendu par carte graphique ne pouvait PAS fonctionner.</b> Mon code appelait "
+            "<code>QMatrix3x3</code> avec neuf nombres, alors que PySide6 exige une seule séquence : "
+            "l'appel levait une <code>TypeError</code>, mon repli l'attrapait, désactivait définitivement "
+            "la carte graphique et repartait en calcul logiciel — sans un mot. Les orbitales ramaient donc "
+            "exactement comme avant, sur n'importe quelle machine. Corrigé, avec en plus : profil de "
+            "compatibilité demandé explicitement (les nuanceurs sont en GLSL 1.20, qu'un profil « core » "
+            "refuse), objet de tableau de sommets créé, couleur passée en <code>QVector4D</code>, et un "
+            "<b>autotest</b> qui dessine un triangle et compte les pixels avant de faire confiance au "
+            "pilote. Une entrée « Diagnostic du rendu des surfaces… » dans le menu de la vue 3D dit "
+            "désormais quelle carte est utilisée, quelle version d'OpenGL a été obtenue, ou la cause exacte "
+            "du repli.",
+            "<b>Un hydrogène isolé était invisible et insélectionnable.</b> Tout H était traité comme "
+            "implicite, y compris un H lié à rien : on pouvait en poser sept sans en voir aucun, alors que "
+            "la composition les comptait bien. Règle appliquée désormais : un H n'est implicite que s'il "
+            "est porté par un carbone. Les H des hétéroatomes s'écrivent donc en toutes lettres (O—H), et "
+            "un clic droit permet de revenir à la forme groupée (OH) si on la préfère. Au passage, "
+            "l'étiquette ne recompte plus un hydrogène déjà dessiné : le phénol affichait « HO » <i>et</i> "
+            "un atome H à côté, soit le même hydrogène deux fois.",
+            "<b>Ligand délavé dans les modèles 3D exportés.</b> Les liaisons du ligand étaient toutes "
+            "peintes d'un jaune unique : le ligand entier paraissait jaune. Chaque liaison est maintenant "
+            "coupée en son milieu, chaque moitié prenant la couleur de son atome (carbone gris, H blanc, O "
+            "rouge, N bleu), comme dans tous les visualiseurs. Second défaut trouvé au passage : la "
+            "fonction qui avive les couleurs pour l'export plafonnait la luminosité et transformait "
+            "l'hydrogène blanc en gris moyen ; elle laisse désormais les gris et les blancs tranquilles.",
+            "<b>Trois boutons sans effet retirés du docking</b> : « Voir en 3D » (la pose est déjà visible "
+            "juste en dessous), « Afficher dans l'éditeur 3D » et « Nettoyer l'éditeur ». L'écran de dessin "
+            "n'est plus touché du tout par le docking, ce qui est plus net qu'une option.",
+            "<b>Diagramme d'interactions tassé.</b> Il partageait la hauteur à égalité avec le tableau des "
+            "interactions ; il reçoit maintenant le triple, et le tableau des poses de la fenêtre de "
+            "résultats a été fortement réduit au profit du diagramme.",
+            "<b>Hydrogènes portés par les carbones absents du diagramme.</b> Ce n'était pas un oubli "
+            "d'affichage : le format PDBQT du docking suit le modèle « atomes unis » et ne conserve que les "
+            "H polaires. Ils sont donc reconstruits pour le dessin — case « H sur carbone », décochable car "
+            "ils chargent le diagramme.",
+        ],
+        added=[
+            "<b>Couleurs des atomes</b> (menu de la vue 3D) : peindre les atomes sélectionnés, ou tous les "
+            "atomes d'un élément (« tous les carbones en cyan »), avec remise à zéro possible. Une liaison "
+            "entre deux atomes de couleurs différentes est automatiquement coupée en deux.",
+            "<b>Sept palettes d'éléments</b> : classique (CPK/Jmol), très colorée, fond clair pour "
+            "l'impression, carbone clair, pastel, monochrome, fort contraste. Le changement est pris en "
+            "compte partout d'un coup — vue 3D, ruban, images et modèles exportés.",
+            "<b>Bibliothèques de fragments en 2D</b>, quatre nouveaux boutons sous AIR : <b>AA</b> "
+            "54 acides aminés avec leur code à trois lettres (les 22 du code génétique, dont la "
+            "sélénocystéine et la pyrrolysine, plus les non protéinogènes : paroi bactérienne, collagène, "
+            "cycle de l'urée, lantibiotiques…) ; <b>AG</b> 18 acides gras et 17 lipides (sphingosine, "
+            "céramides, phospholipides, cardiolipine, plasmalogène, cholestérol) ; <b>AN</b> 26 bases, "
+            "nucléosides, nucléotides et modifications (5-méthylcytosine, pseudouridine, inosine) ; "
+            "<b>SU</b> 37 sucres (hexoses, pentoses, disaccharides, dérivés N-acétylés, sulfatés, "
+            "phosphorylés, acides uroniques, polyols). Liste filtrable, plusieurs entrées à la fois.",
+            "<b>Configurateur d'acide gras</b> : nombre de carbones, nombre d'insaturations, série ω, cis "
+            "ou trans, espacement naturel ou conjugué — avec aperçu immédiat. Les douze acides gras du "
+            "catalogue sont reproduits à l'identique par le constructeur, ce qui est la vérification que "
+            "les positions des doubles liaisons sont justes.",
+            "<b>Configurateur de séquence</b> : on choisit ADN ou ARN, on tape la séquence, elle est "
+            "dessinée avec son squelette phosphodiester complet. Une lettre impossible est signalée en la "
+            "nommant.",
+            "<b>Bouton « A–A »</b> dans la barre 2D : vert, les liaisons prennent la longueur et les angles "
+            "usuels ; rouge, la liaison va exactement où l'on relâche. La 3D n'est pas concernée.",
+            "<b>Blocs à taille réglable</b> dans le panneau de docking et dans la vue des interactions : "
+            "une poignée entre chaque bloc, et un double-clic dessus rend la disposition de départ. Le "
+            "journal n'est plus bridé à 72 pixels de haut.",
+        ],
+        changed=[
+            "Fermer un panneau efface maintenant TOUT ce qu'il avait posé sur la vue 3D : lobes "
+            "d'orbitales, lobes de Fukui, cartes, et les charges écrites sur les atomes. On les retrouve en "
+            "reprenant le calcul dans l'onglet « Résultats ».",
+            "Le travail d'ombrage par sommet n'est plus calculé quand la carte graphique dessine : elle "
+            "s'en charge elle-même.",
+        ],
+        limits=[
+            "<b>Le chemin graphique reste non exécuté chez moi</b> : aucune carte, aucun affichage capable "
+            "de créer un contexte OpenGL dans mon environnement. Cette fois, en revanche, la panne qui "
+            "l'empêchait de marcher a été trouvée <i>sans</i> carte graphique, en appelant simplement les "
+            "constructeurs Qt employés — ce que j'aurais dû faire la première fois. Le repli reste vérifié : "
+            "image identique au pixel près.",
+            "L'ESP, le Fukui lancé depuis le calcul principal et l'interface de dynamique moléculaire par "
+            "étapes ne sont pas dans cette version.",
+            "La dynamique moléculaire AVEC ligand reste non testée ici (OpenFF ne s'installe pas dans mon "
+            "environnement).",
+        ],
+    ),
+    Release(
+        "0.15.0", "2026-12-12", "Bouton Lancer réparé en redocking, surfaces par la carte graphique, couleurs justes à l'export",
+        fixed=[
+            "<b>« Le bouton Lancer ne marche pas quand on veut faire redocking ».</b> C'était une panne que "
+            "j'avais introduite moi-même à la version précédente, et elle était invisible : le bandeau de "
+            "résultats du redocking portait le même nom interne que la boîte de réglages « reprendre un code ». "
+            "La seconde création écrasait la première, Qt détruisait les widgets correspondants, et la lecture "
+            "du moteur choisi levait alors une erreur interne que Qt avalait en silence. Résultat : un clic "
+            "sans effet, sans message, sans trace. Le bandeau a été renommé, le moteur est désormais déduit du "
+            "mode choisi, et un rapport d'erreur global a été posé pour que ce genre de panne silencieuse "
+            "n'existe plus (message à l'écran et fichier <code>erreurs.log</code>).",
+            "<b>Onglet « Scan » devenu inaccessible.</b> Autre erreur de ma part : en masquant les onglets de "
+            "résultats au démarrage, j'avais masqué avec eux celui qui sert à PARAMÉTRER le scan relaxé, le "
+            "rendant impossible à lancer. Il reste visible en permanence.",
+            "<b>Couleurs délavées des modèles 3D exportés.</b> Le format glTF attend des couleurs en espace "
+            "linéaire ; nous écrivions des valeurs sRGB. Un gris moyen partait à 0,50 au lieu de 0,21, d'où "
+            "l'aspect pâle et laiteux dans PowerPoint. Conversion ajoutée, plus une légère saturation pour que "
+            "les chaînes restent distinctes sous l'éclairage par défaut des visionneuses.",
+            "<b>Fenêtre de résultats plus grande que l'écran, bouton de fermeture hors d'atteinte.</b> Fixer la "
+            "géométrie fixe la zone intérieure ; le cadre de la fenêtre s'ajoute par-dessus et déborde. Les "
+            "fenêtres de résultats et de diagramme s'ouvrent maintenant en plein écran géré par le système.",
+            "<b>Tableau des poses.</b> Colonne de score réduite à « Score (kcal/mol) », et les deux RMSD contre "
+            "le ligand co-cristallisé (avec et sans hydrogènes) sont affichés avec deux décimales — ils étaient "
+            "calculés mais jamais écrits. Les colonnes de RMSD disparaissent hors redocking, où elles n'ont "
+            "pas de sens.",
+            "<b>Spectre infrarouge.</b> Après un calcul de fréquences, l'onglet IR s'affiche de lui-même avec "
+            "le spectre tracé, au lieu d'attendre un clic.",
+        ],
+        added=[
+            "<b>Rendu des surfaces par la carte graphique</b> (orbitales, Fukui, densités), en remplacement du "
+            "calcul pixel par pixel en Python. Les sommets envoyés à la carte sont ceux déjà projetés par la "
+            "même caméra que le rendu logiciel, et l'éclairage utilise les mêmes constantes : l'image est la "
+            "même, seule la vitesse change. Une entrée du menu de la vue 3D permet de revenir au rendu "
+            "logiciel, et indique l'état réel (carte utilisée, ou cause précise de l'indisponibilité).",
+            "Bouton « Animer » du scan relaxé laissé en vert, comme demandé.",
+        ],
+        changed=[
+            "Aucune nouvelle dépendance pour le rendu par carte graphique : OpenGL est une spécification, la "
+            "bibliothèque <code>opengl32.dll</code> est fournie par Windows, et les classes employées "
+            "appartiennent à PySide6, déjà embarqué sous LGPL v3. Rien de plus à redistribuer, aucune licence "
+            "nouvelle à respecter.",
+        ],
+        limits=[
+            "<b>Le chemin par carte graphique n'a jamais pu être exécuté lors de son développement.</b> Ma "
+            "machine de travail n'a aucune carte graphique ni aucun affichage capable de créer un contexte "
+            "OpenGL : j'ai essayé six configurations différentes, toutes refusées. Ce qui a été vérifié ici, "
+            "c'est le comportement en cas d'échec — et il est muet : l'image produite est alors rigoureusement "
+            "identique, pixel pour pixel, à celle du rendu logiciel. Un garde-fou a d'ailleurs été ajouté après "
+            "qu'un essai a fait tomber le processus en erreur de segmentation. Si la carte graphique fonctionne "
+            "chez vous, les orbitales doivent devenir fluides ; si elle échoue, vous ne verrez aucune "
+            "différence avec la version précédente, ni message intrusif.",
+            "La dynamique moléculaire AVEC ligand reste non testée ici : OpenFF ne s'installe pas dans mon "
+            "environnement. Le chemin a été corrigé d'après la signature réelle attendue par OpenMM, mais "
+            "c'est votre premier essai qui le validera.",
+        ],
+    ),
+    Release(
+        "0.14.0", "2026-12-12", "Redocking lisible, captures 600 dpi, modèle 3D exportable, codes expliqués",
+        fixed=[
+            "<b>Dynamique moléculaire : « generator() missing 1 required positional argument: 'residue' ».</b> "
+            "OpenMM appelle un générateur de modèle avec DEUX arguments ; le nôtre en déclarait trois. Toute "
+            "dynamique AVEC ligand s'arrêtait là. Pire, le code qui suivait reposait sur une méthode "
+            "d'OpenFF Interchange qui n'existe dans aucune version publiée : même avec la bonne signature, il "
+            "n'aurait jamais produit de modèle. Le chemin qui fonctionne réellement (SMIRNOFFTemplateGenerator, "
+            "qui ne demande PAS AmberTools) est désormais essayé en premier, sa signature vérifiée, et à "
+            "défaut le message dit ce qu'il manque au lieu de laisser remonter une erreur Python.",
+            "<b>Les écarts quadratiques du redocking étaient invisibles.</b> Ils étaient calculés — vérifié, "
+            "11,04 Å sur les atomes lourds pour un essai à faible exhaustivité — mais rangés dans deux "
+            "colonnes tout à droite d'un tableau à neuf colonnes, dans une fenêtre qui dépassait de l'écran. "
+            "Ils ont maintenant leur <b>bandeau en tête des résultats</b>, avec le verdict usuel : vert sous "
+            "2 Å, rouge au-dessus. La fenêtre, elle, est bornée à l'écran et ses contenus peuvent rétrécir ; "
+            "elle ne peut plus être plus grande que l'écran.",
+            "<b>Les ppm de la RMN restaient collés à la molécule</b> et se retrouvaient par-dessus un docking. "
+            "Un bouton les affiche ou les masque, et refermer le panneau les efface.",
+            "<b>Le diagramme redevenait surchargé sur un gros ligand</b> : la poche compte alors une trentaine "
+            "de résidus voisins. Leur nombre est plafonné — on garde les plus proches, et d'autant moins qu'il "
+            "y a déjà d'interactions à montrer.",
+            "<b>Le bouton « Animer » du spectre IR était vert, comme « Lancer »</b> : on cliquait dessus en "
+            "croyant démarrer un calcul. Le vert est désormais réservé à « Lancer », le rouge à « Arrêter », "
+            "et « Animer » est neutre.",
+        ],
+        added=[
+            "<b>Transparence des orbitales</b>, réglable de 0 à 100 % : les lobes opaques cachaient la molécule.",
+            "<b>Captures en 600 points par pouce</b>, dans les vues 2D et 3D : « Enregistrer l'image » et "
+            "« Copier l'image » (un Ctrl+V suffit ensuite). La vue est redessinée à la résolution demandée, "
+            "pas agrandie : fond, molécule, orbitales, charges, tout y est, en net. Les barres d'outils posées "
+            "par-dessus sont masquées le temps de la capture.",
+            "<b>Superposition « pose calculée / ligand co-cristallisé »</b>, avec le code couleur écrit À CÔTÉ "
+            "de l'image, et l'enregistrement en 600 dpi. C'est ce qui manquait pour juger un redocking : un "
+            "écart de 11 Å se voit d'un coup d'œil, là où le chiffre seul laisse perplexe.",
+            "<b>Modèle 3D exportable en .glb</b> depuis la vue en ruban du docking : un seul fichier, "
+            "géométrie et couleurs comprises, qui s'ouvre directement dans PowerPoint, Word ou l'explorateur "
+            "Windows. Écrit à la main, sans ajouter de dépendance. Vérifié sur un complexe réel (16 832 "
+            "triangles, 0,6 Mo) avec un lecteur glTF indépendant.",
+            "<b>« Meilleure pose + protéine (.pdb) »</b> et <b>« Enregistrer »</b> sur la vue en ruban.",
+            "<b>Le code de reproductibilité du docking porte enfin le centre de la boîte et l'empreinte du "
+            "ligand de départ.</b> Le centre n'est presque jamais saisi à la main : il est déduit du ligand "
+            "co-cristallisé, qui peut changer d'une version de la structure à l'autre. Sans lui, le code ne "
+            "reproduisait pas le calcul. Le bouton « Code » ouvre une fenêtre où le code se copie.",
+            "<b>Onglet Reproductibilité : chaque partie d'un code est expliquée</b>, sur quatre exemples "
+            "annotés (quantique, docking, dynamique, criblage). On y lit enfin ce que sont « LIL1 » (une "
+            "étiquette de format, ni un réglage ni un identifiant) et « XYZ:1d688e44 » (l'empreinte de la "
+            "géométrie de départ, un témoin qui vérifie qu'on relance sur la même molécule).",
+            "<b>Rapport HTML de dynamique moléculaire</b>, autonome : courbes survolables (écart quadratique "
+            "protéine et ligand, contacts, RMSF par résidu, rayon de giration), résumé chiffré, réglages et "
+            "méthode. Aucun réseau, aucune bibliothèque : un seul fichier qui s'ouvre dans n'importe quel "
+            "navigateur. L'analyse de trajectoire calcule maintenant aussi l'écart du ligand ajusté sur le "
+            "squelette, les contacts à 4 Å et les liaisons hydrogène ligand–protéine.",
+            "<b>Temps restant estimé</b> pendant une dynamique.",
+            "<b>Les protons échangeables sont signalés dans le tableau RMN.</b> Mesuré sur l'éthanol à "
+            "PBE0/def2-SVP : le OH ressort à <b>+0,14 ppm</b> avec C-PCM/CDCl₃ et à −0,52 ppm sans solvant, "
+            "contre environ 2,6 ppm observé — alors que CH₂ (3,50 contre 3,72) et CH₃ (0,99 contre 1,25) "
+            "tombent justes. Le calcul n'est pas faux : il décrit une molécule isolée, et le déplacement réel "
+            "d'un O–H vient des liaisons hydrogène entre molécules. Ces lignes portent donc un ⚠ et renvoient "
+            "vers la calibration.",
+        ],
+        changed=[
+            "<b>Le rendu des surfaces garde en mémoire sa dernière image.</b> La vue se repeint pour bien "
+            "d'autres raisons que le déplacement de la caméra ; ces repaints-là passent de 165 ms à "
+            "<b>1,4 ms</b>. Deux autres pistes ont été mesurées puis écartées : remplir les triangles avec "
+            "Qt est quatre fois plus rapide mais laisse des coutures visibles entre facettes, et le découpage "
+            "en tuiles est déjà à son optimum (l'élargir comme le resserrer dégrade le temps).",
+            "<b>Le choix du moteur se replie après un docking</b>, et le panneau n'affiche plus « Mat & Meth » "
+            "(il reste dans la fenêtre de résultats, où il a sa place).",
+        ],
+        limits=[
+            "<b>Les orbitales ne tourneront pas aussi bien que dans Avogadro, et il faut le dire franchement : "
+            "Avogadro dessine avec la carte graphique, Lilian calcule chaque pixel sur le processeur.</b> "
+            "C'est un écart de nature, pas de réglage. Le chemin logiciel est désormais à son optimum mesuré "
+            "et le niveau de détail pendant la rotation donne 19 à 26 images par seconde au lieu de 5. Aller "
+            "plus loin demande de passer par OpenGL — je ne l'ai pas fait parce que mon environnement n'a "
+            "aucune carte graphique : je n'aurais pas pu exécuter ce code une seule fois avant de te le "
+            "livrer, et c'est précisément le moteur 3D que tu m'as demandé de ne pas casser.",
+            "L'interface de MD par étapes, comme celle de ton ancien greffon, n'est pas encore faite : il y a "
+            "pour l'instant le temps restant et le rapport HTML. La refonte en onglets par étape vient après.",
+            "La dynamique AVEC ligand reste non testée de mon côté : OpenFF n'existe pas en paquet "
+            "installable dans mon environnement.",
+        ],
+    ),
+    Release(
+        "0.13.0", "2026-12-12", "Orbitales fluides, diagramme lisible, bibliothèques des moteurs trouvées",
+        fixed=[
+            "<b>Les orbitales rendaient la rotation impossible — une image par seconde.</b> Profilé plutôt que "
+            "deviné : sur une orbitale réelle en 1200 × 800, 193 ms par image, dont 60 % dans le pavage des "
+            "triangles, 31 % dans le tri de profondeur, et <b>10 656 appels Python par image</b> pour un simple "
+            "classement de tailles. Trois corrections : ce classement est vectorisé ; le tampon de profondeur "
+            "utilise une clé entière unique au lieu d'un tri lexicographique sur deux tableaux ; et surtout, "
+            "<b>pendant qu'on manipule la molécule</b>, la surface est rastérisée plus petit puis agrandie. "
+            "Résultat mesuré : <b>5 images par seconde avant, 19 à 26 pendant la rotation</b>. L'image que vous "
+            "REGARDEZ est inchangée — dès que la main s'arrête, elle est refaite à pleine résolution. Seules les "
+            "images qui défilent sont allégées, et elles sont en mouvement.",
+            "<b>Le diagramme d'interactions était illisible.</b> Ce n'était pas la disposition mais le TEXTE SUR "
+            "LES TRAITS : chaque interaction y portait sa distance, le nom de l'atome du récepteur et son groupe "
+            "chimique — soixante étiquettes qui se croisent pour vingt interactions. Le dessin ne garde plus que "
+            "ce qui se regarde : une pastille ronde par acide aminé, nom et numéro sur deux lignes, colorée "
+            "selon l'interaction, reliée au ligand par un trait de cette couleur, et une <b>légende encadrée</b> "
+            "en bas. Tout le détail (distance, atome, groupe chimique) est dans l'infobulle de la pastille.",
+            "<b>Les traits traversaient tout le dessin.</b> Cause trouvée : les résidus étaient placés d'après "
+            "la géométrie 3D de la poche, alors que le ligand est dessiné par une mise en page 2D qui n'a rien "
+            "à voir avec elle — un acide aminé en haut à gauche pouvait donc être relié à un atome en bas à "
+            "droite. Chaque résidu qui interagit est désormais placé <b>en face de son atome partenaire</b>. "
+            "Vérifié sur trois complexes réels : aucun chevauchement d'étiquette, traits courts.",
+            "<b>« DLL failed to import openMM et pdbfixer ».</b> La liste des dossiers où chercher les "
+            "bibliothèques était écrite en dur, et les paquets ne les posent pas tous au même endroit selon "
+            "qu'ils viennent de conda, d'un wheel ou d'une compilation. Lilian <b>cherche</b> maintenant où se "
+            "trouve réellement la bibliothèque d'OpenMM dans l'environnement et ajoute ce dossier au chemin, en "
+            "plus des emplacements habituels (dont <code>Library/lib</code> et le dossier du paquet lui-même, "
+            "qui manquaient). En cas d'échec persistant, le message joint un relevé : où la bibliothèque a été "
+            "trouvée, et quels dossiers ont été cherchés. Testé sur un environnement réel : les deux dossiers "
+            "qui contenaient la bibliothèque étaient bien absents du chemin avant la correction.",
+            "<b>Criblage : le texte des briques était tronqué</b> (« même structure can… »). Les lignes trop "
+            "longues passent maintenant à la ligne, en retrait, et la brique grandit d'autant — plus rien ne "
+            "disparaît. Au passage, l'encoche de gauche ne mord plus sur la première lettre.",
+            "<b>L'image enregistrée du criblage avait un fond blanc</b> et ne ressemblait pas au plan qu'on "
+            "vient de composer. Elle reprend maintenant le <b>canevas tel qu'à l'écran</b> : fond sombre et "
+            "quadrillage, à 600 dpi.",
+            "<b>Docking multicible : rien n'indiquait comment passer d'une protéine à l'autre.</b> Les poses de "
+            "toutes les cibles étaient dans le même tableau, mélangées. Un <b>sélecteur de cible</b> apparaît "
+            "au-dessus des résultats dès qu'il y en a plusieurs, avec le meilleur score de chacune ; le tableau, "
+            "la vue 3D et le diagramme suivent.",
+        ],
+        changed=[
+            "Le détail des interactions (distance, atome du récepteur, groupe chimique visé) a quitté le dessin "
+            "pour l'infobulle des pastilles et le tableau des poses. Rien n'est perdu, tout est à un survol.",
+        ],
+        limits=[
+            "Le rendu des surfaces reste logiciel. Une carte graphique ferait cela en continu ; ici la rotation "
+            "est fluide grâce au niveau de détail, pas grâce à la puissance brute.",
+            "Le bruit entendu en cliquant sur « Code » ne vient pas d'un calcul : ce bouton fabrique une chaîne "
+            "de 72 caractères à partir d'une empreinte des coordonnées. Mesuré, <b>0,03 ms</b> — un test le "
+            "vérifie désormais à chaque livraison.",
+        ],
+    ),
+    Release(
+        "0.12.0", "2026-12-11", "Docking hors ligne, diagramme à l'échelle de la poche, scan qui part où on veut",
+        fixed=[
+            "<b>Le docking s'arrêtait sur une trace Python : « urllib.error.URLError … getaddrinfo failed ».</b> "
+            "Lilian téléchargeait la structure depuis une seule banque, sans cache et sans message. Dès que le "
+            "réseau manquait — pare-feu, coupure, poste isolé — plus aucun docking ne marchait, quels que soient "
+            "le moteur et le ligand. Désormais : la structure déjà téléchargée est <b>reprise du cache</b>, trois "
+            "banques sont essayées (RCSB, PDBe, PDBj), et si tout échoue le message dit en clair que la machine "
+            "n'a pas accès à Internet et qu'un fichier .pdb local fonctionne tout aussi bien.",
+            "<b>Le redocking exigeait Internet même avec un fichier local.</b> Il téléchargeait le modèle idéal "
+            "du ligand co-cristallisé pour en connaître les ordres de liaison. Or l'écart quadratique de "
+            "redocking se mesure sur les <b>atomes lourds</b>, dont les positions sont déjà dans le fichier PDB : "
+            "le modèle n'était indispensable à rien. Sans réseau, les liaisons sont maintenant déduites des "
+            "distances et le redocking aboutit. Vérifié hors ligne : −8,44 kcal/mol, 5 poses, 14 interactions.",
+            "<b>Le docking écrivait par-dessus l'écran de dessin.</b> Récepteur et poses étaient envoyés d'office "
+            "en surcouche dans la vue 3D de l'éditeur. Ils restent maintenant dans le panneau de docking ; une "
+            "case à cocher, <b>décochée par défaut</b>, permet de les envoyer dans l'éditeur si on le veut.",
+            "<b>RMN : « TypeError: object of type 'NoneType' has no len() » dans get_vxc_giao.</b> PySCF refuse "
+            "de calculer des écrans sur un objet habillé par un modèle de solvatation ; Lilian en recrée donc un "
+            "nu et lui recopie les orbitales. Mais cet objet n'ayant jamais tourné, sa <b>grille d'intégration "
+            "n'existait pas</b> : certaines versions de PySCF la construisent d'elles-mêmes, d'autres non, et le "
+            "calcul s'arrêtait au premier écran. Elle est maintenant construite explicitement. Écrans identiques "
+            "là où les deux chemins aboutissaient.",
+            "<b>Multiplicité fausse pour HO⁻ + CH₃CH₂I : 3 proposé au lieu de 1.</b> Deux erreurs cumulées. La "
+            "charge dessinée sur la molécule n'était pas lue, et la charge n'était pas répartie entre les "
+            "fragments : l'hydroxyde était donc compté comme le <b>radical</b> HO, avec un électron célibataire. "
+            "Chaque fragment reçoit maintenant sa propre charge. Vérifié sur huit systèmes, ions compris.",
+            "<b>Dessiner un halogénure ajoutait un hydrogène</b> : Cl⁻ devenait HCl, I⁻ devenait HI. Les "
+            "halogènes gardaient la valence 1 quelle que soit leur charge. Même famille d'erreur que le HO⁻ "
+            "signalé pour la 3D.",
+            "<b>« xtb : code 1 » suivi d'une pile d'appels.</b> La cause réelle était écrite cinquante lignes "
+            "plus haut. Lilian nomme maintenant les arrêts connus — ici <b>« le champ auto-cohérent n'a pas "
+            "convergé »</b> — et, dans ce cas précis, <b>reprend tout seul</b> avec une température électronique "
+            "plus élevée, remède usuel pour un ion isolé en phase gaz. Mesuré sur le système qui échouait : "
+            "arrêt sans cela, convergence avec.",
+            "<b>Le scan ne partait pas de la distance choisie.</b> Il commençait par une optimisation "
+            "<b>libre</b>, qui déplaçait précisément les deux atomes qu'on voulait contrôler — d'où un scan "
+            "lancé à 3,37 Å quand on avait demandé 1,8, et un « affiner autour du maximum » qui repartait "
+            "toujours du même endroit. La distance est désormais mesurée <b>avant</b> toute optimisation, et "
+            "l'optimisation initiale est <b>contrainte</b> à cette valeur. Vérifié : demandé 3,200 Å, scan "
+            "démarré à 3,200 Å.",
+            "<b>Le zéro d'énergie du scan était le point le plus bas</b>, si bien qu'un chemin partait à "
+            "40 kJ/mol pour finir à 0. L'origine est maintenant le <b>premier point</b> : on lit la barrière "
+            "depuis les réactifs, et les produits plus stables passent sous zéro — l'axe descend pour les "
+            "accueillir.",
+            "<b>L'animation du scan se rejouait à l'envers.</b> Un chemin de réaction a un sens ; le dérouler en "
+            "marche arrière montre une réaction qui n'a pas lieu. La lecture marque un temps d'arrêt sur la "
+            "dernière image puis <b>repart du début</b>.",
+            "<b>La règle de mesure restait figée</b> pendant une animation ou un déplacement d'atome : elle "
+            "lisait les coordonnées enregistrées, pas celles affichées. Elle suit maintenant l'image en cours.",
+            "<b>La caféine donnait « aucune interaction »</b> après un docking pourtant correct à "
+            "−5,3 kcal/mol, avec vingt résidus autour. Explication : tous ses carbones sont voisins d'un azote "
+            "ou d'un oxygène et échappent donc au critère « hydrophobe », tandis que la poche, faite de leucines "
+            "et de valines, n'offre aucun cycle à empiler. Il manquait la catégorie <b>π–alkyle</b> — un cycle "
+            "aromatique posé contre une chaîne aliphatique. Avec elle : 10 interactions au lieu de 0, et les "
+            "autres ligands gagnent aussi en lisibilité.",
+            "<b>La fenêtre des résultats du docking dépassait encore.</b> Elle occupe maintenant exactement "
+            "l'écran disponible, diagramme compris.",
+            "<b>La dynamique moléculaire renvoyait la trace Python du programme interne</b> quand un module "
+            "manquait. Les causes connues sont traduites : module absent, résidu sans modèle dans le champ de "
+            "forces, simulation divergente, plateforme graphique indisponible.",
+        ],
+        added=[
+            "<b>Le diagramme place les acides aminés là où ils sont.</b> Le cercle les répartissait à intervalle "
+            "régulier dans leur ordre d'apparition : deux résidus voisins dans la poche pouvaient se retrouver "
+            "aux antipodes. La poche est maintenant projetée sur le plan principal du ligand, comme dans les "
+            "schémas d'interaction publiés, puis les étiquettes qui se chevauchent sont écartées. Mesuré sur un "
+            "vrai complexe, corrélation entre distances réelles et distances à l'écran : <b>−0,12 avec le "
+            "cercle, +0,76 avec la projection</b>, et aucun chevauchement à aucune taille de fenêtre.",
+            "<b>« Meilleure pose + protéine (.pdb) »</b> : un seul fichier contenant la protéine préparée et la "
+            "pose, le ligand en résidu LIG avec ses liaisons en CONECT. Vérifié : OpenMM le lit (258 résidus, "
+            "ligand reconnu avec ses 15 liaisons) et PDBFixer l'ouvre — il sert donc tel quel de point de "
+            "départ pour une dynamique.",
+            "<b>Le choix du moteur se replie une fois le docking terminé</b> et laisse la hauteur à la "
+            "protéine ; un bouton « Nouveau docking » le ramène.",
+            "<b>Avertissement sur les scans en phase gaz.</b> Sans solvant implicite, rien ne stabilise les "
+            "charges qui apparaissent le long d'un chemin de substitution : la barrière est surestimée et xtb "
+            "peut préférer un chemin qui évite la séparation de charges, comme un transfert de proton. Le "
+            "compte rendu le dit désormais et renvoie vers ALPB.",
+        ],
+        changed=[
+            "<b>Campagne d'essais réelle avant livraison.</b> Docking : 3 cibles × 8 ligands (benzène, "
+            "cyclopropane, cyclopentane, éthanol, paracétamol, caféine, aspirine, acétate, imidazole) × "
+            "6 modes, Vina et smina, du docking simple au redocking métallique — exécutés pour de bon, pas "
+            "simulés. Dynamique moléculaire : minimisation et MD courte avec les trois formes de boîte, deux "
+            "champs de forces et deux modèles d'eau.",
+        ],
+        limits=[
+            "La dynamique AVEC ligand n'a pas pu être essayée ici : OpenFF n'existe pas en paquet installable "
+            "dans mon environnement de test. La MD protéine seule, elle, a tourné de bout en bout. Si elle "
+            "échoue chez toi, le message nomme désormais le module en cause.",
+            "1IEP et 3ERT restent non rejoués : les banques PDB sont injoignables depuis mon environnement. "
+            "C'est précisément pour cela que le mode hors ligne existe maintenant — avec le fichier .pdb en "
+            "local, le docking et le redocking fonctionnent sans réseau, ce qui a été vérifié.",
+            "La correction π–alkyle repose sur un critère géométrique simple (centre de cycle à moins de 5 Å "
+            "d'un carbone aliphatique). Elle décrit bien le contact, elle n'en mesure pas la force.",
+        ],
+    ),
+    Release(
+        "0.11.0", "2026-12-11", "Récepteur Vina réparé, lobes sans trous, RMN dix fois plus rapide, scan animé",
+        fixed=[
+            "<b>Docking Vina : « inappropriate tag found in rigid receptor » sur 1IEP et 3ERT.</b> Reproduit ici "
+            "à l'identique. Quand Meeko refuse une structure, Lilian prépare le récepteur avec Open Babel — et "
+            "Open Babel recopie le chemin du fichier d'entrée dans une ligne <code>COMPND</code>. Vina n'accepte "
+            "dans un récepteur rigide que des lignes d'atomes et de commentaires <code>REMARK</code> : cette "
+            "seule ligne de titre lui fait rejeter le fichier entier. Le récepteur est désormais filtré après "
+            "préparation, quel qu'en soit l'auteur, et le journal dit combien de lignes ont été ôtées. Vérifié "
+            "en lançant Vina sur un récepteur portant la ligne fautive : refus avant, docking complet après.",
+            "<b>Les lobes avaient des trous.</b> Ce n'était ni la finesse ni le lissage : les marching tetrahedra "
+            "émettent leurs sommets dans l'ordre où les arêtes du tétraèdre sont coupées, et <b>45 % des "
+            "facettes se retrouvaient enroulées à l'envers</b> — mesuré sur une sphère analytique. Le rendu "
+            "élimine les faces arrière d'après leur orientation à l'écran : il jetait donc au hasard presque une "
+            "facette sur deux, et la surface était criblée. Chaque facette est maintenant retournée pour suivre "
+            "la normale physique. Sur la même sphère : <b>8 622 pixels de trou avant, 0 après</b>, pour la même "
+            "aire à 0,2 % près.",
+            "<b>RMN : « malloc(1600014016) failed in CVHFallocate_JKArray », déjà signalé, toujours là.</b> "
+            "La cause n'était pas celle que j'avais avancée. J'ai instrumenté le calcul étape par étape sur le "
+            "propan-1-ol : ce n'est pas le solveur de la réponse couplée (le découper ne change rien, 3,30 Go "
+            "dans les deux cas), c'est la <b>grille d'intégration DFT</b>. En passant de la grille 3 à la "
+            "grille 2, le pic tombe de 3,30 à 2,67 Go et le champ auto-cohérent de 24,4 à 8,4 s, pour un écran "
+            "isotrope <b>identique au millième de ppm</b>. Et le niveau par défaut était bien trop lourd : voir "
+            "plus bas. Résultat de bout en bout sur le propan-1-ol, TMS compris : <b>24 s et 2,29 Go</b>, là où "
+            "la version précédente demandait plusieurs minutes par conformère avant d'échouer.",
+            "<b>La RMN était « ultra lente » parce que le niveau par défaut était le plus coûteux de la liste.</b> "
+            "J'ai mesuré quatre niveaux sur le propan-1-ol, écrans référencés au TMS calculé au même niveau, "
+            "contre les déplacements expérimentaux : B3LYP/def2-SVP, ¹³C à 3,3 ppm près, ¹H à 0,24 ppm, 48 s ; "
+            "B3LYP/6-31G(d,p), 3,5 et 0,20, 35 s ; PBE0/pcSseg-1, 6,1 et 0,26, 46 s ; B3LYP/def2-TZVP, "
+            "<b>6,4 et 0,17, 419 s</b>. La grosse base est neuf fois plus lente <b>et moins juste en ¹³C</b> — "
+            "sans facteur d'échelle empirique, elle dépasse systématiquement les déplacements carbone. Le défaut "
+            "passe donc à <b>B3LYP-D3BJ/def2-SVP</b>, et le nombre de conformères de 10 à 5. Les grands niveaux "
+            "restent dans la liste pour qui veut comparer.",
+            "<b>Criblage : déplacer une brique emportait encore celle du dessus.</b> Le critère « à sa droite » "
+            "ne regardait que l'abscisse, donc une brique posée plus haut mais décalée de quelques pixels vers "
+            "la droite partait avec. Deux règles maintenant : ce qui est relié <b>en aval par un fil</b> suit "
+            "toujours ; sans fil, il faut être à droite <b>et sur la même ligne</b>. Une brique au-dessus ou en "
+            "dessous ne suit plus jamais.",
+            "<b>Diagramme d'interactions : des acides aminés apparaissaient de nulle part.</b> L'anneau était "
+            "construit à partir des seules interactions affichées : décocher « liaison hydrogène » changeait le "
+            "nombre de places et décalait tout le monde d'un cran. Les places sont désormais calculées une fois "
+            "sur l'ensemble des résidus ; cocher ou décocher n'enlève que des traits.",
+            "<b>La bande orange du spectre IR restait affichée hors animation</b> et se retrouvait dans le PNG "
+            "enregistré. Elle marque maintenant le mode <b>en cours d'animation</b>, et jamais l'image exportée.",
+            "<b>Impossible de dessiner HO⁻</b> : l'hydrogène effacé était aussitôt remis, puisqu'un oxygène "
+            "neutre en réclame deux. Une case « Compléter les H automatiquement » permet de la désactiver et de "
+            "garder exactement les atomes posés — HO⁻, radicaux, intermédiaires de réaction.",
+            "<b>« OpenMM introuvable » alors que le paquet est installé.</b> La vérification regardait si le "
+            "dossier existait, ce qui ne dit rien de sa capacité à se charger. Lilian <b>importe vraiment</b> "
+            "les modules dans l'environnement des moteurs avant de lancer une MD, et affiche l'erreur exacte.",
+            "<b>Tableau des poses illisible</b> : les en-têtes étaient rognés au milieu (« ase (sans terme »). "
+            "Intitulés courts, libellé complet en infobulle, colonnes ajustées à leur contenu.",
+            "<b>La fenêtre des résultats du docking dépassait de l'écran</b> : elle s'ouvre maintenant comme "
+            "celle du criblage, à 92 % de l'écran disponible, sans jamais le déborder.",
+        ],
+        added=[
+            "<b>Lecture du scan comme une vidéo.</b> La molécule, la barre et le point sur la courbe d'énergie "
+            "avancent ensemble — avant, seule la 3D bougeait. Les images intermédiaires sont <b>réparties selon "
+            "ce qui se passe</b> : trois entre deux images calculées sur un plateau, jusqu'à quinze dans la "
+            "chute d'énergie, là où deux géométries voisines sont très éloignées.",
+            "<b>« Affiner autour du maximum ».</b> Repart de l'image qui précède le sommet et refait 50 images "
+            "jusqu'à celle qui le suit : le maximum passe de la résolution du scan (±0,05 Å avec 30 images) au "
+            "millième d'ångström.",
+            "<b>Liaisons recalculées pendant l'animation d'un scan</b> : une liaison qu'on étire disparaît quand "
+            "elle n'en est plus une, et la nouvelle apparaît quand elle se forme. Hors animation de scan, le "
+            "dessin des liaisons est inchangé.",
+            "<b>Forme de la boîte de solvatation en MD</b> : dodécaèdre rhombique par défaut, octaèdre tronqué "
+            "ou cube au choix. Le dodécaèdre entoure le soluté de la même épaisseur d'eau avec environ 29 % de "
+            "volume en moins, donc autant de molécules en moins à intégrer à chaque pas.",
+            "<b>Les panneaux se remettent à neuf quand on les referme.</b> Le résultat reste dans l'onglet "
+            "« Résultats » de la session ; rouvrir Dock, RMN, MD ou Calcul donne une page blanche prête pour un "
+            "nouveau calcul. Un panneau refermé pendant un calcul n'interrompt rien et n'est pas vidé.",
+            "<b>Le diagramme nomme le groupe chimique visé.</b> Une liaison hydrogène vers MET318 affiche "
+            "« SD · –S–CH₃ (thioéther) » : on voit avec quoi, pas seulement avec qui. Table des groupes pour "
+            "les chaînes latérales usuelles et le squelette.",
+            "<b>Hydrogènes du ligand dessinés dans le diagramme</b>, et poche élargie : les résidus seulement "
+            "proches sont pris à 6 Å au lieu de 4,5 Å.",
+        ],
+        changed=[
+            "<b>Vue cartoon du docking : trois fois et demie plus rapide et moins criarde.</b> Le ruban était "
+            "recalculé — spline comprise — à chaque image, puis dessiné segment par segment avec un stylo neuf "
+            "à chaque fois. Il est préparé une fois à l'ouverture, la densité de la spline s'adapte à la taille "
+            "de la protéine, et chaque palier de couleur est tracé d'un trait. Mesuré sur une structure de 259 "
+            "résidus : <b>23,1 ms par image avant, 6,0 ms après</b>. L'arc-en-ciel va du bleu (N-terminal) au "
+            "rouge (C-terminal) comme les rendus de la PDB, mais en teintes posées ; le <b>ligand</b> passe "
+            "au premier plan avec un halo, c'est lui qu'on vient regarder.",
+            "<b>Reprise après échec d'allocation, en deux temps mesurés.</b> D'abord une grille d'intégration "
+            "plus lâche (pic de 2,67 à 1,77 Go, écran inchangé au millième de ppm), puis seulement, si cela ne "
+            "suffit pas, moins de mémoire annoncée (le pic descend encore mais les écrans passent de 27 à 90 s). "
+            "L'ancienne reprise divisait aussi le nombre de fils : mesuré, cela ne change pas le pic — 3,30 Go "
+            "avec un fil comme avec deux — et double le temps de calcul. C'est retiré.",
+            "<b>Étiquette de distance dans la couleur du trait</b> sur le diagramme : une liaison hydrogène "
+            "tracée en bleu et étiquetée dans un bleu plus sombre se lisait comme deux codes de couleur.",
+        ],
+        limits=[
+            "1IEP et 3ERT n'ont pas pu être rejoués ici : la banque PDB est injoignable depuis mon "
+            "environnement. La ligne fautive a été reproduite telle quelle et le filtrage vérifié sur Vina, "
+            "mais c'est le prochain essai sur ces structures qui tranchera.",
+            "Les écarts de la RMN (3,3 ppm en ¹³C) sont ceux d'un calcul sans facteur d'échelle ni "
+            "solvatation explicite. Pour mieux, il faut un jeu de molécules de référence et une régression — "
+            "c'est faisable, ce n'est pas fait.",
+            "La forme de la boîte en MD demande OpenMM 7.7 ou plus récent ; en deçà, la boîte reste cubique et "
+            "le journal le dit.",
+        ],
+    ),
+    Release(
+        "0.10.0", "2026-12-11", "Mode clair et mode sombre, ligand du docking réparé, panneau RMN, lobes lissés",
+        fixed=[
+            "<b>Docking : « Meeko n'a pas pu préparer le ligand » pour du cyclopentane, puis de l'éthanol.</b> La "
+            "molécule n'était pas en cause : préparer un cycle saturé ne pose aucune difficulté chimique, et les "
+            "deux passent sans broncher ici. Le problème était l'<b>invocation</b> — un seul appel en "
+            "sous-processus, dont le nom de module a changé plusieurs fois selon les versions de Meeko, et un "
+            "sous-processus qui ne démarre pas ressemble exactement à un échec de préparation. Lilian essaie "
+            "maintenant, dans l'ordre : l'<b>interface Python de Meeko dans son propre processus</b> (plus rien à "
+            "deviner sur les chemins), puis les lignes de commande connues, puis <b>Open Babel</b>. Chaque échec "
+            "est écrit au journal avec son message exact. Vérifié en lançant un docking complet de cyclopentane "
+            "sur une structure cristallographique réelle : 3 poses, −3,83 kcal/mol, 11 contacts hydrophobes.",
+            "<b>Un ligand encore plat</b> (dessiné en 2D, jamais passé en 3D) partait tel quel au moteur : docker "
+            "un cycle aplati n'a aucun sens. La géométrie 3D est construite avant le calcul, et c'est dit dans le "
+            "journal.",
+            "<b>Les boutons des palettes 2D et 3D étaient illisibles</b> en mode sombre : la feuille de style de "
+            "l'application leur donnait un fond sombre tandis que la palette gardait un texte sombre. Les palettes "
+            "posées sur le dessin restent désormais <b>claires dans les deux modes</b>, avec fond ET couleur de "
+            "texte déclarés pour chaque contrôle — plus rien ne passe au travers.",
+            "<b>La configuration du panneau quantique apparaissait comme des rectangles blancs vides</b> : fond "
+            "clair écrit en dur, texte clair venant du thème. Les couleurs sont laissées au thème.",
+            "<b>Cases à cocher et croix de fermeture invisibles en mode sombre</b> : les cases ont une bordure "
+            "claire et un fond plus clair, les croix des panneaux une pastille claire sous l'icône.",
+            "<b>Les lobes s'affichaient encore d'eux-mêmes après un calcul.</b> La cause restante : remplir la "
+            "liste des orbitales sélectionne l'orbitale occupée la plus haute, et cette sélection déclenchait le "
+            "tracé. Changer d'orbitale ne redessine maintenant que si des lobes sont <b>déjà</b> affichés.",
+            "<b>Les trois finesses de surface donnaient la même chose</b> : un nombre de points visé l'emportait "
+            "toujours sur le pas demandé. C'est le pas qui décide, le plafond de points ne servant qu'à borner le "
+            "temps de calcul. « rapide » 2 300 triangles, « normale » 6 700, « fine » 13 700 sur la même molécule.",
+            "<b>Criblage : déplacer une brique emmenait celle posée juste au-dessus.</b> Le critère « à sa droite » "
+            "acceptait l'égalité d'abscisse, donc deux briques d'une même colonne partaient ensemble. Il faut "
+            "maintenant une abscisse strictement plus grande, à un demi-quadrillage près.",
+            "<b>RMN quantique : plusieurs minutes sans rien afficher, puis « malloc(1600014016) failed in "
+            "CVHFallocate_JKArray ».</b> Deux causes distinctes, les deux corrigées. D'abord, l'option "
+            "« optimiser chaque conformère » était <b>active par défaut</b> : chaque conformère subissait une "
+            "optimisation de géométrie complète au niveau de la RMN avant le moindre écran — mesuré ici, plus de "
+            "quatre minutes sur du cyclopentane en HF/def2-SVP sans sortir de la première étape, barre à 0 %. "
+            "Elle est désactivée par défaut, et les étapes du moteur sont relayées dans la barre d'avancement "
+            "(conformère, étape d'optimisation, champ auto-cohérent, écrans GIAO, TMS). Ensuite, PySCF dimensionne "
+            "ses tampons d'intégrales sur la mémoire qu'on lui annonce : la valeur par défaut passe de 4 à 2 Go, "
+            "et si l'allocation échoue malgré tout, le calcul <b>reprend automatiquement</b> avec moitié moins de "
+            "mémoire et de fils plutôt que de tout perdre. Validé de bout en bout : cyclopentane, ¹³C à "
+            "<b>26,7 ppm</b> (expérience 25,8) et ¹H à <b>1,92 ppm</b> (expérience 1,51), en 371 s TMS compris.",
+        ],
+        added=[
+            "<b>Mode clair et mode sombre</b>, dans Réglages → Apparence, mémorisés d'une session à l'autre. Le "
+            "mode clair rend exactement l'apparence d'avant l'étape 17 ; le mode sombre reprend les couleurs de la "
+            "version Android. Le fond des vues suit le mode, sauf si une couleur a été choisie à la main.",
+            "<b>Panneau RMN quantique à droite</b>, dans la même disposition que le panneau de calcul : "
+            "configuration en haut, <b>barre d'avancement</b> qui nomme l'étape en cours, résultats au milieu, "
+            "journal en bas. Les résultats donnent le <b>tableau des déplacements avec le numéro d'atome</b> "
+            "(bouton « Copier le tableau », collable dans un tableur, et export CSV), le <b>spectre en bâtons</b> "
+            "séparé ¹³C et ¹H aux échelles usuelles, et un onglet « Méthode et limites » qui reprend le niveau, le "
+            "milieu, les poids de Boltzmann et les réserves du calcul.",
+            "<b>Calibration des protons échangeables.</b> La correction empirique des O–H, N–H et S–H est "
+            "<b>désactivée par défaut et part de zéro</b> : il n'existe pas de valeur universelle, puisque le "
+            "déplacement d'un proton échangeable dépend du solvant, de la concentration et de la température — "
+            "pour un alcool dans le chloroforme deutéré, l'expérience couvre couramment 1 à 5 ppm selon la "
+            "dilution. Inventer une constante aurait été arbitraire. À la place, le panneau propose de la "
+            "<b>déterminer</b> : on donne le δ mesuré d'un proton échangeable de sa molécule, dans ses conditions, "
+            "et Lilian retient l'écart avec la valeur calculée.",
+            "<b>Scan relaxé dans le menu DFT</b>, à côté du calcul et de la RMN quantique, au lieu d'être caché "
+            "dans « Extras ».",
+        ],
+        changed=[
+            "<b>Surfaces rastérisées au double de la résolution puis réduites.</b> L'ombrage était déjà continu, "
+            "mais les bords des triangles et la silhouette tombaient sur des pixels entiers et se voyaient comme "
+            "des marches. Avec le suréchantillonnage et un léger lissage du champ avant extraction — qui déplace "
+            "la surface de moins de 0,01 Å, vérifié sur une sphère analytique — l'écart entre pixels voisins à "
+            "l'intérieur d'un lobe est désormais <b>nul en médiane</b>. Le coût reste borné : environ 160 ms par "
+            "image, quelle que soit la taille de la fenêtre.",
+        ],
+        limits=[
+            "Le docking de cyclopentane est validé sous Linux de bout en bout, mais je n'ai pas pu rejouer 1IEP : "
+            "RCSB est injoignable depuis mon environnement. Si le ligand coince encore, le journal nomme "
+            "maintenant chaque tentative et son message.",
+            "La RMN quantique reste lente par nature : les écrans GIAO d'un cycle en HF/def2-SVP demandent "
+            "plusieurs minutes, la référence TMS autant la première fois (elle est ensuite mise en cache). "
+            "L'avancement le dit, il n'y a rien à accélérer sans changer de niveau de calcul.",
+            "Le rendu des surfaces est logiciel. Une carte graphique ferait cela en continu ; ici le temps est "
+            "borné mais la rotation d'une grosse surface reste saccadée.",
+        ],
+    ),
+    Release(
+        "0.9.0", "2026-12-10", "Design de la version Android, orbitales lissées, scan refait, gestion de fichier",
+        fixed=[
+            "<b>« 1 ou 2 fréquences imaginaires systématiquement, et suivre le mode n'y change rien ».</b> Lilian "
+            "comptait comme imaginaire toute fréquence inférieure à −5 cm⁻¹. Or une fréquence de quelques cm⁻¹ n'a "
+            "pas de signe significatif : c'est du bruit numérique sur une coordonnée plate. En lançant xtb pour de "
+            "vrai, le cyclopentane donne <b>−14,3 cm⁻¹</b> — sa pseudo-rotation, un mouvement presque libre — et "
+            "l'eau n'en donne aucune. Deux seuils sont désormais distingués : en dessous de <b>−50 cm⁻¹</b> c'est "
+            "une <b>vraie fréquence imaginaire</b> (point selle, structure fausse) ; entre −50 et −5 cm⁻¹ c'est un "
+            "<b>mode mou</b>, affiché comme tel, sans alarme, avec l'explication — et le bouton « suivre le mode "
+            "imaginaire » reste désactivé, puisque se déplacer le long d'un tel mode ramène à une structure "
+            "équivalente. C'est pour cela qu'il ne changeait rien.",
+            "<b>« ERREUR : xtb : code 1 » en optimisant les molécules de l'air.</b> Reproduit à l'identique : le "
+            "mélange sans gaz nobles compte <b>199 électrons</b>, un nombre impair, et la multiplicité proposée "
+            "était 1, qui suppose zéro électron célibataire. xtb s'arrêtait sur une erreur fatale dont la trace ne "
+            "montrait que des adresses mémoire. La multiplicité est maintenant calculée <b>fragment par "
+            "fragment</b> — O₂ est un triplet, NO₂ un radical, d'où une multiplicité 4 pour ce mélange — et un "
+            "contrôle de parité s'interpose <b>avant</b> le lancement : il explique le problème et propose la "
+            "bonne valeur au lieu de laisser le moteur planter.",
+            "<b>Des orbitales restaient seules dans le vide</b> après avoir effacé la molécule qui les avait "
+            "produites : les surfaces sont retirées dès que la molécule change ou que son nombre d'atomes varie.",
+            "<b>Image du spectre IR illisible</b> (« police 50, on ne voit que le bas des lettres »). Les tailles "
+            "étaient en points ; Qt les convertit avec la résolution de l'image, donc 9 pt devenaient 75 px dans "
+            "une image à 600 dpi, puis cinq fois plus avec l'agrandissement. Tout est passé en pixels — vérifié "
+            "par un test qui mesure la hauteur du texte dans le fichier produit. Même correction pour les courbes "
+            "de MD et le diagramme d'interactions.",
+            "<b>Docking : Meeko refusait certains récepteurs</b> (« Meeko n'a pas pu préparer le récepteur », vu "
+            "sur 1IEP) et tout s'arrêtait là. Open Babel, déjà livré, prend le relais et écrit le récepteur rigide "
+            "en PDBQT ; c'est signalé dans le résultat. Et quand PDBFixer échoue, le journal dit désormais "
+            "<b>pourquoi</b> : chemin du Python utilisé, contenu de LILIAN_DLLS, dossiers présents ou absents, et "
+            "le message exact de l'import d'OpenMM et de PDBFixer.",
+            "<b>Affichage 3D du récepteur : « des traits de partout ».</b> Tout ce qui se trouvait dans une sphère "
+            "de 14 Å était dessiné et relié par distance — 455 atomes sur une kinase réelle. Seuls les <b>résidus "
+            "entiers à moins de 4,5 Å du ligand</b> sont désormais affichés : 92 atomes sur le même cas, et les "
+            "résidus sont nommés.",
+        ],
+        changed=[
+            "<b>Le logiciel reprend le design de la version Android de Lilian.</b> Les couleurs ne sont pas "
+            "inventées : elles ont été relevées dans l'application mobile (fond #111418 et #1B2229, bleu d'action "
+            "#3A6FD8, cyan de sélection #00B0FF, vert #2ECC71, orange #FF9800, rouge #FF8A80), rassemblées dans "
+            "<code>lilian/ui/theme.py</code> et appliquées à toute l'interface. Les couleurs des lobes (#4A86F5 / "
+            "#F05050) et des lobes de Fukui (#39B54A / #FF9800) sont exactement celles du mobile.",
+            "<b>Orbitales : même méthode de rendu que sur mobile.</b> La version Android peint les surfaces avec "
+            "une <b>couleur par sommet interpolée dans le triangle</b> ; QPainter ne sait remplir un triangle que "
+            "d'une couleur unie, d'où l'aspect « polygones ». Les surfaces sont donc rastérisées par Lilian "
+            "(<code>lilian/ui/raster.py</code>) avec un <b>tampon de profondeur par pixel</b> et le même éclairage "
+            "que le mobile — lumière (−0,35 ; 0,45 ; 0,82), intensité 0,38 + 0,62·max(0, n·L). Sur un rendu réel "
+            "d'orbitale : <b>plus de 7 000 nuances</b> et un écart médian de 1/255 entre pixels voisins, contre "
+            "une trentaine de teintes plates auparavant. Le coût est borné quelle que soit la taille de la "
+            "fenêtre : au-delà d'un budget de pixels, la surface est calculée plus petite puis agrandie.",
+            "<b>Les lobes ne s'affichent plus d'eux-mêmes</b> après un calcul : ils sont disponibles, c'est tout. "
+            "Ils masquaient la molécule sans qu'on l'ait demandé.",
+            "<b>Scan relaxé refait.</b> L'option est dans « Extras » et enchaîne sur une <b>désignation explicite "
+            "des deux atomes</b>, cerclés de bleu dans la vue 3D, avec la <b>distance actuelle</b> affichée en "
+            "direct ; le bouton de lancement ne s'active qu'ensuite. Par défaut <b>30 images</b> et 500 itérations "
+            "de géométrie. La courbe est en <b>kJ/mol</b>, avec une graduation tous les <b>50 kJ/mol</b> et tous "
+            "les <b>0,5 Å</b>, et l'axe des distances va de la valeur <b>initiale à gauche</b> à la valeur "
+            "<b>finale à droite</b> — dans le sens du scan, et non trié par valeur croissante. L'animation "
+            "interpole des structures intermédiaires : sur un chemin à 12 images, le plus grand saut passe de "
+            "0,150 à 0,037 Å. Le bouton devient « Arrêter l'animation » pendant la lecture.",
+            "<b>Choix du moteur de docking en deux colonnes</b> — Vina à gauche, smina à droite — au lieu d'une "
+            "liste déroulante de huit lignes : les deux moteurs, ce qui les distingue et les quatre façons de "
+            "docker sont visibles d'un coup.",
+            "<b>Poses et interactions sur un seul écran</b>, séparés par une poignée : cliquer une pose met à jour "
+            "le diagramme et la vue 3D. Avant, il fallait ouvrir, regarder, fermer, rouvrir l'autre onglet. Le "
+            "tableau ne coupe plus son texte.",
+            "<b>Diagramme d'interactions : les résidus seulement voisins apparaissent en pâle</b> (8 de plus sur "
+            "un cas réel) — un diagramme qui ne montre que trois résidus donne l'impression d'une poche vide.",
+            "La légende de couleurs ne parle du <b>bleu du ligand co-cristallisé que pour un redocking</b>, seul "
+            "cas où il existe.",
+            "<b>Criblage</b> : le bloc d'entrée CSV n'a plus d'encoche à gauche, puisque rien ne le précède. "
+            "Chaque brique porte un <b>nom court</b> et une <b>micro-description</b> de son utilité (« tri : règle "
+            "de cinq », « affinité pour le récepteur »), qui ne changent jamais quand on règle la brique. "
+            "L'éditeur de brique a des boutons <b>« tout / rien »</b> par colonne, et le bloc « motif SMARTS » "
+            "propose <b>15 motifs prêts à l'emploi</b>, chacun vérifié par un test sur une molécule témoin.",
+        ],
+        added=[
+            "<b>Gestion de fichier.</b> Le logiciel s'ouvre sur un <b>brouillon vide</b> et non sur le dessin de "
+            "la dernière fois ; aucun fichier n'est créé avant qu'on enregistre. « Enregistrer le projet » "
+            "(Ctrl+S) et « Enregistrer sous » (Ctrl+Shift+S) écrivent un <b>.lilian</b> qui contient tout : "
+            "sessions, molécules, résultats, codes de reproductibilité, chemins des dossiers de calcul. Le titre "
+            "de la fenêtre porte un point quand il reste du travail non enregistré, et <b>à la fermeture</b> une "
+            "question propose : <b>Entrée</b> enregistrer et quitter, <b>Suppr</b> quitter sans enregistrer, "
+            "<b>Échap</b> annuler.",
+            "<b>Vue de la cible en ruban</b>, sous le journal du panneau Dock : squelette lissé coloré du début à "
+            "la fin de chaîne, épaisseur selon la structure locale, ligand en bâtons, métaux en sphères. Elle se "
+            "tourne à la souris. La structure secondaire est estimée par la géométrie du squelette (distances "
+            "Cα→Cα+3 et Cα→Cα+4) : <b>80 % d'accord résidu par résidu</b> avec les enregistrements HELIX/SHEET "
+            "d'une structure réelle (5DPV), 47 % d'hélice estimé contre 49 % réels. Ce n'est pas DSSP et c'est "
+            "annoncé comme une estimation.",
+            "<b>Tableau des poses en CSV</b> et <b>matrice des RMSD entre poses</b> (atomes lourds), qui dit si le "
+            "moteur a trouvé un seul mode de liaison ou plusieurs. Les boutons « Dossier » et « Image PNG », sans "
+            "usage, ont été retirés.",
+        ],
+        removed=[
+            "Les boutons « Dossier » et « Image PNG » des résultats de docking : la vue 3D s'enregistre depuis "
+            "l'éditeur et le dossier de calcul n'avait pas d'utilité à cet endroit.",
+        ],
+        limits=[
+            "La correction du docking a été validée sous Linux sur des structures cristallographiques réelles "
+            "(5DPV avec Vina et smina, poses et interactions). Le repli Open Babel pour le récepteur est vérifié "
+            "sur la même structure, mais le cas précis de 1IEP qui échouait chez toi n'a pas pu être rejoué : "
+            "RCSB est injoignable depuis mon environnement.",
+            "La vue en ruban estime la structure secondaire par géométrie : elle sur-estime les brins d'environ "
+            "sept points de pourcentage sur le cas mesuré.",
+            "Le rendu des surfaces est logiciel : il reste plus lent qu'un rendu par carte graphique. Le coût est "
+            "borné (environ un dixième de seconde par image, quelle que soit la taille de la fenêtre).",
+        ],
+    ),
+    Release(
+        "0.8.0", "2026-12-10", "Docking réparé et validé, orbitales lisses, interfaces resserrées, criblage refait",
+        fixed=[
+            "<b>Le docking ne fonctionnait pas du tout</b> : « DLL load failed while importing openmm — le module "
+            "spécifié est introuvable ». Trois défauts se cumulaient, les trois sont corrigés et le docking a été "
+            "<b>exécuté pour de vrai de bout en bout</b> sur une structure cristallographique réelle (kinase 5DPV, "
+            "ligand SKE), avec AutoDock Vina puis smina, poses et interactions à l'arrivée."
+            "<ul><li><b>DLL introuvables.</b> Depuis Python 3.8, Windows n'utilise plus le PATH pour résoudre les "
+            "DLL des modules compilés : il faut déclarer chaque dossier avec <code>os.add_dll_directory</code>. Les "
+            "scripts de MD et de PySCF le faisaient, <b>celui du docking ne le faisait pas</b> — d'où l'échec "
+            "d'import d'OpenMM, que PDBFixer charge. Le préambule est désormais commun aux trois "
+            "(<code>lilian/engines/preamble.py</code>), avec la sortie en UTF-8 par la même occasion.</li>"
+            "<li><b>Chemins relatifs.</b> Meeko, Vina et smina sont lancés avec le dossier de la cible comme "
+            "répertoire courant ; on leur passait des chemins relatifs au dossier du calcul, qui s'y résolvaient une "
+            "deuxième fois : « Meeko n'a pas pu préparer le récepteur » alors que le fichier existait.</li>"
+            "<li><b>Export des poses impossible.</b> <code>PDBQTMolecule.from_file(is_dock=True)</code> n'existe plus "
+            "dans Meeko 0.8 : sans fichier SDF, aucune pose en 3D et aucune analyse d'interactions. Lilian essaie "
+            "maintenant plusieurs interfaces de Meeko, puis Open Babel, et rétablit les ordres de liaison depuis le "
+            "ligand d'origine.</li></ul>",
+            "<b>Les métaux étaient silencieusement retirés du récepteur</b> en mode métalloprotéine quand aucune case "
+            "n'était cochée : la boîte était bien centrée sur le métal… absent de la structure envoyée au moteur. "
+            "Les métaux sont gardés par défaut, et le mode métalloprotéine force leur conservation.",
+            "<b>Liaisons hydrogène comptées deux fois.</b> Tout atome d'oxygène était considéré comme donneur, y "
+            "compris un C=O de squelette : chaque vraie liaison hydrogène apparaissait en double, dont une marquée "
+            "« angle non vérifié ». Sur une structure protonée, un atome lourd sans hydrogène n'est plus un donneur.",
+            "<b>PDBFixer n'arrête plus le docking</b> : s'il est indisponible, Open Babel protone la structure et le "
+            "calcul continue, avec un avertissement affiché dans les résultats (atomes lourds manquants non "
+            "reconstruits).",
+            "Ajouter du <b>dihydrogène</b> au dessin levait une exception : H₂ n'a aucun atome lourd.",
+        ],
+        changed=[
+            "<b>Orbitales : surface lisse et rapide.</b> La surface était construite cellule par cellule en Python "
+            "(des secondes d'attente, rotation saccadée) et chaque facette recevait sa propre teinte, d'où l'aspect "
+            "« petits carrés ». Tout est vectorisé (environ 80 passes numpy au lieu d'une boucle sur la grille : "
+            "<b>0,02 s</b> au lieu de plusieurs secondes), les <b>normales viennent du gradient de la fonction "
+            "d'onde</b> et non des facettes, l'éclairage a 32 niveaux avec reflet spéculaire, et les faces arrière "
+            "sont peintes avant les faces avant. Trois finesses au choix (rapide / normale / fine pour une figure), "
+            "avec plafond du nombre de points pour qu'une grosse molécule ne fasse pas ramer. Vérifié sur une sphère "
+            "analytique : aire à 0,14 % de 4πr², sommets à 0,0008 Å du rayon, normales exactement radiales.",
+            "<b>Les orbitales sont disponibles après n'importe quel calcul</b>, et non plus seulement après un calcul "
+            "dédié : toute tâche PySCF écrit le fichier molden (y compris les fréquences et la dernière image d'un "
+            "scan), et tout calcul xtb hors GFN-FF enchaîne un point simple <code>--molden</code> à la géométrie "
+            "finale.",
+            "<b>Panneau Dock resserré</b> : l'essentiel visible (cible, exhaustiveness, boîte, poses, graine), le "
+            "reste dans « Options… », journal réduit en bas, et une bande <b>Résultats</b> avec des boutons — poses, "
+            "interactions, vue 3D, image, dossier — qui s'activent quand le calcul est fini. Le tableau des poses et "
+            "l'onglet des interactions ont leur propre fenêtre.",
+            "<b>Panneau MD resserré</b> de la même façon (options et résultats dans leurs fenêtres).",
+            "<b>Panneau Calcul réorganisé</b> : configuration en grand en haut, résultats au milieu, <b>journal en "
+            "bas</b> ; les trois zones sont dans un séparateur réglable et la configuration se resserre d'elle-même "
+            "à l'arrivée du premier résultat.",
+            "<b>Criblage entièrement refait.</b> Le canevas occupe maintenant <b>plus de 75 % de la fenêtre</b> "
+            "(mesuré par un test). Les réglages ne sont plus dans un panneau latéral : <b>chaque brique porte ses "
+            "paramètres, ses grandeurs calculées et ses bornes min/max</b>, pour qu'une capture d'écran suffise à "
+            "décrire la stratégie dans une figure ; le double-clic ouvre les réglages. Les briques ne sont <b>plus "
+            "liées par défaut</b> : on tire les fils à la main depuis le tenon, ou un bouton relie les blocs "
+            "proches, et l'ordre d'exécution suit les liaisons (à défaut, la position horizontale) ; les boucles "
+            "sont refusées. À gauche, les <b>cinq catégories de difficulté</b> ouvrent leur catalogue en bas au "
+            "centre, en bande flottante au-dessus du canevas. À droite, le lancement et les sorties. En haut : code "
+            "de reproductibilité, <b>image PNG 600 dpi</b> du canevas, liaison automatique, <b>Ctrl+Z</b> (y compris "
+            "pour une suppression de brique) et « canevas seul » (F11).",
+            "<b>Sens du zoom inversé</b> dans le canevas de criblage : vers le haut on zoome, vers le bas on "
+            "dézoome, avec une case pour revenir à l'autre sens si le matériel rapporte le signe opposé.",
+            "Le dépôt d'une brique n'ouvre plus de fenêtre de réglages : elle interrompait l'enchaînement.",
+        ],
+        added=[
+            "<b>Bouton « CAT »</b> dans la barre des cycles de l'éditeur 2D : pose la molécule demandée "
+            "(C₃₆H₄₆O, 83 atomes avec les hydrogènes) à côté du dessin existant.",
+            "<b>Bouton « AIR »</b> : les 17 espèces qu'on trouve dans l'air, avec leur proportion dans l'air sec et "
+            "la mention « variable » pour celles qui en dépendent (eau, ozone, NO₂, SO₂, NH₃). Bouton <b>« Ajouter "
+            "tout »</b> : toutes les molécules sont posées en un exemplaire, rangées en grille à côté du dessin, "
+            "sans recouvrement (vérifié par un test de distance entre fragments).",
+            "<b>CSV par étape</b> dans le criblage : à chaque bloc, un fichier des molécules écartées avec l'<b>ID</b>, "
+            "le SMILES, la <b>raison du retrait</b> et les valeurs calculées à cette étape. Les sorties sont "
+            "accessibles par quatre boutons : CSV final, CSV intermédiaires, CSV entier, bilan par bloc — plus la "
+            "console.",
+            "Bouton <b>Dossier</b> dans les résultats de docking : ouvre le répertoire de calcul (récepteur préparé, "
+            "poses, journaux des moteurs).",
+        ],
+        removed=[
+            "<b>Prédiction RMN empirique par table (NMRShiftDB2) et son bouton dans l'éditeur 2D</b>, à la demande "
+            "de l'utilisateur. Sont supprimés : <code>lilian/nmr/predictor.py</code>, <code>hose.py</code>, "
+            "<code>build_table.py</code>, la fenêtre de construction de table, l'entrée de menu, le téléchargement "
+            "de 150 Mo à la compilation et les étapes correspondantes du workflow GitHub. La RMN de Lilian est "
+            "désormais uniquement quantique (GIAO, PySCF). L'affichage des spectres est conservé.",
+        ],
+        limits=[
+            "Le docking a été validé sur des structures réelles mais <b>sous Linux</b> (mon environnement d'essai) : "
+            "les trois corrections visent précisément Windows, et c'est ta compilation qui le confirmera.",
+            "Aucune structure métalloprotéine réelle n'était disponible hors ligne : le trajet « site métallique » a "
+            "été exercé en insérant un Zn²⁺ dans la poche d'une structure réelle. Le terme de coordination lui-même "
+            "avait été mesuré contre smina à l'étape 12.",
+            "La MD du ligand par OpenFF Interchange reste non exercée sous Windows.",
+        ],
+    ),
+    Release(
+        "0.7.3", "2026-12-10", "La compilation ne meurt plus sur un caractère d'affichage",
+        fixed=[
+            "<b>Compilation interrompue par <code>UnicodeEncodeError</code> alors que tous les moteurs étaient "
+            "corrects.</b> Sur un runner GitHub, Windows donne à la sortie standard la page de code <b>cp1252</b>. "
+            "xtb, lui, écrit des caractères semi-graphiques et des symboles (encadrés, puces, Å, µ, Δ) qui n'y "
+            "existent pas : le simple fait de <i>réafficher</i> sa sortie levait une exception, et une compilation "
+            "d'environ une heure échouait à la toute dernière vérification — Vina, PySCF, OpenMM, Meeko, MDTraj, "
+            "OpenFF et PDBFixer venaient pourtant tous d'être installés et importés avec succès. Les scripts de "
+            "compilation forcent maintenant l'UTF-8 sur leur sortie, et leur fonction d'affichage remplace en "
+            "dernier recours les caractères impossibles au lieu d'abandonner. Un test de non-régression écrit dans "
+            "le pire des cas (cp1252 strict) accompagne le correctif.",
+        ],
+        limits=[
+            "Le correctif se trouve dans <code>tools/build_engines.py</code>, qui sert aussi de clé au cache des "
+            "moteurs : la première compilation après cette version reconstruit l'environnement entièrement "
+            "(comptez 40 à 90 minutes), les suivantes repartent du cache.",
+        ],
+    ),
+    Release(
+        "0.7.2", "2026-12-10", "Construction des moteurs réparée, RMN réparée, diagnostic intégré",
+        fixed=[
+            "<b>La RMN quantique ne démarrait pas</b> : la fenêtre d'options plantait à sa construction "
+            "(<code>QFormLayout.itemAt()</code> renvoyait <code>None</code>, parce qu'une ligne ajoutée avec "
+            "<code>addRow(widget)</code> ne compte qu'un élément et non deux). L'exception remontait dans la boucle "
+            "Qt : le bouton ne faisait rien et aucun message n'apparaissait.",
+            "<b>Construction des moteurs</b> : les paquets conda étaient installés UN PAR UN dans un environnement "
+            "où pip avait déjà posé numpy et scipy. Le solveur ne voit pas les paquets pip, réinstalle par-dessus, et "
+            "les résolutions suivantes échouent — d'où Vina, smina, Meeko, PDBFixer, OpenMM, OpenFF et MDTraj tous "
+            "absents. Désormais : <b>une seule résolution conda</b> pour tout, et pip seulement ensuite. Le jeu de "
+            "paquets a été validé pour Windows (207 paquets, 658 Mo) avant d'être écrit dans le script.",
+            "<b>Faux négatifs à la vérification</b> : les imports de contrôle étaient lancés sans les variables "
+            "d'environnement du moteur, donc tout paquet compilé était déclaré absent sous Windows même quand il "
+            "était installé.",
+            "<b>Faux positif</b> : Open Babel était annoncé présent dès que le dossier <code>Library/bin</code> "
+            "existait. On cherche maintenant réellement l'exécutable.",
+            "Le rapport <code>BUILD_REPORT.txt</code> est écrit <b>dans tous les cas</b>, même si la construction "
+            "s'interrompt sur une exception.",
+        ],
+        added=[
+            "<b>Diagnostic complet</b> dans « Moteurs de calcul » : où Lilian cherche ses moteurs, ce qu'il trouve "
+            "réellement dans le dossier, le contenu de <code>site-packages</code>, et le rapport de compilation. "
+            "Il s'affiche tout seul dès qu'un composant manque, et un bouton copie le tout.",
+            "<b>Construire la table RMN depuis l'application</b> : si la compilation n'a pas réussi à télécharger "
+            "NMRShiftDB2, le bouton RMN du 2D ouvre une fenêtre qui explique et propose de construire la table une "
+            "seule fois, chez soi. Elle est ensuite gardée dans le dossier utilisateur et sert en priorité.",
+            "Fichier <code>A_FAIRE_workflow_github.md</code> à la racine : le dossier <code>.github</code> étant "
+            "ignoré par l'envoi de fichiers de GitHub, ce document contient le workflow à copier-coller et la marche "
+            "à suivre. Un test vérifie qu'il est identique au fichier du dépôt.",
+        ],
+        changed=[
+            "Le workflow ne masque plus l'échec de la construction des moteurs (<code>continue-on-error</code> "
+            "supprimé) et une étape nomme les composants obligatoires manquants. Seule la table RMN reste tolérante, "
+            "puisqu'elle peut être construite depuis l'application.",
+        ],
+        removed=[
+            "<b>openmmforcefields</b> : impossible sous Windows (il exige AmberTools, qui n'a aucun binaire Windows "
+            "sur conda-forge et n'existe pas sur PyPI). Le paramétrage des ligands pour la MD passe donc par "
+            "<b>OpenFF Interchange</b>, et le champ de force <b>GAFF</b> n'est plus proposé.",
+        ],
+        limits=[
+            "Le paramétrage d'un ligand pour la MD par OpenFF Interchange n'a pas pu être essayé sous Windows depuis "
+            "l'environnement de développement : la MD d'une structure seule (protéine, acides nucléiques, lipides, "
+            "polysaccharides) ne dépend, elle, que d'OpenMM et de PDBFixer.",
+        ]),
+    Release(
+        "0.7.1", "2026-12-10", "Tout embarqué, smina pour les métalloprotéines, criblage en canevas",
+        added=[
+            "Criblage : les briques s'assemblent dans un <b>canevas façon Blueprints d'Unreal Engine 5</b> — molette "
+            "pour zoomer en gardant le point sous le curseur, glisser le fond pour déplacer la vue, et "
+            "<b>glisser une brique déplace aussi toutes celles à sa droite</b> sans toucher à celles de gauche. Les "
+            "briques se prennent dans la liste et se glissent à l'endroit voulu ; un fil courbe montre le sens du flux.",
+            "Onglet <b>Journal et crédits</b> dans Info : l'historique de chaque étape (ajouté, changé, corrigé, retiré "
+            "et pourquoi, limites connues) et le relevé complet des logiciels employés avec auteurs, version, licence "
+            "et rôle. Le bouton « Licences des logiciels embarqués » affiche le relevé écrit à la compilation.",
+            "Bouton <b>Afficher les lobes de l'orbitale choisie</b> dans l'onglet Orbitales, et ouverture automatique "
+            "de cet onglet dès qu'un calcul fournit des orbitales.",
+            "Niveaux <b>revPBE-D3BJ</b> et <b>TPSSh-D3BJ</b> (def2-TZVP), vérifiés en les faisant tourner.",
+        ],
+        changed=[
+            "<b>Plus aucun bouton « installer »</b> : la fenêtre « Moteurs de calcul » est purement informative et "
+            "affiche l'état et la licence de chaque composant. La compilation <b>échoue</b> si un composant "
+            "obligatoire manque, au lieu de produire un installeur à moitié vide.",
+            "Le menu Dock indique pour chaque niveau quelle dispersion est employée, et le menu des niveaux dit "
+            "explicitement laquelle (D3(BJ), aucune, ou incluse dans la méthode).",
+        ],
+        fixed=[
+            "Les lobes d'orbitales ne s'affichaient pas après un calcul (le maillage était demandé pendant que le fil "
+            "du calcul était encore marqué « en cours »).",
+        ],
+        removed=[
+            "<b>MetalloDock</b> : remplacé par <b>smina</b> (voir 0.7.0 pour le détail du terme de coordination).",
+            "Le niveau <b>ωB97X-D</b> : PySCF ne sait pas évaluer cette fonctionnelle.",
+        ],
+        limits=[
+            "Le docking n'a pas pu être essayé contre une structure réelle du PDB pendant le développement de cette "
+            "version (l'accès à files.rcsb.org était bloqué dans l'environnement de travail) : smina et le terme de "
+            "coordination ont été validés sur un site à zinc construit à la main.",
+        ]),
+    Release(
+        "0.7.0", "2026-12-10", "PySCF, RMN quantique, docking métallo, MD, criblage",
+        added=[
+            "Moteur quantique <b>PySCF</b> : HF, PBE, B3LYP, PBE0, M06-2X, ωB97X, r²SCAN, revPBE, TPSSh, MP2, "
+            "CCSD(T), avec dispersion D3(BJ) ajoutée (énergie ET gradient) par simple-dftd3.",
+            "Optimisation de géométrie par <b>geomeTRIC</b> (coordonnées internes, distances gelées).",
+            "Fréquences harmoniques et thermochimie par PySCF ; <b>intensités IR</b> calculées par Lilian "
+            "(différences finies du moment dipolaire le long de chaque mode).",
+            "<b>RMN quantique GIAO</b> : conformères, moyenne de Boltzmann (seuil 1 %), solvatation explicite, "
+            "référence TMS calculée au même niveau et mise en cache, moyenne des atomes équivalents, correction "
+            "empirique réglable des H polaires.",
+            "<b>Multiplicité</b> : défaut 1, plus un bouton « Détecter » (radicaux dessinés, O₂/S₂ triplets, "
+            "métaux de transition, parité des électrons) qui explique toujours son choix.",
+            "<b>Docking des métalloprotéines</b> par <b>smina</b> : la boîte est centrée sur le métal, et un terme "
+            "de coordination métal–donneur est ajouté à la fonction de score. Le score de la fonction de base seule "
+            "est affiché à côté de chaque pose.",
+            "Docking : quatre sous-options par moteur (simple, poussé, plusieurs cibles, redocking) et un « dock "
+            "poussé » où l'on choisit ce qu'on garde de la structure (eau, métaux, cofacteurs, hydrogènes du "
+            "fichier, altloc, chaînes, résidus retirés, boucles).",
+            "<b>Interactions protéine–ligand</b> : diagramme 2D et tableau (liaisons H, hydrophobes, π–π, π–cation, "
+            "ponts salins, halogènes, coordinations métalliques, contacts défavorables).",
+            "<b>Dynamique moléculaire</b> (OpenMM) : MD, SMD avec travail et estimation de Jarzynski, umbrella "
+            "sampling avec contrôle du recouvrement des fenêtres, PMF par WHAM, minimisation.",
+            "<b>Criblage virtuel et calcul de propriétés</b> : chaîne de briques, difficulté affichée, filtres "
+            "min/max, reprise après arrêt, raison de sortie conservée pour chaque molécule écartée.",
+            "Sessions <b>indépendantes</b> dans un projet (comme les onglets d'un navigateur), Results daté avec "
+            "« Select all », ouverture de .mol/.sdf/.xyz/.pdb/.mol2/.cif/.lilian.",
+            "Codes de reproductibilité pour la RMN, la MD et le criblage, en plus du QM et du docking.",
+        ],
+        changed=[
+            "Tous les moteurs sont <b>embarqués dans l'installeur</b> et vérifiés par de vrais calculs à la "
+            "compilation ; il n'y a plus de « compilation légère » ni aucun bouton « installer » dans l'application.",
+            "La solvatation par défaut n'est plus le vide mais l'<b>air</b> (ε = 1,00059), indiqué comme tel dans le "
+            "panneau, le compte rendu et le Mat &amp; Meth.",
+            "Les charges et les descripteurs de Fukui sont colorés comme l'ESP (bleu clair positif, rouge négatif), "
+            "en teintes lisibles sur fond noir.",
+        ],
+        fixed=[
+            "Les <b>lobes d'orbitales</b> ne s'affichaient pas après un calcul : le maillage était construit pendant "
+            "que le fil du calcul était encore marqué « en cours », et la demande était abandonnée en silence.",
+            "Le bouton « Suivre le mode imaginaire » était invisible en pratique : il est maintenant mis en évidence, "
+            "activé seulement quand il y a des modes imaginaires, et accompagné d'une explication quand ces modes "
+            "sont très petits (cas du cyclopentane).",
+            "La <b>table RMN</b> échouait silencieusement à la compilation : plusieurs miroirs sont essayés, les "
+            "codes HTTP sont journalisés, et en cas d'échec la raison est écrite et répétée dans l'application.",
+            "Détection des donneurs de liaison hydrogène du ligand : avec des hydrogènes explicites, RDKit renvoie "
+            "<code>GetTotalNumHs() = 0</code> et aucun donneur n'était reconnu.",
+        ],
+        removed=[
+            "<b>psi4</b>, remplacé par PySCF (roue Windows officielle, écrans RMN disponibles, installation sans "
+            "compilation).",
+            "<b>MetalloDock</b>, écarté : ses dépendances (torch_scatter, torch_sparse, torch_cluster) ne sont "
+            "distribuées qu'en archives source, donc à recompiler sous Windows à chaque fabrication. Le docking des "
+            "métalloprotéines passe désormais par smina, libre et packagé.",
+            "Le niveau <b>ωB97X-D</b> : PySCF ne sait pas évaluer cette fonctionnelle (« not supported yet »). "
+            "Remplacé par ωB97X-D3(BJ), c'est-à-dire ωB97X avec la dispersion D3(BJ) ajoutée explicitement.",
+        ],
+        limits=[
+            "Aucune méthode composite « 3c » (<b>r²SCAN-3c</b>, HF-3c, B97-3c, PBEh-3c) : il y faudrait la correction "
+            "gCP, qui n'est packagée pour aucune plateforme Windows. Le plus proche est r²SCAN-D3(BJ)/def2-TZVP, et "
+            "Lilian ne le présente pas comme r²SCAN-3c.",
+            "RMN en solvant : <code>pyscf.prop.nmr</code> refuse un objet solvaté, car la réponse du continuum au "
+            "champ magnétique n'est pas implémentée. Lilian garde les orbitales solvatées et applique les opérateurs "
+            "magnétiques en phase gaz ; c'est écrit à chaque calcul.",
+            "Le poids du terme de coordination métallique (−0,5 kcal/mol par contact idéal) est un choix de Lilian, "
+            "pas un paramètre ajusté sur un jeu de complexes.",
+            "Pas de couplages scalaires J en RMN, donc pas de multiplets.",
+        ]),
+    Release(
+        "0.6.0", "2026-12-01", "Docking Vina, RMN empirique, projets .lilian",
+        added=["Docking AutoDock Vina (simple, détaillé, plusieurs cibles, redocking) avec Meeko et PDBFixer.",
+               "Prédiction RMN empirique depuis NMRShiftDB2 (environnements de type HOSE).",
+               "Projets « .lilian » avec sessions et liste de résultats, Mat &amp; Meth automatique.",
+               "Codes de calcul pour la reproductibilité (QM et docking)."],
+        changed=["Moteurs xtb et psi4 embarqués dans l'installeur."]),
+    Release(
+        "0.5.0", "2026-11-20", "Calcul quantique xtb et psi4",
+        added=["Panneau de calcul : niveaux, mots-clés, solvatation, extras.",
+               "IR animé, orbitales, charges, Fukui, scan relaxé."]),
+    Release(
+        "0.4.0", "2026-11-10", "Éditeurs 2D et 3D",
+        added=["Vue 3D (sphère armillaire, outils en icônes, Relax global, shaping MMFF94).",
+               "Éditeur 2D (palette, cycles, flèches, SMILES, stéréochimie, pKa, logP)."]),
+]
+
+
+def software_rows() -> str:
+    """Tableau HTML des logiciels tiers, avec auteurs, licence et référence."""
+    out = []
+    for s in SOFTWARE:
+        out.append(f"<tr><td><b>{s.name}</b></td><td>{s.version}</td><td>{s.licence}</td>"
+                   f"<td>{s.authors}</td><td>{s.reference}</td><td>{s.role}</td></tr>")
+    return "".join(out)
+
+
+def changelog_html() -> str:
+    """Journal des versions : ce qui a été ajouté, changé, corrigé, retiré, et ce qui reste impossible."""
+    parts = ["<h2>Journal des versions</h2>",
+             "<p>Chaque étape est consignée ici : ce qui a été ajouté, ce qui a changé, ce qui a été corrigé, "
+             "ce qui a été <b>retiré et pourquoi</b>, et ce qui <b>n'est pas faisable</b> en l'état. "
+             "Les logiciels tiers employés sont listés plus bas avec leurs auteurs et leur licence.</p>"]
+    for r in CHANGELOG:
+        parts.append(f"<h3>Version {r.version} — {r.date} — {r.title}</h3>")
+        for label, items, mark in (("Ajouté", r.added, "+"), ("Changé", r.changed, "~"),
+                                   ("Corrigé", r.fixed, "✔"), ("Retiré", r.removed, "−"),
+                                   ("Limites connues", r.limits, "!")):
+            if not items:
+                continue
+            parts.append(f"<p><b>{label}</b></p><ul>" +
+                         "".join(f"<li>{mark} {x}</li>" for x in items) + "</ul>")
+    parts.append("<h2>Logiciels tiers employés</h2>"
+                 "<p>Tous sont libres et redistribuables. Lilian les lance comme des programmes séparés ou les "
+                 "importe ; chacun reste sous sa propre licence, et le relevé complet des paquets embarqués est "
+                 "écrit à la compilation (<code>engines/THIRD_PARTY_LICENSES.txt</code>, lisible depuis "
+                 "<i>Moteurs de calcul… → Licences</i>).</p>"
+                 "<table border='1' cellspacing='0' cellpadding='4'>"
+                 "<tr><th>Logiciel</th><th>Version</th><th>Licence</th><th>Auteurs</th><th>Référence</th>"
+                 "<th>Rôle dans Lilian</th></tr>" + software_rows() + "</table>")
+    parts.append("<h2>Inspirations (aucun code repris)</h2><ul>" +
+                 "".join(f"<li><b>{n}</b> — {d}</li>" for n, d in INSPIRED) + "</ul>")
+    return "\n".join(parts)

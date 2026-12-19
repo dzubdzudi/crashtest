@@ -1,0 +1,905 @@
+"""Figures d'une campagne QtaiM/MM, dessinées au QPainter et exportables à 600 dpi.
+
+Six figures, et le choix du plan de coupe qui les conditionne toutes.
+
+**Le plan.** Une carte 2D ne montre qu'une tranche : mal choisie, elle coupe à côté de l'interaction et
+donne une figure vide mais d'apparence sérieuse. Le plan retenu ici passe par les deux atomes du contact
+dominant et par le point critique qui les relie — c'est le plan où l'interaction est entièrement visible,
+et le seul qu'on puisse justifier en légende.
+
+**Les six figures.** Graphe topologique, carte de ρ, carte de ∇²ρ, carte de densité de déformation,
+surface 3D de ρ, et graphe en radar. Les trois cartes partagent le même plan et la même grille : elles se
+lisent superposées mentalement, ce qui n'est possible que si rien ne bouge d'une figure à l'autre.
+"""
+import math
+from pathlib import Path
+from typing import Dict, List, Optional, Sequence, Tuple
+
+import numpy as np
+from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPainterPath, QPen, QPolygonF
+
+from lilian.qm import qtaim
+
+BG = QColor(255, 255, 255)
+INK = QColor(26, 28, 34)
+GRID = QColor(214, 218, 226)
+
+# Couleurs des points critiques : celles de la convention la plus répandue dans la littérature QTAIM,
+# pour qu'une figure de Lilian se lise sans réapprendre un code.
+CP_COLORS = {"ncp": (90, 96, 110), "bcp": (214, 56, 56), "rcp": (242, 170, 44), "ccp": (62, 132, 214)}
+EL_COLORS = {"H": (242, 242, 242), "C": (96, 100, 108), "N": (56, 96, 220), "O": (214, 56, 56),
+             "S": (228, 190, 60), "P": (236, 140, 54), "F": (120, 210, 120), "Cl": (90, 200, 110),
+             "Br": (170, 90, 50), "I": (150, 80, 190), "Zn": (130, 140, 160), "Mg": (120, 200, 120)}
+
+
+def _font(px: int, bold: bool = False) -> QFont:
+    """Police en PIXELS et non en points : à l'export 600 dpi, les points doubleraient d'échelle."""
+    f = QFont("Segoe UI")
+    f.setPixelSize(max(6, int(px)))
+    f.setBold(bold)
+    return f
+
+
+def _canvas(w: int, h: int, scale: float = 1.0) -> Tuple[QImage, QPainter]:
+    img = QImage(int(w * scale), int(h * scale), QImage.Format_RGB32)
+    # La RÉSOLUTION est inscrite dans le fichier : sans elle, un PNG de 5000 pixels de large est tout
+    # de même importé à 96 dpi par un traitement de texte, qui l'étale sur un mètre. L'échelle 1
+    # correspond à 96 dpi ; 6,25 donne donc 600 dpi.
+    dpm = int(round(96.0 * scale / 0.0254))
+    img.setDotsPerMeterX(dpm)
+    img.setDotsPerMeterY(dpm)
+    img.fill(BG)
+    p = QPainter(img)
+    p.setRenderHint(QPainter.Antialiasing, True)
+    p.scale(scale, scale)
+    return img, p
+
+
+# ------------------------------------------------------------------------------ plan de coupe
+def contact_plane(cl: Dict, contact: Dict, cps: Sequence) -> Dict:
+    """Repère orthonormé du plan passant par les deux atomes du contact et par son point critique.
+
+    Trois points définissent un plan ; si le point critique est presque aligné avec les deux atomes — ce
+    qui est le cas d'une liaison H bien droite — le troisième vecteur est dégénéré. On prend alors un
+    atome voisin du site pour fixer l'orientation, faute de quoi l'axe vertical serait arbitraire et la
+    carte tournerait d'une pose à l'autre.
+    """
+    P = np.asarray(cl["xyz"], float)
+    a, b = int(contact["i_lig"]), int(contact["i_rec"])
+    o = 0.5 * (P[a] + P[b])
+    u = P[b] - P[a]
+    u = u / (np.linalg.norm(u) or 1.0)
+    cp_pos = np.asarray(cps[contact["cp"]].pos, float) if 0 <= contact["cp"] < len(cps) else o
+    w = cp_pos - o
+    w = w - np.dot(w, u) * u
+    if np.linalg.norm(w) < 1e-3:
+        for k in np.argsort(np.linalg.norm(P - o, axis=1)):
+            if k in (a, b):
+                continue
+            w = P[k] - o
+            w = w - np.dot(w, u) * u
+            if np.linalg.norm(w) > 1e-3:
+                break
+    if np.linalg.norm(w) < 1e-3:
+        w = np.cross(u, [0.0, 0.0, 1.0])
+        if np.linalg.norm(w) < 1e-3:
+            w = np.cross(u, [0.0, 1.0, 0.0])
+    v = w / (np.linalg.norm(w) or 1.0)
+    return {"origin": o, "u": u, "v": v, "n": np.cross(u, v), "pair": (a, b)}
+
+
+def plane_grid(plane: Dict, half_u: float = 3.2, half_v: float = 2.6, n: int = 240):
+    """Grille régulière dans le plan ; renvoie (points 3D, forme, étendues)."""
+    su = np.linspace(-half_u, half_u, n)
+    sv = np.linspace(-half_v, half_v, max(8, int(n * half_v / half_u)))
+    U, V = np.meshgrid(su, sv)
+    pts = (plane["origin"][None, None, :] + U[..., None] * plane["u"][None, None, :]
+           + V[..., None] * plane["v"][None, None, :])
+    return pts.reshape(-1, 3), U.shape, (su[0], su[-1], sv[0], sv[-1])
+
+
+def plane_fields(md, plane: Dict, half_u: float = 3.2, half_v: float = 2.6, n: int = 240) -> Dict:
+    """ρ et ∇²ρ sur la grille du plan, en une passe.
+
+    Le laplacien est calculé par différences finies sur la grille elle-même plutôt que point par point :
+    une hessienne analytique en chaque point coûterait neuf évaluations de densité par pixel.
+    """
+    pts, shape, extent = plane_grid(plane, half_u, half_v, n)
+    rho = qtaim.density(md, pts).reshape(shape)
+    du = (extent[1] - extent[0]) / (shape[1] - 1)
+    dv = (extent[3] - extent[2]) / (shape[0] - 1)
+    # Dérivée seconde hors du plan : deux tranches décalées le long de la normale. Le décalage suit le pas
+    # de la grille, il n'est pas figé : avec un pas hors-plan différent du pas dans le plan, les trois
+    # dérivées secondes seraient lissées différemment et le contour ∇²ρ = 0 — qui sépare concentration et
+    # déplétion de charge, donc toute la lecture de la carte — se déplacerait.
+    off = max(du, dv)
+    up = qtaim.density(md, pts + plane["n"][None, :] * off).reshape(shape)
+    dn = qtaim.density(md, pts - plane["n"][None, :] * off).reshape(shape)
+    d2n = (up - 2.0 * rho + dn) / (off ** 2)
+    d2u = np.gradient(np.gradient(rho, du, axis=1), du, axis=1)
+    d2v = np.gradient(np.gradient(rho, dv, axis=0), dv, axis=0)
+    # Les pas de grille sont en Å, la densité en unités atomiques : le laplacien se ramène en u.a.
+    lap = (d2u + d2v + d2n) * (0.52917721092 ** 2)
+    return {"rho": rho, "lap": lap, "extent": extent, "shape": shape}
+
+
+# ------------------------------------------------------------------------------ échelles
+def _log_color(x: float, lo: float = 1e-3, hi: float = 0.5) -> Tuple[int, int, int]:
+    """Échelle logarithmique pour ρ : la densité varie sur quatre ordres de grandeur entre un contact
+    faible et un cœur atomique. En linéaire, tout ce qui n'est pas un noyau est noir."""
+    if not np.isfinite(x) or x <= 0:
+        return (255, 255, 255)
+    t = (math.log10(max(x, lo)) - math.log10(lo)) / (math.log10(hi) - math.log10(lo))
+    t = min(1.0, max(0.0, t))
+    stops = [(0.00, (255, 255, 255)), (0.25, (176, 214, 244)), (0.50, (86, 160, 220)),
+             (0.72, (240, 196, 72)), (0.88, (226, 108, 52)), (1.00, (138, 24, 24))]
+    for k in range(len(stops) - 1):
+        t0, c0 = stops[k]
+        t1, c1 = stops[k + 1]
+        if t <= t1:
+            f = (t - t0) / (t1 - t0 or 1.0)
+            return tuple(int(c0[i] + (c1[i] - c0[i]) * f) for i in range(3))
+    return stops[-1][1]
+
+
+def _diverge(x: float, lim: float) -> Tuple[int, int, int]:
+    """Échelle divergente centrée sur zéro, pour le laplacien et la densité de déformation.
+
+    Le zéro doit rester blanc : c'est lui qui sépare concentration et déplétion de charge, et un zéro
+    coloré ferait lire un excès là où il n'y a rien.
+    """
+    t = 0.0 if lim <= 0 else max(-1.0, min(1.0, x / lim))
+    if t >= 0:                                    # vers le bleu : on retire du rouge et du vert
+        return (int(255 - 190 * t), int(255 - 110 * t), int(255 - 15 * t))
+    s = -t                                        # vers le rouge : on retire du vert et du bleu
+    return (int(255 - 20 * s), int(255 - 190 * s), int(255 - 200 * s))
+
+
+# ------------------------------------------------------------------------------ cartes 2D
+def field_limit(field: np.ndarray, plane: Dict, cl: Dict, fields: Dict, skin: float = 0.4,
+                pct: float = 98.0) -> float:
+    """Borne de l'échelle divergente, calculée LOIN DES NOYAUX.
+
+    Au contact d'un noyau le laplacien atteint plusieurs unités atomiques, contre quelques centièmes dans
+    la zone d'interaction. Une borne prise sur le champ entier écrase donc exactement ce qu'on cherche à
+    voir : la carte devient deux taches et du blanc. On masque un disque autour de chaque atome du plan,
+    et on prend un percentile élevé de ce qui reste.
+    """
+    ext = fields["extent"]
+    h, w = field.shape
+    U, V = np.meshgrid(np.linspace(ext[0], ext[1], w), np.linspace(ext[2], ext[3], h))
+    mask = np.ones_like(field, bool)
+    P = _project(plane, np.asarray(cl["xyz"], float))
+    for q in P:
+        if abs(q[2]) > 1.0:
+            continue
+        mask &= ((U - q[0]) ** 2 + (V - q[1]) ** 2) > skin ** 2
+    rest = np.abs(field[mask])
+    if rest.size < 20:
+        rest = np.abs(field)
+    return float(np.percentile(rest, pct)) or 1.0
+
+
+# Jeu de niveaux classique des cartes de laplacien : puissances de 10 multipliées par 2, 4 et 8. Il est
+# repris tel quel de la littérature QTAIM pour qu'une carte de Lilian se compare à celles d'un article.
+BADER_LEVELS = [s * m * 10.0 ** k for k in (-3, -2, -1, 0) for m in (2.0, 4.0, 8.0) for s in (-1.0, 1.0)]
+
+
+def _draw_map(p: QPainter, field: np.ndarray, extent, rect: QRectF, colorer) -> None:
+    h, w = field.shape
+    img = QImage(w, h, QImage.Format_RGB32)
+    for j in range(h):
+        for i in range(w):
+            r, g, b = colorer(float(field[j, i]))
+            img.setPixel(i, h - 1 - j, (0xFF << 24) | (r << 16) | (g << 8) | b)
+    # Sans interpolation, chaque case de la grille devient un carré visible une fois l'image agrandie au
+    # format de la figure : c'est l'escalier qui trahit une carte faite à la va-vite.
+    p.setRenderHint(QPainter.SmoothPixmapTransform, True)
+    p.drawImage(rect, img)
+
+
+def _contours(p: QPainter, field: np.ndarray, extent, rect: QRectF, levels, color: QColor,
+              width: float = 1.0, dashed: bool = False) -> None:
+    """Courbes de niveau par carrés marchants, tracées sur le même cadre que la carte."""
+    h, w = field.shape
+    sx = rect.width() / (w - 1)
+    sy = rect.height() / (h - 1)
+    pen = QPen(color, width)
+    if dashed:
+        pen.setStyle(Qt.DashLine)
+    p.setPen(pen)
+
+    def xy(i, j):
+        return QPointF(rect.left() + i * sx, rect.bottom() - j * sy)
+
+    for lv in levels:
+        for j in range(h - 1):
+            for i in range(w - 1):
+                v = [field[j, i], field[j, i + 1], field[j + 1, i + 1], field[j + 1, i]]
+                idx = [(i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)]
+                pts = []
+                for k in range(4):
+                    a, b = v[k], v[(k + 1) % 4]
+                    if (a - lv) * (b - lv) < 0:
+                        f = (lv - a) / (b - a)
+                        p0, p1 = idx[k], idx[(k + 1) % 4]
+                        pts.append(xy(p0[0] + (p1[0] - p0[0]) * f, p0[1] + (p1[1] - p0[1]) * f))
+                if len(pts) == 2:
+                    p.drawLine(pts[0], pts[1])
+
+
+def _project(plane: Dict, P: np.ndarray) -> np.ndarray:
+    d = P - plane["origin"][None, :]
+    return np.stack([d @ plane["u"], d @ plane["v"], d @ plane["n"]], axis=1)
+
+
+def _frame(p: QPainter, rect: QRectF, extent, title: str, sub: str = "") -> None:
+    # Sans pinceau vide, ce drawRect REMPLIT le cadre : il effacerait la carte qu'on vient de dessiner,
+    # avec la couleur laissée par le dernier atome tracé. L'état du QPainter se transmet d'un appel à
+    # l'autre, et un contour n'est un contour que si le pinceau est vide.
+    p.setBrush(Qt.NoBrush)
+    p.setPen(QPen(INK, 1.2))
+    p.drawRect(rect)
+    p.setFont(_font(15, True))
+    p.drawText(QRectF(rect.left(), rect.top() - 42, rect.width(), 20), Qt.AlignLeft, title)
+    if sub:
+        p.setFont(_font(11))
+        p.setPen(QPen(QColor(92, 97, 112)))
+        p.drawText(QRectF(rect.left(), rect.top() - 22, rect.width(), 18), Qt.AlignLeft, sub)
+    p.setFont(_font(10))
+    p.setPen(QPen(QColor(92, 97, 112)))
+    p.drawText(QRectF(rect.left(), rect.bottom() + 3, rect.width(), 16), Qt.AlignHCenter,
+               "%.1f Å ↔ %.1f Å dans le plan du contact" % (extent[0], extent[1]))
+
+
+def _atoms_on_plane(p: QPainter, cl: Dict, plane: Dict, rect: QRectF, extent, tol: float = 0.45):
+    """Atomes proches du plan, étiquetés. Au-delà de `tol` un atome n'est pas dans la coupe : le dessiner
+    laisserait croire que sa densité est celle qu'on voit, alors qu'on regarde à côté de lui."""
+    P = _project(plane, np.asarray(cl["xyz"], float))
+    sx = rect.width() / (extent[1] - extent[0])
+    sy = rect.height() / (extent[3] - extent[2])
+    p.setFont(_font(11, True))
+    for k, q in enumerate(P):
+        if abs(q[2]) > tol or not (extent[0] <= q[0] <= extent[1] and extent[2] <= q[1] <= extent[3]):
+            continue
+        x = rect.left() + (q[0] - extent[0]) * sx
+        y = rect.bottom() - (q[1] - extent[2]) * sy
+        el = cl["els"][k]
+        col = QColor(*EL_COLORS.get(el, (150, 150, 150)))
+        p.setPen(QPen(INK, 1.0))
+        p.setBrush(col)
+        r = 7.0 if el != "H" else 5.0
+        p.drawEllipse(QPointF(x, y), r, r)
+        p.setPen(QPen(INK if el == "H" else QColor(255, 255, 255)))
+        p.drawText(QRectF(x - 14, y - 8, 28, 16), Qt.AlignCenter, el)
+    p.setBrush(Qt.NoBrush)
+
+
+def density_map(md, cl: Dict, plane: Dict, fields: Dict, path: str, scale: float = 1.0,
+                title: str = "Densité électronique") -> str:
+    """Carte de ρ dans le plan du contact, avec les niveaux usuels en pointillés."""
+    img, p = _canvas(760, 560, scale)
+    rect = QRectF(70, 70, 620, 420)
+    ext = fields["extent"]
+    _draw_map(p, fields["rho"], ext, rect, lambda v: _log_color(v))
+    _contours(p, fields["rho"], ext, rect, [0.002, 0.01, 0.05, 0.1, 0.2],
+              QColor(40, 44, 54, 150), 0.9, dashed=True)
+    _atoms_on_plane(p, cl, plane, rect, ext)
+    _frame(p, rect, ext, title,
+           "échelle logarithmique ; niveaux 0,002 · 0,01 · 0,05 · 0,1 · 0,2 u.a.")
+    _legend_log(p, QRectF(70, 510, 620, 16))
+    p.end()
+    img.save(path)
+    return path
+
+
+def laplacian_map(md, cl: Dict, plane: Dict, fields: Dict, path: str, scale: float = 1.0) -> str:
+    """Carte de ∇²ρ. Le signe est l'information : négatif = charge concentrée (liaison covalente, paire
+    libre), positif = charge déplétée (liaison H, contact ionique)."""
+    img, p = _canvas(760, 560, scale)
+    rect = QRectF(70, 70, 620, 420)
+    ext = fields["extent"]
+    lap = fields["lap"]
+    lim = field_limit(lap, plane, cl, fields)
+    _draw_map(p, lap, ext, rect, lambda v: _diverge(v, lim))
+    _contours(p, lap, ext, rect, BADER_LEVELS, QColor(40, 44, 54, 110), 0.7)
+    _contours(p, lap, ext, rect, [0.0], QColor(20, 20, 20, 220), 1.5)
+    _atoms_on_plane(p, cl, plane, rect, ext)
+    _frame(p, rect, ext, "Laplacien de la densité ∇²ρ",
+           "rouge : charge concentrée (∇²ρ < 0) · bleu : déplétée (∇²ρ > 0) · niveaux ±2·10ⁿ, ±4·10ⁿ, ±8·10ⁿ")
+    _legend_div(p, QRectF(70, 510, 620, 16), lim, "u.a.")
+    p.end()
+    img.save(path)
+    return path
+
+
+def deformation_map(md, cl: Dict, plane: Dict, fields: Dict, path: str, basis: str = "",
+                    scale: float = 1.0) -> str:
+    """Densité de déformation : ρ(molécule) − Σ ρ(atomes libres), dans le même plan.
+
+    Elle montre ce que la liaison a DÉPLACÉ, et non ce qui est là : c'est la figure qui répond à « où
+    l'électron est-il allé en formant ce contact ? ». Elle exige les densités des atomes isolés, calculées
+    dans la même base — sans quoi la différence ne voudrait rien dire.
+    """
+    pro = promolecule_density(cl, plane, fields, basis)
+    if pro is None:
+        return ""
+    diff = fields["rho"] - pro
+    img, p = _canvas(760, 560, scale)
+    rect = QRectF(70, 70, 620, 420)
+    ext = fields["extent"]
+    # Un masque de 0,3 Å laisse passer la queue du pic nucléaire, qui vaut dix fois la déformation de
+    # valence : l'échelle serait fixée par le cœur des atomes et la figure ne montrerait plus rien de la
+    # liaison. À 0,5 Å on ne garde que la zone de valence, la seule que cette carte sert à lire.
+    lim = field_limit(diff, plane, cl, fields, skin=0.5)
+    _draw_map(p, diff, ext, rect, lambda v: _diverge(-v, lim))
+    _contours(p, diff, ext, rect, [0.0], QColor(30, 30, 30, 170), 1.2)
+    _atoms_on_plane(p, cl, plane, rect, ext)
+    _frame(p, rect, ext, "Densité de déformation",
+           "ρ(agrégat) − Σ ρ(atomes libres) · rouge : densité gagnée · bleu : densité perdue")
+    _legend_div(p, QRectF(70, 510, 620, 16), lim, "u.a.", flip=True)
+    p.end()
+    img.save(path)
+    return path
+
+
+_ATOM_CACHE: Dict[Tuple[str, str], object] = {}
+
+
+def promolecule_density(cl: Dict, plane: Dict, fields: Dict, basis: str = "") -> Optional[np.ndarray]:
+    """Somme des densités d'atomes isolés sur la grille du plan.
+
+    Chaque atome est calculé une fois par élément et par base, puis réutilisé : un agrégat de cent atomes
+    ne compte qu'une poignée d'éléments. Sans PySCF il n'y a pas de référence atomique cohérente, et la
+    figure est honnêtement refusée plutôt que dessinée à partir d'une approximation tabulée.
+    """
+    try:
+        from pyscf import dft, gto
+    except Exception:
+        return None
+    b = basis or "6-31G*"
+    pts, shape, _ext = plane_grid(plane, abs(fields["extent"][0]), abs(fields["extent"][2]),
+                                  fields["shape"][1])
+    total = np.zeros(pts.shape[0], float)
+    for el, pos in zip(cl["els"], np.asarray(cl["xyz"], float)):
+        key = (el, b)
+        if key not in _ATOM_CACHE:
+            try:
+                at = gto.M(atom=[(el, (0.0, 0.0, 0.0))], basis=b, spin=None, verbose=0)
+                at.build()
+                mf = dft.UKS(at)
+                mf.xc = "pbe"
+                mf.kernel()
+                dm = mf.make_rdm1()
+                _ATOM_CACHE[key] = (at, dm[0] + dm[1] if np.ndim(dm) == 3 else dm)
+            except Exception:
+                return None
+        at, dm = _ATOM_CACHE[key]
+        local = (pts - pos[None, :]) / 0.52917721092         # la grille d'AO est en bohr
+        ao = dft.numint.eval_ao(at, local)
+        total += dft.numint.eval_rho(at, ao, dm)
+    return total.reshape(shape)
+
+
+def _legend_log(p: QPainter, rect: QRectF):
+    for i in range(int(rect.width())):
+        t = i / max(1.0, rect.width() - 1)
+        v = 10 ** (math.log10(1e-3) + t * (math.log10(0.5) - math.log10(1e-3)))
+        p.setPen(QPen(QColor(*_log_color(v))))
+        p.drawLine(QPointF(rect.left() + i, rect.top()), QPointF(rect.left() + i, rect.bottom()))
+    p.setBrush(Qt.NoBrush)
+    p.setPen(QPen(INK, 1.0))
+    p.drawRect(rect)
+    p.setFont(_font(10))
+    for t, lab in ((0.0, "0,001"), (0.33, "0,01"), (0.66, "0,1"), (1.0, "0,5")):
+        p.drawText(QRectF(rect.left() + t * rect.width() - 24, rect.bottom() + 2, 48, 14),
+                   Qt.AlignHCenter, lab)
+    p.drawText(QRectF(rect.left(), rect.bottom() + 16, rect.width(), 14), Qt.AlignHCenter,
+               "ρ (u.a.)")
+
+
+def _legend_div(p: QPainter, rect: QRectF, lim: float, unit: str, flip: bool = False):
+    """`flip` pour la carte de déformation, dont le rouge est le GAIN : sans lui, la barre afficherait un
+    signe moins du côté rouge alors que la légende du titre y annonce un gain."""
+    for i in range(int(rect.width())):
+        t = i / max(1.0, rect.width() - 1)
+        p.setPen(QPen(QColor(*_diverge((t * 2 - 1) * lim, lim))))
+        p.drawLine(QPointF(rect.left() + i, rect.top()), QPointF(rect.left() + i, rect.bottom()))
+    p.setBrush(Qt.NoBrush)
+    p.setPen(QPen(INK, 1.0))
+    p.drawRect(rect)
+    p.setFont(_font(10))
+    sgn = ("+", "−") if flip else ("−", "+")
+    for t, lab in ((0.0, "%s%.3g" % (sgn[0], lim)), (0.5, "0"), (1.0, "%s%.3g" % (sgn[1], lim))):
+        p.drawText(QRectF(rect.left() + t * rect.width() - 34, rect.bottom() + 2, 68, 14),
+                   Qt.AlignHCenter, lab)
+    p.drawText(QRectF(rect.left(), rect.bottom() + 16, rect.width(), 14), Qt.AlignHCenter, unit)
+
+
+# ------------------------------------------------------------------------------ graphe topologique
+def _covalent_pairs(P: np.ndarray, els: Sequence[str], marge: float = 0.45):
+    """Paires liées d'après les rayons covalents. C'est le squelette chimique, pas la topologie."""
+    from lilian.chem.elements import cov as covalent_radius
+    n = len(P)
+    if n < 2:
+        return []
+    R = np.array([covalent_radius(e) for e in els], float)
+    out = []
+    for i in range(n):
+        d = np.linalg.norm(P[i + 1:] - P[i], axis=1)
+        lim = R[i] + R[i + 1:] + marge
+        for j in np.nonzero(d < lim)[0]:
+            out.append((i, i + 1 + int(j)))
+    return out
+
+
+def _residue_labels(cl: Dict, Q: np.ndarray) -> Dict[str, np.ndarray]:
+    """Un nom par résidu du site (« SER102 »), placé au centre de ses atomes projetés."""
+    labels = cl.get("labels") or []
+    lig = cl["is_ligand"]
+    groupes = {}
+    for i in range(min(len(Q), len(labels))):
+        if lig[i]:
+            continue
+        morceaux = str(labels[i]).split()
+        if len(morceaux) < 2:
+            continue
+        res = morceaux[1].split(":")[0]
+        if not res:
+            continue
+        groupes.setdefault(res, []).append(Q[i][:2])
+    return {k: np.mean(v, axis=0) for k, v in groupes.items() if len(v) >= 2}
+
+
+def qtaim_graph(cl: Dict, cps: Sequence, iface: Sequence[Dict], path: str, plane: Optional[Dict] = None,
+                scale: float = 1.0, title: str = "Graphe moléculaire QTAIM") -> str:
+    """Le graphe moléculaire : noyaux, chemins de liaison, points critiques.
+
+    C'est la figure qui résume tout le reste. Les contacts ligand–site y sont en traits forts et colorés,
+    les liaisons internes en gris fin : sans cette hiérarchie, l'œil ne distingue pas ce qu'on a calculé
+    (quelques contacts) de ce qu'on connaissait déjà (la structure du ligand).
+    """
+    P = np.asarray(cl["xyz"], float)
+    if plane is None:
+        plane = _best_view(P)
+    Q = _project(plane, P)
+    pts = [np.asarray(c.pos, float) for c in cps]
+    C = _project(plane, np.asarray(pts, float)) if pts else np.zeros((0, 3))
+    allx = np.vstack([Q[:, :2], C[:, :2]]) if len(C) else Q[:, :2]
+    img, p = _canvas(860, 640, scale)
+    rect = QRectF(60, 70, 740, 500)
+    lo, hi = allx.min(axis=0), allx.max(axis=0)
+    # Une seule échelle pour les deux axes — un graphe moléculaire étiré ne veut plus rien dire — mais
+    # calculée sur CHAQUE étendue : prendre la plus grande des deux laisserait la moitié du cadre vide
+    # dès que l'agrégat est plus large que haut, ce qui est le cas courant d'un ligand dans sa poche.
+    span = np.maximum(hi - lo, 1e-6) * 1.12
+    cx, cy = (lo + hi) / 2.0
+    k = min(rect.width() / span[0], rect.height() / span[1])
+
+    def xy(q):
+        return QPointF(rect.center().x() + (q[0] - cx) * k, rect.center().y() - (q[1] - cy) * k)
+
+    iface_cp = {int(c["cp"]) for c in iface}
+    lig = cl["is_ligand"]
+    # LIAISONS DÉDUITES DES DISTANCES, et non des points critiques. Un chemin de liaison QTAIM n'est pas
+    # une liaison chimique : il en manque là où la densité est plate, et il en apparaît entre atomes
+    # éloignés dès qu'un transfert de charge se produit. Le graphe montrait donc des carbones isolés et
+    # des C–H d'une longueur impossible. Le squelette est maintenant celui de la chimie — rayons
+    # covalents — et les points critiques se posent PAR-DESSUS, ce qui est bien leur rôle : dire ce qui
+    # se passe sur une liaison, pas la définir.
+    for a, b in _covalent_pairs(P, cl["els"]):
+        meme = bool(lig[a]) == bool(lig[b])
+        epais = 2.0 if (lig[a] and lig[b]) else 1.3
+        p.setPen(QPen(QColor(120, 126, 140) if lig[a] and lig[b] else QColor(196, 201, 210), epais))
+        if meme:
+            p.drawLine(xy(Q[a]), xy(Q[b]))
+    # contacts d'interface : trait fort, passant par le point critique
+    for c in iface:
+        a, b, n = int(c["i_lig"]), int(c["i_rec"]), int(c["cp"])
+        col = QColor(28, 160, 90) if c["allure_liaison_H"] else QColor(214, 56, 56)
+        pen = QPen(col, 2.6)
+        pen.setStyle(Qt.DashLine)
+        p.setPen(pen)
+        if 0 <= n < len(C):
+            p.drawLine(xy(Q[a]), xy(C[n]))
+            p.drawLine(xy(C[n]), xy(Q[b]))
+        else:
+            p.drawLine(xy(Q[a]), xy(Q[b]))
+    # points critiques
+    for n, cp in enumerate(cps):
+        if cp.kind == "ncp" or n >= len(C):
+            continue
+        col = QColor(*CP_COLORS.get(cp.kind, (120, 120, 120)))
+        r = 5.0 if n in iface_cp else 3.4
+        p.setPen(QPen(QColor(255, 255, 255), 1.2))
+        p.setBrush(col)
+        p.drawEllipse(xy(C[n]), r, r)
+    # noyaux : le ligand DOIT se distinguer du site au premier coup d'œil
+    for i, q in enumerate(Q):
+        el = cl["els"][i]
+        col = QColor(*EL_COLORS.get(el, (150, 150, 150)))
+        if lig[i]:
+            r = 12.0 if el != "H" else 8.5
+            p.setPen(QPen(QColor(20, 24, 32), 2.2))
+        else:
+            col = col.lighter(128)
+            r = 7.5 if el != "H" else 5.0
+            p.setPen(QPen(QColor(170, 176, 188), 1.0))
+        p.setBrush(col)
+        p.drawEllipse(xy(q), r, r)
+        if lig[i]:
+            p.setFont(_font(11, True))
+            p.setPen(QPen(INK if el == "H" else QColor(255, 255, 255)))
+            p.drawText(QRectF(xy(q).x() - 15, xy(q).y() - 8, 30, 16), Qt.AlignCenter, el)
+    # ÉTIQUETTES DE RÉSIDU : « SER102 » écrit une fois par résidu, au milieu de ses atomes. Sans elles,
+    # le site n'est qu'un nuage de ronds gris et l'on ne peut rien dire de ce qu'on voit.
+    p.setFont(_font(12, True))
+    for nom, centre in _residue_labels(cl, Q).items():
+        pt = xy(centre)
+        largeur = 9.0 * len(nom) + 12
+        boite = QRectF(pt.x() - largeur / 2, pt.y() - 10, largeur, 20)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(255, 255, 255, 225))
+        p.drawRoundedRect(boite, 5, 5)
+        p.setPen(QPen(QColor(44, 62, 102)))
+        p.drawText(boite, Qt.AlignCenter, nom)
+    p.setBrush(Qt.NoBrush)
+    p.setPen(QPen(INK, 1.2))
+    p.drawRect(rect)
+    p.setFont(_font(16, True))
+    p.drawText(QRectF(rect.left(), 26, rect.width(), 22), Qt.AlignLeft, title)
+    p.setFont(_font(11))
+    p.setPen(QPen(QColor(92, 97, 112)))
+    p.drawText(QRectF(rect.left(), 48, rect.width(), 18), Qt.AlignLeft,
+               "contour épais : atome du ligand · pointillé vert : allure de liaison H · pointillé rouge : "
+               "autre contact · pastille rouge : point de liaison (3,−1)")
+    nleg = min(3, len(iface))
+    if nleg:
+        _graph_legend(p, QRectF(rect.left() + 8, rect.bottom() - 18 - 19 * nleg - 12,
+                                252, 19 * nleg + 24), iface)
+    p.end()
+    img.save(path)
+    return path
+
+
+def _graph_legend(p: QPainter, rect: QRectF, iface: Sequence[Dict]):
+    """Les trois contacts les plus forts, nommés et chiffrés, dans la figure même : une figure qui oblige
+    à retourner au tableau pour être comprise n'est pas une figure."""
+    if not iface:
+        return
+    p.setBrush(QColor(255, 255, 255, 232))
+    p.setPen(QPen(QColor(205, 210, 220), 1.0))
+    p.drawRoundedRect(rect, 6, 6)
+    p.setBrush(Qt.NoBrush)
+    p.setFont(_font(10, True))
+    p.setPen(QPen(INK))
+    p.drawText(QRectF(rect.left() + 9, rect.top() + 5, rect.width() - 18, 15), Qt.AlignLeft,
+               "Contacts dominants")
+    p.setFont(_font(10))
+    for n, c in enumerate(iface[:3]):
+        y = rect.top() + 22 + n * 19
+        p.setBrush(QColor(28, 160, 90) if c["allure_liaison_H"] else QColor(214, 56, 56))
+        p.setPen(Qt.NoPen)
+        p.drawEllipse(QPointF(rect.left() + 15, y + 7), 4, 4)
+        p.setBrush(Qt.NoBrush)
+        p.setPen(QPen(QColor(60, 64, 76)))
+        p.drawText(QRectF(rect.left() + 25, y, rect.width() - 34, 17), Qt.AlignLeft,
+                   "%.2f Å · ρ %.4f · %.1f kcal/mol" % (c["distance"], c["rho"], c["E_espinosa_kcal"]))
+
+
+def _best_view(P: np.ndarray) -> Dict:
+    """Plan de projection qui étale le plus les atomes : les deux premiers axes principaux.
+
+    Une projection selon un axe quelconque superpose des atomes et le graphe devient illisible. Les axes
+    principaux donnent la vue la plus dépliée de l'agrégat, sans rien choisir à la main.
+    """
+    o = P.mean(axis=0)
+    _u, _s, vt = np.linalg.svd(P - o, full_matrices=False)
+    return {"origin": o, "u": vt[0], "v": vt[1], "n": np.cross(vt[0], vt[1])}
+
+
+# ------------------------------------------------------------------------------ radar
+# Sens de lecture de chaque descripteur. Un radar n'a de sens que si « vers l'extérieur » veut dire la
+# même chose sur tous les axes : sinon un ligand médiocre partout sauf sur un axe inversé dessine une
+# étoile flatteuse. Les énergies d'interaction sont d'autant meilleures qu'elles sont NÉGATIVES, comme le
+# score de docking ; une interaction covalente dans un site est une anomalie à surveiller, pas un mérite.
+BETTER_LOW = {"e_espinosa", "score_dock", "n_covalent"}
+
+# Noms courts : les libellés du tableau sont faits pour une colonne, pas pour tenir autour d'un radar.
+RADAR_SHORT = {
+    "affinite": "Affinité", "score_dock": "Score de docking", "boltzmann": "Population",
+    "rho_moy": "ρ moyen", "rho_max": "ρ maximal", "e_espinosa": "Σ E(Espinosa)",
+    "n_bcp_inter": "Contacts ligand–site", "n_hbond": "Liaisons H", "n_bcp": "Points de liaison",
+    "n_covalent": "Contacts covalents", "n_qm": "Atomes en QM",
+}
+
+
+def radar(rows: Sequence[Dict], keys: Sequence[str], path: str, labels: Optional[Dict] = None,
+          scale: float = 1.0, title: str = "Comparaison des molécules") -> str:
+    """Graphe en radar : une molécule par polygone, un axe par descripteur.
+
+    Chaque axe est normalisé séparément sur l'ensemble des molécules comparées. Sans cela, un descripteur
+    qui vaut 0,03 (ρ) et un qui vaut 40 (une énergie) ne tiendraient pas sur la même figure, et le radar
+    ne montrerait que le plus grand. Conséquence à garder en tête : les rayons se comparent **entre
+    molécules**, pas entre axes.
+
+    L'affinité remplace le score : un score de docking est d'autant meilleur qu'il est négatif, et un
+    radar où un grand rayon serait mauvais se lirait à l'envers de tous les autres axes.
+    """
+    labels = labels or {}
+    keys = [k for k in keys if any(_num(r.get(k)) is not None for r in rows)]
+    if not rows or len(keys) < 3:
+        return ""
+    img, p = _canvas(820, 760, scale)
+    cx, cy, R = 410.0, 400.0, 250.0
+    n = len(keys)
+    ang = [(-math.pi / 2 + 2 * math.pi * i / n) for i in range(n)]
+    lo, hi = {}, {}
+    for k in keys:
+        vals = [v for v in (_num(r.get(k)) for r in rows) if v is not None]
+        lo[k], hi[k] = (min(vals), max(vals)) if vals else (0.0, 1.0)
+        if hi[k] - lo[k] < 1e-12:
+            hi[k] = lo[k] + 1.0
+    # toile
+    p.setPen(QPen(GRID, 1.0))
+    for f in (0.25, 0.5, 0.75, 1.0):
+        poly = QPolygonF([QPointF(cx + R * f * math.cos(a), cy + R * f * math.sin(a)) for a in ang])
+        p.drawPolygon(poly)
+    for a in ang:
+        p.drawLine(QPointF(cx, cy), QPointF(cx + R * math.cos(a), cy + R * math.sin(a)))
+    # polygones
+    palette = [(214, 56, 56), (46, 128, 214), (28, 160, 90), (236, 150, 36), (150, 86, 200),
+               (0, 160, 168), (200, 90, 150), (120, 128, 90)]
+    for idx, r in enumerate(rows):
+        col = QColor(*palette[idx % len(palette)])
+        pts = []
+        for i, k in enumerate(keys):
+            v = _num(r.get(k))
+            f = 0.0 if v is None else (v - lo[k]) / (hi[k] - lo[k])
+            if k in BETTER_LOW:
+                f = 1.0 - f                                # vers l'extérieur = meilleur, sur tous les axes
+            f = 0.12 + 0.88 * min(1.0, max(0.0, f))        # un zéro au centre exact serait invisible
+            pts.append(QPointF(cx + R * f * math.cos(ang[i]), cy + R * f * math.sin(ang[i])))
+        poly = QPolygonF(pts)
+        fill = QColor(col)
+        fill.setAlpha(46)
+        p.setBrush(fill)
+        p.setPen(QPen(col, 2.2))
+        p.drawPolygon(poly)
+        p.setBrush(col)
+        p.setPen(QPen(QColor(255, 255, 255), 1.0))
+        for q in pts:
+            p.drawEllipse(q, 3.6, 3.6)
+    p.setBrush(Qt.NoBrush)
+    # axes
+    p.setFont(_font(11, True))
+    p.setPen(QPen(QColor(60, 64, 76)))
+    for i, k in enumerate(keys):
+        a = ang[i]
+        x, y = cx + (R + 26) * math.cos(a), cy + (R + 26) * math.sin(a)
+        al = Qt.AlignHCenter
+        if math.cos(a) > 0.3:
+            al = Qt.AlignLeft
+        elif math.cos(a) < -0.3:
+            al = Qt.AlignRight
+        p.drawText(QRectF(x - 100, y - 12, 200, 24), al | Qt.AlignVCenter,
+                   _short(RADAR_SHORT.get(k, labels.get(k, k)), 22))
+        p.setFont(_font(9))
+        p.setPen(QPen(QColor(140, 146, 158)))
+        # Le sens est écrit sur l'axe : la valeur au centre, puis celle au bord. Un lecteur qui ne connaît
+        # pas la convention la lit sur la figure au lieu de la supposer.
+        a0, a1 = (hi[k], lo[k]) if k in BETTER_LOW else (lo[k], hi[k])
+        p.drawText(QRectF(x - 100, y + 6, 200, 14), al, "%.3g → %.3g" % (a0, a1))
+        p.setFont(_font(11, True))
+        p.setPen(QPen(QColor(60, 64, 76)))
+    # titre et légende
+    p.setFont(_font(16, True))
+    p.setPen(QPen(INK))
+    p.drawText(QRectF(40, 24, 740, 22), Qt.AlignLeft, title)
+    p.setFont(_font(10))
+    p.setPen(QPen(QColor(92, 97, 112)))
+    p.drawText(QRectF(40, 46, 740, 16), Qt.AlignLeft,
+               "chaque axe est normalisé sur les molécules comparées et orienté « vers l'extérieur = "
+               "meilleur » · les rayons se comparent entre molécules, jamais entre axes")
+    p.setFont(_font(11))
+    for idx, r in enumerate(rows[:8]):
+        col = QColor(*palette[idx % len(palette)])
+        y = 690 + (idx // 3) * 20
+        x = 60 + (idx % 3) * 250
+        p.setBrush(col)
+        p.setPen(Qt.NoPen)
+        p.drawEllipse(QPointF(x, y + 7), 5, 5)
+        p.setBrush(Qt.NoBrush)
+        p.setPen(QPen(QColor(60, 64, 76)))
+        p.drawText(QRectF(x + 12, y, 230, 17), Qt.AlignLeft, str(r.get("molecule", "?"))[:30])
+    p.end()
+    img.save(path)
+    return path
+
+
+def _num(v):
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return None
+    return None if f != f else f
+
+
+def _short(s: str, n: int = 26) -> str:
+    s = str(s)
+    return s if len(s) <= n else s[: n - 1] + "…"
+
+
+# ------------------------------------------------------------------------------ surface 3D
+def density_grid(md, cl: Dict, pad: float = 3.0, step: float = 0.18):
+    """Grille cartésienne de ρ autour de l'agrégat. Renvoie (valeurs, origine, pas).
+
+    Le pas commande tout : la mémoire, le temps, et la finesse de la surface. 0,18 Å donne une surface
+    lisse pour une région QM de la taille usuelle ; au-delà de 0,25 Å les facettes se voient.
+    """
+    P = np.asarray(cl["xyz"], float)
+    lo = P.min(axis=0) - pad
+    hi = P.max(axis=0) + pad
+    # PAS ADAPTÉ À LA TAILLE DE L'AGRÉGAT. Le nombre de points croît comme le cube de l'étendue : une
+    # région quantique de soixante atomes couvre environ 25 Å de côté, soit 2,7 millions de points au
+    # pas de 0,18 Å. Chacun demande l'évaluation de toutes les fonctions de base, et l'allocation qui
+    # en résultait dépassait plusieurs gigaoctets — Windows tuait alors le processus sans un mot, en
+    # pleine production de figures. On plafonne donc le nombre de points et on le dit.
+    BUDGET = 3_000_000
+    n = np.maximum(((hi - lo) / step).astype(int) + 1, 4)
+    if int(np.prod(n.astype(float))) > BUDGET:
+        facteur = (float(np.prod(n.astype(float))) / BUDGET) ** (1.0 / 3.0)
+        step = step * facteur
+        n = np.maximum(((hi - lo) / step).astype(int) + 1, 4)
+    ax = [lo[k] + np.arange(n[k]) * step for k in range(3)]
+    X, Y, Z = np.meshgrid(ax[0], ax[1], ax[2], indexing="ij")
+    pts = np.stack([X.ravel(), Y.ravel(), Z.ravel()], axis=1)
+    # ÉVALUÉE PAR TRANCHES : même sous le plafond, demander la densité en un seul appel fait naître un
+    # tableau intermédiaire de (points × fonctions de base), qui est l'allocation qui débordait.
+    BLOC = 100_000
+    rho = np.empty(len(pts), float)
+    for i in range(0, len(pts), BLOC):
+        rho[i:i + BLOC] = qtaim.density(md, pts[i:i + BLOC])
+    return rho.reshape(X.shape), lo, step
+
+
+def side_value(tris: np.ndarray, cl: Dict) -> np.ndarray:
+    """Par triangle : −1 du côté du ligand, +1 du côté du site, intermédiaire entre les deux.
+
+    Peindre la surface d'après le noyau le plus proche fait apparaître la zone de contact comme une
+    COUTURE entre deux teintes. C'est la seule façon de voir, sur une surface d'isodensité, où le ligand
+    touche réellement le site : une surface d'une seule couleur ne montre qu'une silhouette.
+    """
+    if not len(tris):
+        return np.zeros(0)
+    cen = tris.mean(axis=1)
+    P = np.asarray(cl["xyz"], float)
+    lig = np.asarray(cl["is_ligand"], bool)
+    d = np.linalg.norm(cen[:, None, :] - P[None, :, :], axis=2)
+    dl = d[:, lig].min(axis=1) if lig.any() else np.full(len(cen), np.inf)
+    dr = d[:, ~lig].min(axis=1) if (~lig).any() else np.full(len(cen), np.inf)
+    # Différence relative : la couture tombe là où les deux fragments sont à égale distance. Le signe est
+    # posé pour que le ligand sorte en teinte CHAUDE avec la palette « coolwarm » de Lilian, qui va du
+    # chaud au froid — l'inverse de la convention habituelle. Le facteur 1,5 laisse à la couture une
+    # largeur visible : amplifier davantage donnerait deux aplats collés et plus aucune zone de contact.
+    return np.clip((dl - dr) / np.maximum(dr + dl, 1e-9) * 1.5, -1.0, 1.0)
+
+
+def density_surface(md, cl: Dict, iface: Sequence[Dict], cps: Sequence, path: str,
+                    iso: float = 0.02, step: float = 0.18, w: int = 900, h: int = 700,
+                    elev: float = 18.0, azim: float = -40.0, glb: str = "",
+                    scale: float = 1.0) -> Dict:
+    """Surface d'isodensité de l'agrégat, teintée par fragment, avec les points de liaison d'interface.
+
+    `iso = 0,02 u.a.` par défaut : c'est l'ordre de grandeur de la densité dans une liaison hydrogène, si
+    bien que la surface passe au ras des contacts et que la couture entre les deux teintes tombe
+    exactement là où l'interaction se produit. À 0,002 (la surface « de van der Waals » usuelle) on verrait
+    la silhouette de l'agrégat, pas ses contacts.
+    """
+    from lilian.qm import orbitals as O
+    from lilian.qm import surfaces as S
+    from lilian.ui import raster
+
+    rho, origin, st = density_grid(md, cl, 2.5, step)
+    tris, nors = O.isosurface(rho, np.asarray(origin, float), float(st), float(iso), 1.0)
+    if not len(tris):
+        return {"path": "", "triangles": 0}
+    val = side_value(tris, cl)
+    # 96 bandes et non 24 : chaque bande est un aplat uni, et à 24 le dégradé se lit en rayures. Le coût
+    # est nul — on découpe les mêmes triangles autrement, on n'en calcule pas davantage.
+    meshes = S.banded(tris, nors, val, "coolwarm", 96, -1.0, 1.0, alpha=255)
+    R = _rot(elev, azim)
+    P = np.asarray(cl["xyz"], float)
+    cen = P.mean(axis=0)
+    allp = tris.reshape(-1, 3)
+    rad = float(np.linalg.norm(allp - cen, axis=1).max()) or 1.0
+    k = 0.46 * min(w, h) / rad
+
+    def to_screen(Pxyz):
+        q = (np.asarray(Pxyz, float) - cen) @ R.T
+        return np.stack([w / 2 + q[..., 0] * k, h / 2 - q[..., 1] * k], axis=-1), q[..., 2]
+
+    draw = []
+    for ms in meshes:
+        s, z = to_screen(ms["tris"])
+        ncam = ms["normals"] @ R.T
+        draw.append({"screen": s.astype(np.float32), "depth": z.astype(np.float32),
+                     "shade": raster.shade(ncam).astype(np.float32),
+                     "color": np.asarray(ms["color"], np.float32), "alpha": 255})
+    rgba = raster.rasterize(draw, w, h)
+    # Cette vue-ci est rastérisée par le PROCESSEUR, triangle par triangle : la grossir coûte
+    # linéairement en pixels. On monte jusqu'à trois fois la taille d'écran — au-delà, une figure
+    # mettrait des minutes pour un gain que l'œil ne voit plus — et l'on inscrit la résolution
+    # demandée dans le fichier, si bien que la figure sort simplement plus petite en centimètres,
+    # jamais floue.
+    ech_rendu = max(1.0, min(float(scale), 3.0))
+    w = int(w * ech_rendu)
+    h = int(h * ech_rendu)
+    img = QImage(w, h + int(96 * ech_rendu), QImage.Format_RGB32)
+    _dpm = int(round(96.0 * scale / 0.0254))
+    img.setDotsPerMeterX(_dpm)
+    img.setDotsPerMeterY(_dpm)
+    img.fill(BG)
+    p = QPainter(img)
+    p.setRenderHint(QPainter.Antialiasing, True)
+    if rgba is not None:
+        src = QImage(bytes(np.ascontiguousarray(rgba).data), w, h, 4 * w, QImage.Format_RGBA8888)
+        p.drawImage(QPointF(0, 70), src)
+    # points critiques d'interface par-dessus, avec leur ρ
+    p.setFont(_font(11, True))
+    for c in iface[:6]:
+        n = int(c["cp"])
+        if not (0 <= n < len(cps)):
+            continue
+        s, _z = to_screen(np.asarray(cps[n].pos, float)[None, :])
+        x, y = float(s[0][0]), float(s[0][1]) + 70.0
+        p.setBrush(QColor(255, 236, 120))
+        p.setPen(QPen(QColor(40, 40, 40), 1.4))
+        p.drawEllipse(QPointF(x, y), 5.5, 5.5)
+        p.setBrush(Qt.NoBrush)
+        p.setPen(QPen(QColor(30, 32, 40)))
+        p.drawText(QRectF(x + 9, y - 9, 120, 18), Qt.AlignLeft, "%.4f" % c["rho"])
+    p.setFont(_font(16, True))
+    p.setPen(QPen(INK))
+    p.drawText(QRectF(24, 18, w - 48, 22), Qt.AlignLeft, "Surface d'isodensité ρ = %.3f u.a." % iso)
+    p.setFont(_font(11))
+    p.setPen(QPen(QColor(92, 97, 112)))
+    p.drawText(QRectF(24, 42, w - 48, 18), Qt.AlignLeft,
+               "teinte froide : côté site · teinte chaude : côté ligand · la couture marque le contact · "
+               "pastilles jaunes : points de liaison d'interface (valeur de ρ)")
+    p.setFont(_font(10))
+    p.drawText(QRectF(24, h + 74, w - 48, 16), Qt.AlignLeft,
+               "%d triangles · pas de grille %.2f Å" % (len(tris), st))
+    p.end()
+    img.save(path)
+    out = {"path": path, "triangles": int(len(tris)), "iso": float(iso), "step": float(st)}
+    if glb:
+        out["glb"] = _surface_glb(glb, meshes)
+    return out
+
+
+def _rot(elev: float, azim: float) -> np.ndarray:
+    """Matrice de vue gardée en propre, jamais reconstruite depuis des angles d'Euler : un déterminant
+    qui bascule à −1 inverserait la profondeur, donc l'ordre de peinture des facettes."""
+    e, a = math.radians(elev), math.radians(azim)
+    Ry = np.array([[math.cos(a), 0, math.sin(a)], [0, 1, 0], [-math.sin(a), 0, math.cos(a)]])
+    Rx = np.array([[1, 0, 0], [0, math.cos(e), -math.sin(e)], [0, math.sin(e), math.cos(e)]])
+    return Rx @ Ry
+
+
+def _surface_glb(path: str, meshes: Sequence[Dict]) -> str:
+    """Même surface en glTF binaire, couleurs par sommet en espace LINÉAIRE."""
+    from lilian.ui.pes_views import _srgb_to_linear, _write_glb
+    verts, cols, idx = [], [], []
+    base = 0
+    for ms in meshes:
+        t = np.asarray(ms["tris"], np.float32).reshape(-1, 3)
+        verts.append(t)
+        cols.append(np.tile(np.asarray(_srgb_to_linear(ms["color"]), np.float32), (len(t), 1)))
+        idx.append(np.arange(base, base + len(t), dtype=np.uint32))
+        base += len(t)
+    if not verts:
+        return ""
+    _write_glb(path, np.concatenate(verts), np.concatenate(cols), np.concatenate(idx))
+    return path

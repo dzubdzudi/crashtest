@@ -1,0 +1,80 @@
+"""Production des figures d'une pose, DANS UN PROCESSUS À PART.
+
+Pourquoi un processus séparé plutôt qu'un simple try/except. Une campagne de docking QtaiM/MM s'est
+terminée deux fois par la fermeture brutale du logiciel, juste après la topologie : aucune trace, aucun
+message, la fenêtre disparaît. Ce n'est pas une exception Python — celles-ci sont déjà attrapées une par
+une — mais un arrêt au niveau du système : dépassement mémoire sur une allocation, ou faute dans une
+bibliothèque native. Les figures sont justement l'étape qui en fait le plus : grilles de densité de
+plusieurs millions de points, images de 5 000 pixels de côté, et pour la carte de déformation des
+densités atomiques de référence calculées par PySCF, dont le noyau est en C et dont le support de
+Windows n'est pas officiel.
+
+Tant que ce travail se fait dans le processus principal, n'importe laquelle de ces opérations peut
+emporter le logiciel ET la campagne — c'est-à-dire plusieurs heures de calcul déjà faites et pas encore
+écrites. Dans un processus à part, le pire qui puisse arriver est une pose sans figures, signalée comme
+telle, et la campagne continue.
+
+Le dialogue se fait par un fichier : un pickle en entrée, un JSON en sortie. Rien n'est partagé, et le
+processus fils n'ouvre aucune fenêtre (plateforme Qt « offscreen »).
+"""
+import json
+import os
+import pickle
+import sys
+import traceback
+
+
+def run_payload(path: str) -> int:
+    """Lit le dossier de travail décrit par `path`, écrit les figures, puis le compte rendu. 0 si tout va bien."""
+    with open(path, "rb") as f:
+        job = pickle.load(f)
+    sortie = {"figures": {}, "echecs": []}
+    try:
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PySide6.QtGui import QGuiApplication
+        if QGuiApplication.instance() is None:
+            QGuiApplication(["lilian-figures"])
+        import numpy as np
+        from lilian.qm.orbitals import parse_molden
+        from lilian.dock import qtaimmm_figs as G
+
+        md = parse_molden(job["molden"])
+        cl = job["cluster"]
+        cl["xyz"] = np.asarray(cl["xyz"], float)
+        cl["is_ligand"] = np.asarray(cl["is_ligand"], bool)
+        cps, iface, sub = job["cps"], job["iface"], job["dir"]
+        want, ech = job.get("want"), float(job.get("scale", 1.0))
+
+        def essai(nom, fn):
+            if want is not None and nom not in want:
+                return
+            try:
+                got = fn()
+                if got:
+                    sortie["figures"][nom] = got if isinstance(got, str) else got.get("path", "")
+            except Exception as e:
+                sortie["echecs"].append([nom, "%s: %s" % (type(e).__name__, e)])
+
+        j = lambda n: os.path.join(sub, n)
+        essai("graphe", lambda: G.qtaim_graph(cl, cps, iface, j("graphe_qtaim.png"), scale=ech))
+        essai("surface", lambda: G.density_surface(md, cl, iface, cps, j("surface_densite.png"),
+                                                   glb=j("surface_densite.glb"), scale=ech))
+        if iface:
+            plane = G.contact_plane(cl, iface[0], cps)
+            fields = G.plane_fields(md, plane)
+            essai("densite", lambda: G.density_map(md, cl, plane, fields, j("carte_densite.png"),
+                                                   scale=ech))
+            essai("laplacien", lambda: G.laplacian_map(md, cl, plane, fields,
+                                                       j("carte_laplacien.png"), scale=ech))
+            essai("deformation", lambda: G.deformation_map(md, cl, plane, fields,
+                                                           j("carte_deformation.png"),
+                                                           basis=job.get("basis", "6-31G*"), scale=ech))
+    except Exception as e:
+        sortie["echecs"].append(["*", "%s: %s\n%s" % (type(e).__name__, e, traceback.format_exc())])
+    with open(path + ".out", "w", encoding="utf-8") as f:
+        json.dump(sortie, f)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(run_payload(sys.argv[1]))
