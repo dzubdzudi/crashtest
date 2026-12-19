@@ -1,0 +1,267 @@
+"""Panneau de gauche : SESSIONS du projet (avec leurs molécules) en haut, RÉSULTATS de la session en bas (+ Mat & Meth)."""
+from typing import Callable, Dict, List, Optional
+
+from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
+from PySide6.QtWidgets import (QDialog, QFileDialog, QHBoxLayout, QInputDialog, QLabel, QListWidget, QListWidgetItem,
+                               QMessageBox, QPlainTextEdit, QPushButton, QSplitter, QToolButton, QTreeWidget,
+                               QTreeWidgetItem, QVBoxLayout, QWidget, QApplication)
+
+from lilian import methods
+from lilian.project2 import KINDS, LilianProject
+
+
+def dot_icon(rgb) -> QIcon:
+    pm = QPixmap(16, 16)
+    pm.fill(Qt.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.Antialiasing)
+    p.setBrush(QColor(*rgb))
+    p.setPen(QColor(255, 255, 255, 200))
+    p.drawEllipse(2, 2, 12, 12)
+    p.end()
+    return QIcon(pm)
+
+
+def confirm(parent, text: str) -> bool:
+    """« Êtes-vous sûr ? » : bouton Oui par défaut, donc Entrée valide."""
+    box = QMessageBox(parent)
+    box.setWindowTitle("Confirmation")
+    box.setText(text + "\n\nÊtes-vous sûr ?")
+    yes = box.addButton("Oui", QMessageBox.AcceptRole)
+    box.addButton("Non", QMessageBox.RejectRole)
+    box.setDefaultButton(yes)
+    box.exec()
+    return box.clickedButton() is yes
+
+
+class MethodsDialog(QDialog):
+    def __init__(self, parent, text: str):
+        super().__init__(parent)
+        self.setWindowTitle("Mat & Meth — Materials and Methods")
+        self.resize(760, 620)
+        v = QVBoxLayout(self)
+        self.box = QPlainTextEdit(text)
+        v.addWidget(self.box)
+        row = QHBoxLayout()
+        b1 = QPushButton("Copier")
+        b1.clicked.connect(lambda: QApplication.clipboard().setText(self.box.toPlainText()))
+        b2 = QPushButton("Enregistrer en .txt…")
+        b2.clicked.connect(self._save)
+        row.addWidget(b1)
+        row.addWidget(b2)
+        v.addLayout(row)
+
+    def _save(self):
+        f, _ = QFileDialog.getSaveFileName(self, "Enregistrer", "Materials_and_Methods.txt", "Texte (*.txt)")
+        if f:
+            with open(f, "w", encoding="utf-8") as fh:
+                fh.write(self.box.toPlainText())
+
+
+class SessionRow(QWidget):
+    def __init__(self, name: str, on_rename: Callable, on_delete: Callable):
+        super().__init__()
+        h = QHBoxLayout(self)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.setSpacing(2)
+        self.label = QLabel(name)
+        h.addWidget(self.label, 1)
+        for txt, tip, fn in (("✎", "Renommer la session", on_rename), ("🗑", "Supprimer la session", on_delete)):
+            b = QToolButton()
+            b.setText(txt)
+            b.setToolTip(tip)
+            b.setAutoRaise(True)
+            b.clicked.connect(lambda _=False, f=fn: f())
+            h.addWidget(b)
+
+
+class ProjectPanel(QWidget):
+    session_changed = Signal(int)
+    molecule_activated = Signal(int)
+    code_activated = Signal(str)
+    #: double-clic sur un résultat : on demande sa RÉOUVERTURE complète, pas seulement son code
+    result_activated = Signal(dict)
+
+    def __init__(self):
+        super().__init__()
+        self.project: Optional[LilianProject] = None
+        self.session_id: Optional[int] = None
+        self.setMaximumWidth(250)                       # étroit : ce ne sont que des noms de sessions
+        v = QVBoxLayout(self)
+        v.setContentsMargins(4, 4, 4, 4)
+        split = QSplitter(Qt.Vertical)
+        v.addWidget(split)
+        top = QWidget()
+        tl = QVBoxLayout(top)
+        tl.setContentsMargins(0, 0, 0, 0)
+        head = QHBoxLayout()
+        self.title = QLabel("<b>Projet</b>")
+        head.addWidget(self.title, 1)
+        add = QToolButton()
+        add.setText("＋")
+        add.setToolTip("Ajouter une session")
+        add.clicked.connect(self._add_session)
+        head.addWidget(add)
+        tl.addLayout(head)
+        self.tree = QTreeWidget()
+        self.tree.setHeaderHidden(True)
+        self.tree.itemClicked.connect(self._clicked)
+        self.tree.itemDoubleClicked.connect(self._double)
+        tl.addWidget(self.tree)
+        split.addWidget(top)
+        bot = QWidget()
+        bl = QVBoxLayout(bot)
+        bl.setContentsMargins(0, 0, 0, 0)
+        bl.addWidget(QLabel("<b>Results</b>"))
+        self.results = QListWidget()
+        self.results.itemDoubleClicked.connect(self._result_double)
+        bl.addWidget(self.results)
+        selrow = QHBoxLayout()
+        self.b_all = QPushButton("Select all")
+        self.b_all.setToolTip("Cocher tous les résultats de la session")
+        self.b_all.clicked.connect(lambda: self._check_all(True))
+        self.b_none = QPushButton("Tout décocher")
+        self.b_none.clicked.connect(lambda: self._check_all(False))
+        selrow.addWidget(self.b_all)
+        selrow.addWidget(self.b_none)
+        bl.addLayout(selrow)
+        row = QHBoxLayout()
+        self.b_mm = QPushButton("Mat & Meth")
+        self.b_mm.setToolTip("Texte « Materials and Methods » des résultats cochés (avec références)")
+        self.b_mm.clicked.connect(self._methods)
+        self.b_del = QPushButton("Supprimer")
+        self.b_del.clicked.connect(self._delete_results)
+        row.addWidget(self.b_mm)
+        row.addWidget(self.b_del)
+        bl.addLayout(row)
+        split.addWidget(bot)
+        split.setSizes([300, 300])
+
+    # ------------------------------------------------------------ données
+    def set_project(self, project: Optional[LilianProject]):
+        self.project = project
+        ss = project.sessions() if project else []
+        self.session_id = ss[0]["id"] if ss else None
+        self.refresh()
+
+    def refresh(self):
+        self.tree.clear()
+        self.results.clear()
+        if not self.project:
+            self.title.setText("<b>Projet</b> : aucun")
+            return
+        self.title.setText(f"<b>{self.project.name}</b>")
+        for s in self.project.sessions():
+            it = QTreeWidgetItem(self.tree)
+            it.setData(0, Qt.UserRole, ("session", s["id"]))
+            self.tree.setItemWidget(it, 0, SessionRow(s["name"], lambda sid=s["id"]: self._rename(sid),
+                                                      lambda sid=s["id"]: self._delete_session(sid)))
+            for m in self.project.molecules(s["id"]):
+                ch = QTreeWidgetItem(it)
+                ch.setText(0, m["name"])
+                ch.setData(0, Qt.UserRole, ("mol", m["id"]))
+            it.setExpanded(s["id"] == self.session_id)
+            if s["id"] == self.session_id:
+                self.tree.setCurrentItem(it)
+        self._fill_results()
+
+    def _fill_results(self):
+        self.results.clear()
+        if not (self.project and self.session_id):
+            return
+        for r in self.project.results(self.session_id):
+            label, rgb = KINDS.get(r["kind"], (r["kind"], (120, 120, 120)))
+            when = r["created"] or ""
+            day, _, clock = when.partition(" ")
+            stamp = f"{day} {clock[:5]}" if day else when
+            it = QListWidgetItem(dot_icon(rgb), f"{label} · {r['title']}  ({stamp})")
+            it.setFlags(it.flags() | Qt.ItemIsUserCheckable)
+            it.setCheckState(Qt.Unchecked)
+            it.setData(Qt.UserRole, r)
+            it.setToolTip(r["created"] + ("\n" + r["code"] if r["code"] else ""))
+            self.results.addItem(it)
+
+    def _check_all(self, on: bool):
+        for i in range(self.results.count()):
+            self.results.item(i).setCheckState(Qt.Checked if on else Qt.Unchecked)
+
+    # ------------------------------------------------------------ sessions
+    def _add_session(self):
+        if not self.project:
+            return
+        self.session_id = self.project.add_session()
+        self.refresh()
+        self.session_changed.emit(self.session_id)
+
+    def _rename(self, sid: int):
+        old = next((s["name"] for s in self.project.sessions() if s["id"] == sid), "")
+        name, ok = QInputDialog.getText(self, "Renommer la session", "Nom :", text=old)
+        if ok and name.strip():
+            self.project.rename_session(sid, name)
+            self.refresh()
+
+    def _delete_session(self, sid: int):
+        if len(self.project.sessions()) <= 1:
+            QMessageBox.information(self, "Session", "Un projet doit garder au moins une session.")
+            return
+        if confirm(self, "Supprimer cette session, ses molécules et ses résultats ?"):
+            self.project.delete_session(sid)
+            if self.session_id == sid:
+                self.session_id = self.project.sessions()[0]["id"]
+            self.refresh()
+            self.session_changed.emit(self.session_id)
+
+    def _clicked(self, item, _col=0):
+        kind, ident = item.data(0, Qt.UserRole) or (None, None)
+        if kind == "session":
+            self.session_id = ident
+            self._fill_results()
+            self.session_changed.emit(ident)
+        elif kind == "mol":
+            parent = item.parent().data(0, Qt.UserRole)[1]
+            if parent != self.session_id:
+                self.session_id = parent
+                self._fill_results()
+                self.session_changed.emit(parent)
+
+    def _double(self, item, _col=0):
+        kind, ident = item.data(0, Qt.UserRole) or (None, None)
+        if kind == "mol":
+            self.molecule_activated.emit(ident)
+
+    # ------------------------------------------------------------ résultats
+    def _checked(self) -> List[Dict]:
+        out = []
+        for i in range(self.results.count()):
+            it = self.results.item(i)
+            if it.checkState() == Qt.Checked:
+                out.append(it.data(Qt.UserRole))
+        return out
+
+    def _methods(self):
+        sel = self._checked() or [self.results.item(i).data(Qt.UserRole) for i in range(self.results.count())]
+        if not sel:
+            QMessageBox.information(self, "Mat & Meth", "Aucun résultat dans cette session.")
+            return
+        MethodsDialog(self, methods.generate(list(reversed(sel)))).exec()
+
+    def _delete_results(self):
+        sel = self._checked()
+        if not sel:
+            QMessageBox.information(self, "Supprimer", "Coche d'abord les résultats à supprimer.")
+            return
+        if confirm(self, f"Supprimer {len(sel)} résultat(s) de la liste ?"):
+            for r in sel:
+                self.project.delete_result(r["id"])
+            self._fill_results()
+
+    def _result_double(self, item):
+        r = item.data(Qt.UserRole)
+        if r.get("code"):
+            # On tente d'abord de rouvrir le RÉSULTAT lui-même : son dossier de travail contient le
+            # fichier produit par le calcul, donc les valeurs, les orbitales et les grilles. Reprendre
+            # seulement le code de reproductibilité obligeait à tout relancer — six minutes pour revoir
+            # une carte ESP déjà calculée.
+            self.result_activated.emit(dict(r))
+            self.code_activated.emit(r["code"])

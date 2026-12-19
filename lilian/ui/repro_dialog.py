@@ -1,0 +1,95 @@
+"""Onglet Reproducibility : relancer un calcul à l'identique à partir d'un (ou plusieurs) xyz + un code de calcul."""
+from PySide6.QtWidgets import (QDialog, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPlainTextEdit, QPushButton,
+                               QTextBrowser, QVBoxLayout)
+
+from lilian.chem.molecule import Molecule
+from lilian.chem.xyzio import parse_xyz
+from lilian.repro import code as repro
+
+EXAMPLE = "LIL1,XTB,GFN2,OPT,ALPB:water,CHG:0,MULT:auto,TIGHT:1,MAXITER:500,PREOPT:1,XYZ:3fa9c1d0"
+
+
+class ReproDialog(QDialog):
+    def __init__(self, main):
+        super().__init__(main)
+        self.main = main
+        self.setWindowTitle("Reproducibility")
+        self.resize(880, 680)
+        v = QVBoxLayout(self)
+        v.addWidget(QLabel("<b>Relancer un calcul à l'identique.</b> Colle un ou plusieurs xyz (séparés par une ligne vide) et le code de calcul. "
+                           "Le code est affiché dans le journal de chaque calcul et via le bouton « Code » du panneau DFT."))
+        self.xyz = QPlainTextEdit()
+        self.xyz.setPlaceholderText("3\neau\nO 0.0 0.0 0.117\nH 0.0 0.757 -0.469\nH 0.0 -0.757 -0.469\n\n(laisser vide : on utilise la molécule actuelle)")
+        v.addWidget(self.xyz, 1)
+        self.code = QLineEdit()
+        self.code.setPlaceholderText("Code de calcul, par exemple : " + EXAMPLE)
+        v.addWidget(self.code)
+        # Explication du format : sans elle, « LIL1 » ou « XYZ:1d688e44 » ne veulent rien dire pour qui lit
+        # un code pour la première fois — y compris pour l'auteur du calcul, six mois plus tard.
+        self.help = QTextBrowser()
+        self.help.setOpenExternalLinks(False)
+        from lilian.repro.explain import html as _explain_html
+        self.help.setHtml(_explain_html())
+        self.help.setMinimumHeight(220)
+        b_help = QPushButton("À quoi correspond chaque partie d'un code ?")
+        b_help.setCheckable(True)
+        b_help.toggled.connect(self.help.setVisible)
+        self.help.hide()
+        v.addWidget(b_help)
+        v.addWidget(self.help, 2)
+        row = QHBoxLayout()
+        b1 = QPushButton("Appliquer le code")
+        b1.clicked.connect(lambda: self._go(False))
+        b2 = QPushButton("Appliquer et lancer")
+        b2.clicked.connect(lambda: self._go(True))
+        row.addWidget(b1)
+        row.addWidget(b2)
+        v.addLayout(row)
+        self.out = QLabel("")
+        self.out.setWordWrap(True)
+        v.addWidget(self.out)
+
+    def _molecules(self):
+        text = self.xyz.toPlainText().strip()
+        if not text:
+            return [self.main.mol]
+        mols = []
+        for blk in [b for b in text.replace("\r", "").split("\n\n") if b.strip()]:
+            m = Molecule.from_atoms(parse_xyz(blk.strip() + "\n"))
+            mols.append(m)
+        return mols
+
+    def _go(self, run: bool):
+        try:
+            mols = self._molecules()
+            p = repro.decode(self.code.text())
+        except Exception as e:
+            QMessageBox.warning(self, "Reproducibility", str(e))
+            return
+        if p["engine"] == "VINA":
+            self.main.dock_panel.apply_code(self.code.text())
+            self.main.dock_dock.show()
+            self.out.setText("Code Vina appliqué : choisis la molécule à docker dans l'éditeur (empreinte attendue : "
+                             f"{p['xyz'] or 'non précisée'}) puis clique sur Lancer.")
+            if run:
+                self.main.dock_panel.start()
+            return
+        panel = self.main.calc
+        try:
+            panel.apply_code(self.code.text())
+        except Exception as e:
+            QMessageBox.warning(self, "Reproducibility", str(e))
+            return
+        self.main.calc_dock.show()
+        first = mols[0]
+        if first is not self.main.mol:
+            self.main.set_current(first)
+        h = repro.xyz_hash([a.el for a in first.atoms], first.coords())
+        msg = "Code appliqué."
+        if p["xyz"] and p["xyz"] != h:
+            msg += f" ⚠ L'empreinte du xyz ({h}) diffère de celle du code ({p['xyz']}) : géométrie de départ différente."
+        if len(mols) > 1:
+            msg += f" {len(mols)} molécules : seule la première est chargée ; relance le code pour chacune (traitement en série à venir)."
+        self.out.setText(msg)
+        if run:
+            panel.run_scan() if p["scan"] else panel.run_current()

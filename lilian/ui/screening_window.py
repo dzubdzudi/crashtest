@@ -1,0 +1,1024 @@
+"""Fenêtre « Screening » : criblage virtuel et calcul de propriétés, par briques emboîtées.
+
+Elle s'ouvre PAR-DESSUS le reste de Lilian, parce que c'est un travail à part entière. La disposition suit un seul
+principe : **le canevas est l'essentiel**, il occupe la plus grande partie de la fenêtre, et tout le reste est réduit
+à des bandes étroites.
+
+* en haut, les options générales : code de reproductibilité, image 600 dpi, liaison automatique des blocs proches,
+  annulation (Ctrl+Z) ;
+* à gauche, les cinq catégories de difficulté, à la couleur du code employé partout ailleurs. Cliquer sur une
+  catégorie ouvre son catalogue en bas, au centre ;
+* au centre, le canevas de briques. Chaque brique porte ses réglages, ses grandeurs calculées et ses bornes : une
+  capture d'écran suffit à décrire la stratégie dans une figure. Les réglages s'ouvrent au double-clic ;
+* à droite, le lancement et les sorties : CSV final, CSV par étape (avec la raison de chaque retrait), CSV complet,
+  console.
+
+Les briques ne sont **pas liées par défaut** : on tire les fils à la main, ou on laisse « lier les blocs proches »
+le faire. L'ordre d'exécution suit les liaisons ; sans liaison, il suit la position horizontale.
+"""
+import copy
+import time
+import traceback
+import uuid
+from pathlib import Path
+from typing import Callable, Dict, List, Optional
+
+from PySide6.QtCore import QMimeData, Qt, QThread, Signal
+from PySide6.QtGui import QColor, QDrag, QFont, QKeySequence, QShortcut
+from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QFormLayout,
+                               QFrame, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMessageBox,
+                               QPlainTextEdit, QProgressBar, QPushButton, QScrollArea, QSpinBox, QTableWidget,
+                               QTableWidgetItem, QVBoxLayout, QWidget)
+
+from lilian.repro import code as repro
+from lilian.screen import blocks as B
+from lilian.screen import pipeline as P
+from lilian.ui.blueprint import BlueprintCanvas
+
+CSS = """
+QWidget#side{background:#171C22;border:1px solid #333B45;border-radius:6px;}
+QLabel#sidetitle{color:#80D8FF;font-weight:bold;font-size:11px;}
+QPushButton#cat{text-align:left;font-weight:bold;color:#10141A;}
+"""
+
+
+class BrickChip(QFrame):
+    """Brique du catalogue : on la glisse sur le canevas (ou on double-clique pour l'ajouter)."""
+
+    def __init__(self, d: B.BlockDef, on_add: Callable[[str], None]):
+        super().__init__()
+        self.kind = d.kind
+        self.on_add = on_add
+        col = B.DIFFICULTY_COLOR.get(d.difficulty, (150, 150, 150))
+        self.setFixedSize(186, 62)
+        self.setCursor(Qt.OpenHandCursor)
+        self.setToolTip("%s\n\nDifficulté %d/5 — %s\nCoût : %s\n\nGlisse-la sur le canevas."
+                        % (d.help, d.difficulty, B.DIFFICULTY_LABEL[d.difficulty], d.cost))
+        self.setStyleSheet("QFrame{background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 rgb%s,stop:0.35 #fafafc,"
+                           "stop:1 #e9ebf1);border:2px solid rgb%s;border-radius:7px;}"
+                           % (str(col), str(tuple(int(c * 0.72) for c in col))))
+        v = QVBoxLayout(self)
+        v.setContentsMargins(7, 4, 7, 4)
+        v.setSpacing(1)
+        t = QLabel(d.label)
+        t.setWordWrap(True)
+        t.setStyleSheet("font-weight:bold;font-size:11px;color:#16181c;background:transparent;border:none;")
+        v.addWidget(t)
+        s = QLabel("difficulté %d/5" % d.difficulty)
+        s.setStyleSheet("font-size:10px;color:#3c3f47;background:transparent;border:none;")
+        v.addWidget(s)
+
+    def mousePressEvent(self, e):
+        if e.button() != Qt.LeftButton:
+            return
+        md = QMimeData()
+        md.setText(self.kind)
+        drag = QDrag(self)
+        drag.setMimeData(md)
+        drag.setPixmap(self.grab())
+        drag.exec(Qt.CopyAction)
+
+    def mouseDoubleClickEvent(self, e):
+        self.on_add(self.kind)
+
+
+class CsvViewer(QDialog):
+    """Visionneuse de CSV : sert pour le fichier final, les fichiers par étape et le fichier complet."""
+
+    def __init__(self, parent, path: Path, title: str, note: str = ""):
+        super().__init__(parent)
+        self.setWindowTitle(title)
+        self.resize(1100, 640)
+        v = QVBoxLayout(self)
+        head = QLabel("<b>%s</b><br><small>%s</small>" % (path.name, str(path)))
+        head.setTextFormat(Qt.RichText)
+        v.addWidget(head)
+        if note:
+            n = QLabel(note)
+            n.setWordWrap(True)
+            v.addWidget(n)
+        self.table = QTableWidget(0, 0)
+        v.addWidget(self.table, 1)
+        self.info = QLabel("")
+        v.addWidget(self.info)
+        row = QHBoxLayout()
+        b = QPushButton("Ouvrir dans le tableur par défaut")
+        b.clicked.connect(lambda: self._open(path))
+        row.addWidget(b)
+        b2 = QPushButton("Copier le chemin")
+        b2.clicked.connect(lambda: QApplication.clipboard().setText(str(path)))
+        row.addWidget(b2)
+        row.addStretch(1)
+        c = QPushButton("Fermer")
+        c.clicked.connect(self.accept)
+        row.addWidget(c)
+        v.addLayout(row)
+        self._load(path)
+
+    @staticmethod
+    def _open(path: Path):
+        from PySide6.QtCore import QUrl
+        from PySide6.QtGui import QDesktopServices
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
+
+    def _load(self, path: Path, limit: int = 4000):
+        import csv as _csv
+        try:
+            txt = Path(path).read_text(encoding="utf-8-sig", errors="replace").splitlines()
+        except OSError as e:
+            self.info.setText("illisible : %s" % e)
+            return
+        rows = [r for r in _csv.reader(txt, delimiter=";")]
+        comment = ""
+        if rows and rows[0] and rows[0][0].startswith("#"):
+            comment = rows[0][0].lstrip("# ")
+            rows = rows[1:]
+        if not rows:
+            self.info.setText("fichier vide")
+            return
+        head, body = rows[0], rows[1:limit]
+        self.table.setColumnCount(len(head))
+        self.table.setHorizontalHeaderLabels(head)
+        self.table.setRowCount(len(body))
+        # Repérer la colonne qui porte le motif d'écartement : c'est elle qui dit si la ligne est sortie
+        # du criblage, et pourquoi.
+        why_col = next((k for k, h in enumerate(head) if h in ("raison", "_out")), None)
+        for r, line in enumerate(body):
+            why = (line[why_col] if why_col is not None and why_col < len(line) else "") or ""
+            # ---- Une LIGNE ENTIÈRE en rouge quand le SMILES n'a pas été compris.
+            #
+            # Seule la cellule « raison » était colorée, tout au bout du tableau, souvent hors de l'écran :
+            # une molécule que Lilian n'a jamais pu lire se présentait comme les autres, avec des colonnes
+            # vides qu'on prenait pour des calculs ratés. Une ligne rouge se voit sans faire défiler, et
+            # dit tout de suite que le problème est à l'entrée, pas dans le calcul.
+            illisible = "illisible" in why.lower() or "smiles" in why.lower()
+            for c, val in enumerate(line[:len(head)]):
+                it = QTableWidgetItem(val)
+                if illisible:
+                    it.setBackground(QColor(255, 226, 224))
+                    it.setForeground(QColor(140, 32, 28))
+                elif head[c] in ("raison", "_out") and val:
+                    it.setForeground(QColor(185, 60, 55))
+                self.table.setItem(r, c, it)
+        self.table.resizeColumnsToContents()
+        self.info.setText((comment + " — " if comment else "")
+                          + "%d ligne(s) affichée(s)%s" % (len(body), " (tronqué)" if len(rows) - 1 > limit else ""))
+
+
+class ScreenThread(QThread):
+    log = Signal(str)
+    progress = Signal(float, str)
+    done = Signal(object)
+
+    def __init__(self, chain: List[Dict], workdir: Path, resume: bool = True):
+        super().__init__()
+        self.chain, self.workdir, self.resume, self._stop = chain, workdir, resume, False
+
+    def run(self):
+        try:
+            res = P.run_chain(self.chain, self.workdir, self.log.emit, self.progress.emit,
+                              lambda: self._stop, self.resume)
+        except Exception:
+            res = {"ok": False, "error": traceback.format_exc()}
+        self.done.emit(res)
+
+    def stop(self):
+        self._stop = True
+
+
+class ScreeningWindow(QMainWindow):
+    def __init__(self, parent=None, project=None, on_result: Optional[Callable] = None):
+        super().__init__(parent)
+        self.setWindowTitle("Lilian — criblage virtuel et calcul de propriétés")
+        self.resize(1500, 900)
+        self.project = project
+        self.session_id = None
+        self.on_result = on_result
+        self.chain: List[Dict] = [self._new_block("csv")]      # le bloc CSV est là dès l'ouverture
+        self.links: List = []
+        self.thread: Optional[ScreenThread] = None
+        self.result: Dict = {}
+        self._undo: List = []
+        self._metric_rows: List = []
+        self._smarts_field = None
+        self._build()
+        self.canvas.set_blocks(self.chain, 0, self.links, relayout=True)
+
+    def set_project(self, project, session_id=None):
+        self.project = project
+        self.session_id = session_id
+
+    # ------------------------------------------------------------ briques
+    @staticmethod
+    def _new_block(kind: str) -> Dict:
+        b = B.default_block(kind)
+        b["id"] = uuid.uuid4().hex[:8]
+        if kind == "csv":
+            b["no_left"] = True          # rien avant l'entrée : pas d'encoche à gauche
+        return b
+
+    def _brick_look(self, blk: Dict):
+        """Aspect d'une brique : nom court, puis sa raison d'être, puis les réglages.
+
+        Le nom et la ligne de but ne changent JAMAIS, même après avoir réglé la brique : c'est l'étiquette de la
+        pièce. Seules les lignes de réglages en dessous évoluent.
+        """
+        d = B.BY_KIND[blk["kind"]]
+        lines = ["· " + (d.purpose or d.label)] + B.brick_lines(blk)
+        return (d.short or d.label), lines, d.difficulty, B.DIFFICULTY_COLOR.get(d.difficulty, (160, 160, 160))
+
+    # ------------------------------------------------------------ interface
+    def _build(self):
+        central = QWidget()
+        central.setStyleSheet(CSS)
+        self.setCentralWidget(central)
+        root = QVBoxLayout(central)
+        root.setContentsMargins(6, 6, 6, 6)
+        root.setSpacing(5)
+
+        # ---------------- barre du haut : options générales
+        top = QHBoxLayout()
+        top.setSpacing(5)
+        self.b_code = QPushButton("Code de reproductibilité")
+        self.b_code.setToolTip("Chaîne complète (blocs, réglages, bornes, graines) en une ligne : la recoller "
+                               "reconstruit exactement le même criblage")
+        self.b_code.clicked.connect(self._show_code)
+        self.b_png = QPushButton("Save picture (PNG 600 dpi)")
+        self.b_png.setToolTip("Image du canevas entier en 600 dpi — directement utilisable comme figure de "
+                              "« Materials and Methods »")
+        self.b_png.clicked.connect(self._save_png)
+        self.b_link = QPushButton("Lier les blocs proches")
+        self.b_link.setToolTip("Crée une liaison entre chaque brique et la plus proche à sa droite. "
+                               "Par défaut, aucune brique n'est liée : les fils se tirent à la main.")
+        self.b_link.clicked.connect(self._link_close)
+        self.b_unlink = QPushButton("Couper toutes les liaisons")
+        self.b_unlink.clicked.connect(self._unlink_all)
+        self.b_undo = QPushButton("↶ Annuler (Ctrl+Z)")
+        self.b_undo.setToolTip("Annule la dernière action, y compris la suppression d'une brique")
+        self.b_undo.clicked.connect(self.undo)
+        self.c_invert = QCheckBox("zoom inversé")
+        self.c_invert.setChecked(True)
+        self.c_invert.setToolTip("Coché : vers le haut on zoome, vers le bas on dézoome (pavé tactile). "
+                                 "Décoche si ton matériel fait l'inverse.")
+        self.c_invert.toggled.connect(lambda v: setattr(self.canvas, "invert_zoom", bool(v)))
+        self.preset = QComboBox()
+        self.preset.addItem("chaînes prêtes à l'emploi…", None)
+        self.preset.addItem("propriétés : CSV → standardiser → physico-chimie → accessibilité",
+                            ["csv", "standardise", "physchem", "sa"])
+        self.preset.addItem("criblage : CSV → standardiser → physico-chimie → Lipinski → PAINS → classement → docking",
+                            ["csv", "standardise", "physchem", "lipinski", "pains", "rank", "dock"])
+        self.preset.currentIndexChanged.connect(self._preset_chosen)
+        self.b_full = QPushButton("⛶ Canevas seul (F11)")
+        self.b_full.setToolTip("Masque les bandes latérales et le catalogue : tout l'écran pour les briques")
+        self.b_full.setCheckable(True)
+        self.b_full.toggled.connect(self._only_canvas)
+        for w in (self.b_code, self.b_png, self.b_link, self.b_unlink, self.b_undo, self.b_full, self.c_invert):
+            top.addWidget(w)
+        top.addWidget(self.preset, 1)
+        root.addLayout(top)
+
+        body = QHBoxLayout()
+        body.setSpacing(5)
+        root.addLayout(body, 1)
+
+        # ---------------- gauche : les cinq catégories de difficulté
+        left = QWidget()
+        left.setObjectName("side")
+        left.setFixedWidth(124)
+        lv = QVBoxLayout(left)
+        lv.setContentsMargins(6, 6, 6, 6)
+        lv.setSpacing(4)
+        cap = QLabel("CATÉGORIES")
+        cap.setObjectName("sidetitle")
+        lv.addWidget(cap)
+        lv.addStretch(1)
+        self.cat_buttons = {}
+        for diff in (1, 2, 3, 4, 5):
+            n = sum(1 for d in B.BLOCKS if d.difficulty == diff)
+            col = B.DIFFICULTY_COLOR[diff]
+            b = QPushButton("%d/5\n%d briques" % (diff, n))
+            b.setObjectName("cat")
+            b.setCheckable(True)
+            b.setMinimumHeight(40)
+            b.setToolTip(B.DIFFICULTY_LABEL[diff])
+            b.setStyleSheet("QPushButton#cat{background:rgb%s;border:2px solid rgb%s;}"
+                            "QPushButton#cat:checked{border:3px solid white;}"
+                            % (str(col), str(tuple(int(c * 0.7) for c in col))))
+            b.clicked.connect(lambda _=False, dd=diff: self._show_category(dd))
+            lv.addWidget(b)
+            self.cat_buttons[diff] = b
+        lv.addStretch(2)
+        note = QLabel("Place les briques du moins cher au plus cher : un docking lancé avant un filtre de masse "
+                      "coûte des heures pour rien.")
+        note.setWordWrap(True)
+        note.setStyleSheet("color:#aeb3c0;font-size:10px;")
+        lv.addWidget(note)
+        body.addWidget(left)
+
+        # ---------------- centre : canevas (l'essentiel) + catalogue en bas
+        mid = QWidget()
+        mv = QVBoxLayout(mid)
+        mv.setContentsMargins(0, 0, 0, 0)
+        mv.setSpacing(4)
+        self.canvas = BlueprintCanvas(self._brick_look)
+        self.canvas.selected.connect(self._on_selected)
+        self.canvas.removed.connect(self._remove)
+        self.canvas.edit_asked.connect(self._edit_block)
+        self.canvas.dropped_kind.connect(self._drop_brick)
+        self.canvas.moved.connect(self._push_undo_light)
+        self.canvas.links_changed.connect(self._on_links_changed)
+        mv.addWidget(self.canvas, 1)
+        self.catalog = QWidget(self.canvas)        # flottant AU-DESSUS du canevas, en bas au centre
+        self.catalog.setAutoFillBackground(True)
+        self.catalog.setStyleSheet("QWidget{background:rgba(30,32,38,235);border:1px solid #585c6b;border-radius:7px;}")
+        cv = QVBoxLayout(self.catalog)
+        cv.setContentsMargins(0, 0, 0, 0)
+        cv.setSpacing(2)
+        self.cat_title = QLabel("")
+        self.cat_title.setStyleSheet("font-weight:bold;color:#cfd4e2;border:none;background:transparent;")
+        cv.addWidget(self.cat_title)
+        self.cat_area = QScrollArea()
+        self.cat_area.setWidgetResizable(True)
+        self.cat_area.setFixedHeight(76)
+        self.cat_area.setStyleSheet("QScrollArea{border:none;background:transparent;}")
+        self.cat_host_css = "QWidget{background:transparent;border:none;}"
+        self.cat_host = QWidget()
+        self.cat_layout = QHBoxLayout(self.cat_host)
+        self.cat_layout.setContentsMargins(4, 4, 4, 4)
+        self.cat_layout.setSpacing(6)
+        self.cat_host.setStyleSheet(self.cat_host_css)
+        self.cat_area.setWidget(self.cat_host)
+        cv.addWidget(self.cat_area)
+        close = QPushButton("masquer le catalogue")
+        close.setStyleSheet("QPushButton{background:#3a3e4a;color:#dfe3ee;border:1px solid #585c6b;font-size:10px;"
+                            "padding:2px 6px;}")
+        close.clicked.connect(self._hide_catalog)
+        cv.addWidget(close, 0, Qt.AlignRight)
+        self.catalog.hide()
+        body.addWidget(mid, 1)
+
+        # ---------------- droite : lancement et sorties
+        right = QWidget()
+        right.setFixedWidth(166)
+        rv = QVBoxLayout(right)
+        rv.setContentsMargins(4, 0, 0, 0)
+        rv.setSpacing(5)
+        g_run = QGroupBox("Lancer")
+        gl = QVBoxLayout(g_run)
+        self.b_run = QPushButton("▶ Lancer le script")
+        self.b_run.setObjectName("go")
+        self.b_run.setMinimumHeight(34)
+        self.b_run.clicked.connect(self.start)
+        self.b_stop = QPushButton("■ Arrêter")
+        self.b_stop.setObjectName("stop")
+        self.b_stop.setEnabled(False)
+        self.b_stop.clicked.connect(lambda: self.thread and self.thread.stop())
+        self.b_resume = QCheckBox("reprendre où ça s'était arrêté")
+        self.b_resume.setChecked(True)
+        self.bar = QProgressBar()
+        self.bar.setRange(0, 1000)
+        for w in (self.b_run, self.b_stop, self.b_resume, self.bar):
+            gl.addWidget(w)
+        rv.addWidget(g_run)
+        g_out = QGroupBox("Voir les résultats")
+        ol = QVBoxLayout(g_out)
+        self.out_buttons = []
+        for txt, tip, fn in (
+                ("CSV final", "Les molécules retenues, avec toutes les propriétés calculées", self._show_final),
+                ("CSV intermédiaires", "Un fichier par étape : les molécules retirées, la raison du retrait et "
+                                        "leur ID, pour les retrouver dans le fichier d'origine", self._show_steps),
+                ("CSV entier", "Toutes les molécules, retirées comprises ; les propriétés manquent là où le "
+                               "calcul n'a pas été fait", self._show_full),
+                ("Bilan par bloc", "Entrées, restantes, écartées et erreurs pour chaque brique", self._show_summary)):
+            b = QPushButton(txt)
+            b.setToolTip(tip)
+            b.clicked.connect(fn)
+            b.setEnabled(False)
+            ol.addWidget(b)
+            self.out_buttons.append(b)
+        b_cons = QPushButton("Afficher la console")
+        b_cons.setToolTip("Tout ce que le criblage a écrit : avancement, avertissements, plantages")
+        b_cons.clicked.connect(self._show_console)
+        ol.addWidget(b_cons)
+        rv.addWidget(g_out)
+        self.lbl = QLabel("")
+        self.lbl.setWordWrap(True)
+        rv.addWidget(self.lbl)
+        rv.addStretch(1)
+        body.addWidget(right)
+
+        # ---------------- fenêtres annexes
+        self.console = QPlainTextEdit()
+        self.console.setReadOnly(True)
+        self.console.setObjectName("console")
+        self.console.setFont(QFont("Consolas", 9))
+        self.console_dlg = QDialog(self)
+        self.console_dlg.setWindowTitle("Criblage — console")
+        self.console_dlg.resize(900, 560)
+        dv = QVBoxLayout(self.console_dlg)
+        dv.addWidget(self.console, 1)
+        b = QPushButton("Copier tout")
+        b.clicked.connect(lambda: QApplication.clipboard().setText(self.console.toPlainText()))
+        dv.addWidget(b)
+        self.logbox = self.console                       # nom conservé pour le reste du code
+
+        self.summary = QTableWidget(0, 7)
+        self.summary.setHorizontalHeaderLabels(["Bloc", "Difficulté", "Entrées", "Restantes", "Écartées", "Erreurs",
+                                                "Fichier des retirées"])
+        self.summary_dlg = QDialog(self)
+        self.summary_dlg.setWindowTitle("Criblage — bilan par bloc")
+        self.summary_dlg.resize(1000, 460)
+        sv = QVBoxLayout(self.summary_dlg)
+        sv.addWidget(self.summary, 1)
+
+        QShortcut(QKeySequence.Undo, self, self.undo)
+        QShortcut(QKeySequence("F11"), self, lambda: self.b_full.toggle())
+        self._side_left, self._side_right = left, right
+        self._show_category(1)
+
+    def _place_catalog(self):
+        if not self.catalog.isVisible():
+            return
+        w = max(360, min(self.canvas.width() - 28, 1180))
+        h = self.catalog.sizeHint().height()
+        self.catalog.setGeometry(int((self.canvas.width() - w) / 2), max(4, self.canvas.height() - h - 8), w, h)
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self._place_catalog()
+
+    def _hide_catalog(self):
+        self.catalog.hide()
+        for b in self.cat_buttons.values():
+            b.setChecked(False)
+        self.cat_title.setText("")
+
+    def _only_canvas(self, on: bool):
+        """Canevas plein écran : les bandes latérales et le catalogue disparaissent."""
+        self._side_left.setVisible(not on)
+        self._side_right.setVisible(not on)
+        self.catalog.setVisible(not on and bool(self.cat_title.text()))
+
+    def canvas_share(self) -> float:
+        """Part de la surface de la fenêtre occupée par le canevas (sert aussi de test)."""
+        total = max(1, self.width() * self.height())
+        return self.canvas.width() * self.canvas.height() / total
+
+    # ------------------------------------------------------------ catalogue
+    def _show_category(self, diff: int):
+        for d, b in self.cat_buttons.items():
+            b.setChecked(d == diff)
+        while self.cat_layout.count():
+            w = self.cat_layout.takeAt(0).widget()
+            if w:
+                w.deleteLater()
+        for d in B.BLOCKS:
+            if d.difficulty == diff:
+                self.cat_layout.addWidget(BrickChip(d, self._add_kind))
+        self.cat_layout.addStretch(1)
+        self.cat_title.setText("Catégorie %d/5 — %s   (glisse une brique sur le canevas, ou double-clique dessus)"
+                               % (diff, B.DIFFICULTY_LABEL[diff]))
+        self.catalog.show()
+        self.catalog.raise_()
+        self._place_catalog()
+
+    # ------------------------------------------------------------ annulation
+    def _snapshot(self):
+        return (copy.deepcopy(self.chain), list(self.canvas.links), self.canvas.current)
+
+    def _push_undo(self):
+        self._undo.append(self._snapshot())
+        if len(self._undo) > 60:
+            self._undo.pop(0)
+        self.b_undo.setEnabled(True)
+
+    def _push_undo_light(self):
+        """Déplacement de briques : on ne garde qu'un état par rafale, sinon la pile se remplit de micro-pas."""
+        if self._undo and self._undo[-1][0] == self.chain:
+            return
+        self._push_undo()
+
+    def undo(self):
+        if not self._undo:
+            self.lbl.setText("Rien à annuler.")
+            return
+        chain, links, cur = self._undo.pop()
+        self.chain = chain
+        self.canvas.set_blocks(self.chain, cur, links)
+        self.b_undo.setEnabled(bool(self._undo))
+        self.lbl.setText("Action annulée.")
+
+    # ------------------------------------------------------------ modification de la chaîne
+    def _add_kind(self, kind: str):
+        d = B.BY_KIND.get(kind)
+        if d is None:
+            return
+        if d.unique and any(b["kind"] == kind for b in self.chain):
+            self.lbl.setText("« %s » ne peut figurer qu'une fois." % d.label)
+            return
+        self._push_undo()
+        blk = self._new_block(kind)
+        xs = [float(b["pos"][0]) for b in self.chain if b.get("pos")]
+        ys = [float(b["pos"][1]) for b in self.chain if b.get("pos")]
+        blk["pos"] = [(max(xs) + 336.0) if xs else 20.0, (ys[-1] + 30.0) if ys else 36.0]
+        self.chain.append(blk)
+        self.canvas.set_blocks(self.chain, len(self.chain) - 1, self.canvas.links)
+        self.lbl.setText("« %s » ajoutée. Double-clique dessus pour ses réglages." % d.label)
+
+    def _drop_brick(self, kind: str, x: float, y: float):
+        d = B.BY_KIND.get(kind)
+        if d is None:
+            return
+        if d.unique and any(b["kind"] == kind for b in self.chain):
+            self.lbl.setText("« %s » ne peut figurer qu'une fois." % d.label)
+            return
+        self._push_undo()
+        blk = self._new_block(kind)
+        blk["pos"] = [x - 60.0, y - 20.0]
+        self.chain.append(blk)
+        self.canvas.set_blocks(self.chain, len(self.chain) - 1, self.canvas.links)
+        # pas d'ouverture automatique des réglages : une fenêtre modale qui surgit à chaque dépôt empêche
+        # d'enchaîner les briques. Le double-clic (ou le menu contextuel) ouvre les réglages quand on le veut.
+        self.lbl.setText("« %s » posée. Double-clique dessus pour ses réglages, tire un fil depuis son tenon "
+                         "pour la relier." % d.label)
+
+    def _remove(self, i: int):
+        if not (0 <= i < len(self.chain)):
+            return
+        d = B.BY_KIND[self.chain[i]["kind"]]
+        self._push_undo()
+        bid = self.chain[i].get("id")
+        del self.chain[i]
+        self.canvas.links = [(a, b) for a, b in self.canvas.links if a != bid and b != bid]
+        self.canvas.set_blocks(self.chain, max(0, i - 1), self.canvas.links)
+        self.lbl.setText("« %s » retirée — Ctrl+Z pour la remettre." % d.label)
+
+    def _preset_chosen(self, _idx: int):
+        kinds = self.preset.currentData()
+        if not kinds:
+            return
+        self._push_undo()
+        self.chain = [self._new_block(k) for k in kinds]
+        self.canvas.set_blocks(self.chain, 0, [], relayout=True)
+        self.canvas.link_close_blocks()
+        self.canvas.fit()
+        self.preset.setCurrentIndex(0)
+        self.lbl.setText("Chaîne posée et liée. Double-clique sur le bloc CSV pour indiquer le fichier.")
+
+    def _link_close(self):
+        self._push_undo()
+        n = self.canvas.link_close_blocks()
+        self.lbl.setText("%d liaison(s) créée(s)." % n if n else "Aucune brique assez proche d'une autre à sa droite.")
+
+    def _unlink_all(self):
+        self._push_undo()
+        self.canvas.clear_links()
+        self.lbl.setText("Toutes les liaisons sont coupées.")
+
+    def _on_links_changed(self):
+        self.lbl.setText("Ordre d'exécution : " + " → ".join(
+            "%d" % (i + 1) for i in self.canvas.order()))
+
+    def _on_selected(self, i: int):
+        if 0 <= i < len(self.chain):
+            d = B.BY_KIND[self.chain[i]["kind"]]
+            self.lbl.setText("%d. %s — difficulté %d/5. Double-clic = réglages." % (i + 1, d.label, d.difficulty))
+
+    # ------------------------------------------------------------ réglages d'une brique
+    def _edit_block(self, i: int):
+        """Petite fenêtre de réglages, à côté de la brique : le canevas garde toute la place."""
+        if not (0 <= i < len(self.chain)):
+            return
+        blk = self.chain[i]
+        d = B.BY_KIND[blk["kind"]]
+        self._push_undo()
+        dlg = QDialog(self)
+        dlg.setWindowTitle("%d. %s" % (i + 1, d.label))
+        dlg.resize(560, 620)
+        v = QVBoxLayout(dlg)
+        col = B.DIFFICULTY_COLOR.get(d.difficulty, (120, 120, 120))
+        head = QLabel("<p style='color:rgb%s'><b>Difficulté %d/5 — %s</b><br>Coût : %s</p><p>%s</p>"
+                      % (str(col), d.difficulty, B.DIFFICULTY_LABEL[d.difficulty], d.cost, d.help))
+        head.setWordWrap(True)
+        head.setTextFormat(Qt.RichText)
+        v.addWidget(head)
+        area = QScrollArea()
+        area.setWidgetResizable(True)
+        host = QWidget()
+        hv = QVBoxLayout(host)
+        if d.params:
+            g = QGroupBox("Réglages")
+            f = QFormLayout(g)
+            for prm in d.params:
+                w = self._param_widget(blk, prm)
+                f.addRow(prm.label if prm.kind != "bool" else "", w)
+                if prm.help:
+                    note = QLabel(prm.help)
+                    note.setWordWrap(True)
+                    f.addRow("", note)
+            hv.addWidget(g)
+        if blk["kind"] == "substructure":
+            g3 = QGroupBox("Exemples de motifs (clique pour l'utiliser)")
+            f3 = QVBoxLayout(g3)
+            note = QLabel("Un SMARTS décrit un <b>motif</b>, pas une molécule : les minuscules désignent un atome "
+                          "aromatique, <code>[OX2H]</code> un oxygène à deux liaisons portant un H, <code>[#7]</code> "
+                          "n'importe quel azote, <code>[r3]</code> un atome dans un cycle à trois.")
+            note.setWordWrap(True)
+            note.setTextFormat(Qt.RichText)
+            f3.addWidget(note)
+            for name, sma, where, _demo in B.SMARTS_EXAMPLES:
+                b = QPushButton("%s   —   %s" % (name, sma))
+                b.setToolTip("se rencontre dans : " + where)
+                b.setStyleSheet("QPushButton{text-align:left;}")
+                b.clicked.connect(lambda _=False, s=sma: self._set_smarts(blk, s))
+                f3.addWidget(b)
+            hv.addWidget(g3)
+        if d.metrics:
+            g2 = QGroupBox("Grandeurs à calculer, et restrictions")
+            f2 = QVBoxLayout(g2)
+            h = QLabel("Coche une grandeur pour la calculer. Coche « filtrer » pour imposer une restriction : les "
+                       "bornes min et max apparaissent alors. Tout ce qui est coché s'écrit sur la brique.")
+            h.setWordWrap(True)
+            f2.addWidget(h)
+            self._metric_rows = []
+            rows = [self._metric_row(blk, m, d) for m in d.metrics]
+            bar = QHBoxLayout()
+            bar.setSpacing(4)
+            bar.addWidget(QLabel("colonne « calculer » :"))
+            for txt, col, val in (("tout", 0, True), ("rien", 0, False)):
+                b = QPushButton(txt)
+                b.setMaximumWidth(64)
+                b.clicked.connect(lambda _=False, c=col, v=val, rr=rows: self._set_column(rr, c, v))
+                bar.addWidget(b)
+            bar.addSpacing(10)
+            bar.addWidget(QLabel("colonne « filtrer » :"))
+            for txt, col, val in (("tout", 1, True), ("rien", 1, False)):
+                b = QPushButton(txt)
+                b.setMaximumWidth(64)
+                b.clicked.connect(lambda _=False, c=col, v=val, rr=rows: self._set_column(rr, c, v))
+                bar.addWidget(b)
+            bar.addStretch(1)
+            f2.addLayout(bar)
+            for r in rows:
+                f2.addWidget(r)
+            hv.addWidget(g2)
+        hv.addStretch(1)
+        area.setWidget(host)
+        v.addWidget(area, 1)
+        b = QPushButton("Fermer")
+        b.clicked.connect(dlg.accept)
+        v.addWidget(b)
+        dlg.exec()
+        self.canvas.set_blocks(self.chain, i, self.canvas.links)
+
+    def _set_smarts(self, blk: Dict, smarts: str):
+        blk.setdefault("params", {})["smarts"] = smarts
+        if self._smarts_field is not None:
+            self._smarts_field.setText(smarts)
+        self.canvas.update()
+
+    @staticmethod
+    def _set_column(rows, col: int, value: bool):
+        """« tout cocher / tout décocher » sur une colonne entière de l'éditeur de brique."""
+        for host in rows:
+            boxes = getattr(host, "_boxes", None)
+            if boxes and boxes[col].isChecked() != value:
+                boxes[col].setChecked(value)
+
+    # ------------------------------------------------------------ image et sorties
+    def _save_png(self):
+        f, _ = QFileDialog.getSaveFileName(self, "Enregistrer le canevas", "strategie_criblage.png",
+                                           "Image PNG (*.png)")
+        if not f:
+            return
+        # Fond sombre et quadrillé, c'est-à-dire EXACTEMENT ce qu'on voit à l'écran. Le fond blanc donnait
+        # une image qui ne ressemblait pas au plan qu'on vient de composer, et les briques claires y
+        # perdaient leur contraste.
+        img = self.canvas.render_image(600, dark=True)
+        if img.save(f, "PNG"):
+            self.lbl.setText("Figure enregistrée en 600 dpi (%d × %d pixels)." % (img.width(), img.height()))
+        else:
+            self.lbl.setText("⚠ enregistrement impossible.")
+
+    def _files(self) -> Dict:
+        return (self.result or {}).get("files") or {}
+
+    def _show_final(self):
+        f = self._files().get("final")
+        if f and Path(f).exists():
+            CsvViewer(self, Path(f), "CSV final — molécules retenues",
+                      "Les molécules encore en course à la fin, avec toutes les propriétés calculées.").exec()
+        else:
+            self.lbl.setText("Lance d'abord le script.")
+
+    def _show_full(self):
+        f = self._files().get("complet")
+        if f and Path(f).exists():
+            CsvViewer(self, Path(f), "CSV entier — toutes les molécules",
+                      "Toutes les molécules, retirées comprises. Les colonnes de propriétés sont vides là où le "
+                      "calcul n'a pas eu lieu : une molécule écartée au deuxième bloc n'a pas été docké.").exec()
+        else:
+            self.lbl.setText("Lance d'abord le script.")
+
+    def _show_steps(self):
+        files = [Path(f) for f in self._files().get("etapes") or [] if Path(f).exists()]
+        if not files:
+            self.lbl.setText("Aucun fichier intermédiaire : lance le script (ou aucune molécule n'a été écartée).")
+            return
+        dlg = QDialog(self)
+        dlg.setWindowTitle("CSV intermédiaires — molécules retirées, étape par étape")
+        dlg.resize(560, 360)
+        v = QVBoxLayout(dlg)
+        v.addWidget(QLabel("Un fichier par étape. Chaque ligne donne l'<b>ID</b>, le SMILES, la <b>raison du "
+                           "retrait</b> et les valeurs calculées à cette étape."))
+        for f in files:
+            b = QPushButton(f.name)
+            b.clicked.connect(lambda _=False, p=f: CsvViewer(self, p, "Molécules retirées — " + p.name).exec())
+            v.addWidget(b)
+        v.addStretch(1)
+        c = QPushButton("Fermer")
+        c.clicked.connect(dlg.accept)
+        v.addWidget(c)
+        dlg.exec()
+
+    def _show_summary(self):
+        self.summary_dlg.show()
+        self.summary_dlg.raise_()
+
+    def _show_console(self):
+        self.console_dlg.show()
+        self.console_dlg.raise_()
+
+    def _param_widget(self, blk: Dict, prm: B.Param) -> QWidget:
+        cur = (blk.setdefault("params", {})).get(prm.key, prm.default)
+        if prm.kind == "bool":
+            w = QCheckBox(prm.label)
+            w.setChecked(bool(cur))
+            w.toggled.connect(lambda on, k=prm.key: self._set_param(blk, k, on))
+            return w
+        if prm.kind == "int":
+            w = QSpinBox()
+            w.setRange(int(prm.minimum), int(min(prm.maximum, 2_000_000_000)))
+            w.setValue(int(cur or 0))
+            w.valueChanged.connect(lambda v, k=prm.key: self._set_param(blk, k, v))
+            return w
+        if prm.kind == "float":
+            w = QDoubleSpinBox()
+            w.setRange(float(prm.minimum), float(prm.maximum))
+            w.setDecimals(3)
+            w.setValue(float(cur or 0.0))
+            w.valueChanged.connect(lambda v, k=prm.key: self._set_param(blk, k, v))
+            return w
+        if prm.kind == "choice":
+            w = QComboBox()
+            w.addItems(list(prm.choices))
+            w.setCurrentText(str(cur))
+            w.currentTextChanged.connect(lambda v, k=prm.key: self._set_param(blk, k, v))
+            return w
+        if prm.kind == "column":
+            # Liste des colonnes réellement produites en amont, et non un champ libre : une faute de
+            # casse (« logP » pour « logp ») ne lève aucune erreur, le tri ne trouve rien, garde tout
+            # et le criblage se termine sans classement — on ne s'en aperçoit qu'à la fin.
+            w = QComboBox()
+            w.setEditable(True)            # une colonne venue d'un CSV d'entrée reste saisissable
+            try:
+                cols = B.columns_before(self.chain, self.chain.index(blk))
+            except Exception:
+                cols = []
+            w.addItems(cols)
+            if cur and str(cur) not in cols:
+                # Valeur enregistrée qui ne correspond à rien en amont — le cas du défaut « dock_score »
+                # quand le classement est placé AVANT le docking. On la garde sélectionnable, mais dite
+                # pour ce qu'elle est : sinon le tri ne trouve aucune valeur et ne classe rien, en
+                # silence.
+                w.insertItem(0, "%s  (non produite en amont)" % cur)
+                w.setItemData(0, str(cur))
+            w.setCurrentIndex(0 if (cur and str(cur) not in cols)
+                              else max(0, w.findText(str(cur)) if cur else len(cols) - 1))
+            w.currentTextChanged.connect(
+                lambda v, k=prm.key, c=w: self._set_param(blk, k, c.currentData() or v))
+            if not cols:
+                w.setToolTip("Aucun bloc placé avant celui-ci ne produit de colonne.")
+            return w
+        host = QWidget()
+        h = QHBoxLayout(host)
+        h.setContentsMargins(0, 0, 0, 0)
+        w = QLineEdit(str(cur or ""))
+        w.textChanged.connect(lambda v, k=prm.key: self._set_param(blk, k, v))
+        h.addWidget(w, 1)
+        if prm.key == "smarts":
+            self._smarts_field = w           # les boutons d'exemples écrivent dedans
+        if prm.key == "path":
+            b = QPushButton("…")
+            b.clicked.connect(lambda: self._pick_csv(w))
+            h.addWidget(b)
+        return host
+
+    def _pick_csv(self, line: QLineEdit):
+        f, _ = QFileDialog.getOpenFileName(self, "Choisir le fichier CSV", "", "CSV (*.csv *.txt *.tsv);;Tous (*)")
+        if f:
+            line.setText(f)
+            try:
+                sep, cols = P.sniff_csv(Path(f))
+                self.lbl.setText(f"Colonnes lues : {cols} (séparateur {sep!r}). "
+                                 + ("" if cols[:2] and cols[0].upper() == "ID" else
+                                    "⚠ la première colonne doit s'appeler « ID » et la deuxième « SMILES »."))
+            except Exception as e:
+                self.lbl.setText("⚠ " + str(e))
+
+    def _set_param(self, blk: Dict, key: str, value):
+        blk.setdefault("params", {})[key] = value
+        self.canvas.update()
+
+    def _metric_row(self, blk: Dict, m: B.Metric, d: B.BlockDef) -> QWidget:
+        host = QWidget()
+        self._metric_rows.append((blk, m, host))
+        h = QHBoxLayout(host)
+        h.setContentsMargins(0, 0, 0, 0)
+        on = QCheckBox(m.label + (f" ({m.unit})" if m.unit else ""))
+        on.setChecked(m.key in blk.setdefault("metrics", []))
+        h.addWidget(on, 1)
+        filt = blk.setdefault("filters", {}).setdefault(m.key, {"on": False, "min": m.default_min,
+                                                                "max": m.default_max})
+        chk = QCheckBox("filtrer")
+        chk.setChecked(bool(filt.get("on")))
+        h.addWidget(chk)
+        lo = QLineEdit("" if filt.get("min") is None else f"{float(filt['min']):g}")
+        lo.setPlaceholderText("min")
+        lo.setMaximumWidth(70)
+        hi = QLineEdit("" if filt.get("max") is None else f"{float(filt['max']):g}")
+        hi.setPlaceholderText("max")
+        hi.setMaximumWidth(70)
+        h.addWidget(lo)
+        h.addWidget(hi)
+
+        def refresh():
+            lo.setVisible(chk.isChecked())
+            hi.setVisible(chk.isChecked())
+        refresh()
+        host._boxes = (on, chk)                          # pour « tout cocher / tout décocher »
+
+        def set_on(v):
+            if v and m.key not in blk["metrics"]:
+                blk["metrics"].append(m.key)
+            elif not v and m.key in blk["metrics"]:
+                blk["metrics"].remove(m.key)
+            self.canvas.update()
+
+        def set_filter(v):
+            filt["on"] = bool(v)
+            if v and m.key not in blk["metrics"]:
+                on.setChecked(True)
+            refresh()
+            self.canvas.update()
+
+        def set_bound(which, text):
+            try:
+                filt[which] = float(text.replace(",", ".")) if text.strip() else None
+            except ValueError:
+                filt[which] = None
+            self.canvas.update()
+        on.toggled.connect(set_on)
+        chk.toggled.connect(set_filter)
+        lo.textChanged.connect(lambda t: set_bound("min", t))
+        hi.textChanged.connect(lambda t: set_bound("max", t))
+        if not d.filters:
+            chk.setVisible(False)
+            lo.setVisible(False)
+            hi.setVisible(False)
+        return host
+
+    # ------------------------------------------------------------ exécution
+    def ordered_chain(self) -> List[Dict]:
+        """Chaîne dans l'ordre d'exécution : les liaisons d'abord, à défaut la position horizontale."""
+        return [self.chain[i] for i in self.canvas.order() if 0 <= i < len(self.chain)]
+
+    def _code(self) -> str:
+        chain = self.ordered_chain()
+        csv_name = Path(str((chain[0].get("params") or {}).get("path") or "entree")).name if chain else "entree"
+        seed = 0
+        for b in chain:
+            if b["kind"] == "dock":
+                seed = int((b.get("params") or {}).get("seed") or 0)
+        return repro.encode_screen(chain, csv_name, seed)
+
+    def _show_code(self):
+        QMessageBox.information(self, "Code de reproductibilité",
+                                self._code() + "\n\nCe code contient la chaîne complète : les blocs, leurs réglages et "
+                                "leurs bornes. Le relire reconstruit exactement le même criblage.")
+
+    def _workdir(self) -> Path:
+        ch = self.ordered_chain()
+        name = Path(str(((ch[0] if ch else {}).get("params") or {}).get("path") or "criblage")).stem
+        if self.project:
+            base = self.project.files_dir / "screening" / name
+        else:
+            base = Path.home() / "Lilian_screening" / name
+        base.mkdir(parents=True, exist_ok=True)
+        return base
+
+    def start(self):
+        if self.thread and self.thread.isRunning():
+            return
+        chain = self.ordered_chain()
+        if not chain or chain[0]["kind"] != "csv":
+            QMessageBox.information(self, "Criblage",
+                                    "La chaîne doit COMMENCER par le bloc « Entrée : fichier CSV ».\n\n"
+                                    "L'ordre suit les liaisons que tu as tirées ; sans liaison, il suit la position "
+                                    "horizontale des briques. Place donc le bloc CSV le plus à gauche, ou relie-le "
+                                    "au premier filtre.")
+            return
+        path = str((chain[0].get("params") or {}).get("path") or "")
+        if not path:
+            QMessageBox.information(self, "Criblage", "Indique le fichier CSV (colonne 1 « ID », colonne 2 « SMILES »).")
+            return
+        from lilian.engines import manager
+        st = manager.status()
+        missing = []
+        for b in chain:
+            for need in B.BY_KIND[b["kind"]].needs:
+                if not st.get(need) and need not in missing:
+                    missing.append(need)
+        if missing:
+            QMessageBox.information(self, "Criblage", "Ces blocs ont besoin de composants absents : " +
+                                    ", ".join(missing) + ".\nRetire-les de la chaîne, ou regarde "
+                                    "DFT → Moteurs de calcul… pour le détail.")
+            return
+        heavy_first = [i for i, b in enumerate(chain)
+                       if B.BY_KIND[b["kind"]].difficulty >= 4 and
+                       any(B.BY_KIND[c["kind"]].difficulty <= 2 for c in chain[i + 1:])]
+        if heavy_first:
+            r = QMessageBox.question(self, "Ordre des blocs",
+                                     "Un bloc lourd est placé AVANT un bloc rapide : tu vas payer le calcul coûteux "
+                                     "sur des molécules que le filtre rapide aurait écartées.\n\nLancer quand même ?")
+            if r != QMessageBox.Yes:
+                return
+        wd = self._workdir()
+        self.logbox.clear()
+        self.logbox.appendPlainText("Code : " + self._code() + "\nDossier : " + str(wd) + "\n")
+        self.b_run.setEnabled(False)
+        self.b_stop.setEnabled(True)
+        self.t0 = time.time()
+        self.thread = ScreenThread(list(chain), wd, self.b_resume.isChecked())
+        self.thread.log.connect(self.logbox.appendPlainText)
+        self.thread.progress.connect(self._progress)
+        self.thread.done.connect(self._finished)
+        self.thread.start()
+
+    def _progress(self, f: float, text: str):
+        self.bar.setValue(int(max(0.0, min(1.0, f)) * 1000))
+        self.lbl.setText(text)
+
+    def _finished(self, res: Dict):
+        self.b_run.setEnabled(True)
+        self.b_stop.setEnabled(False)
+        self.result = res
+        rows = res.get("rows") or []
+        if rows:
+            self._fill_summary(res.get("stats") or [])
+        if not res.get("ok"):
+            self.lbl.setText("⚠ " + str(res.get("error"))[:300])
+            self.logbox.appendPlainText("\n" + str(res.get("error")))
+            return
+        for b in self.out_buttons:
+            b.setEnabled(True)
+        dt = time.time() - self.t0
+        self.lbl.setText(f"Terminé en {dt:.0f} s : {res['survivors']} molécule(s) retenue(s) sur {res['total']}. "
+                         f"Fichiers « resultats.csv » (toutes, avec la raison de leur sortie) et « survivantes.csv » "
+                         f"dans {self._workdir()}")
+        if self.on_result:
+            ch = self.ordered_chain()
+            params = {"engine": "screen", "blocks": [b["kind"] for b in ch], "chain": ch,
+                      "csv": str((ch[0].get("params") or {}).get("path") or "") if ch else "",
+                      "links": list(self.canvas.links)}
+            summary = {"survivors": res["survivors"], "total": res["total"]}
+            self.on_result("screen", f"criblage {len(self.chain)} bloc(s)", params, summary, self._code(),
+                           str(self._workdir()))
+
+    def _fill_summary(self, stats: List[Dict]):
+        self.summary.setRowCount(len(stats))
+        for r, s in enumerate(stats):
+            d = B.BY_KIND.get(s["kind"])
+            vals = [d.label if d else s["kind"], f"{d.difficulty}/5" if d else "", str(s.get("entrees", "")),
+                    str(s.get("sorties", "")), str(s.get("ecartees", "")), str(s.get("erreurs", "")),
+                    Path(s["fichier_retirees"]).name if s.get("fichier_retirees") else ""]
+            for c, t in enumerate(vals):
+                self.summary.setItem(r, c, QTableWidgetItem(t))
+        self.summary.resizeColumnsToContents()
+
+    def _export(self):
+        rows = self.result.get("rows") or []
+        if not rows:
+            QMessageBox.information(self, "Export", "Lance d'abord un criblage.")
+            return
+        f, _ = QFileDialog.getSaveFileName(self, "Exporter", "criblage.csv", "CSV (*.csv)")
+        if not f:
+            return
+        import csv as _csv
+        cols = P.columns_of(rows)
+        with open(f, "w", encoding="utf-8-sig", newline="") as fh:
+            w = _csv.writer(fh, delimiter=";")
+            w.writerow(cols)
+            for row in rows:
+                w.writerow([row.get(c, "") for c in cols])
+        self.lbl.setText("Tableau exporté : " + f)

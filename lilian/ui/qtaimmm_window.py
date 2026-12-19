@@ -1,0 +1,1799 @@
+"""Fenêtre du docking QtaiM/MM : molécules, conformères, docking, région QM.
+
+Quatre onglets qui suivent l'ordre dans lequel on prend les décisions, et pas l'ordre dans lequel le
+programme les exécute : on choisit ce qu'on teste, on regarde ce qui a été généré, on dit où ça se docke,
+on dit ce qui sera traité quantiquement. Chaque onglet n'ouvre le suivant que lorsqu'il est renseigné —
+une campagne lancée avec une région QM mal définie coûte des heures pour un tableau inexploitable.
+
+Le déroulement se fait en **deux temps**, et non d'un bloc. D'abord le docking de tous les conformères,
+qui rend un tableau de poses et de scores ; on le regarde, on écarte ce qui ne va pas. Ensuite seulement
+l'analyse topologique, qui coûte mille fois plus cher. Lancer les deux d'un seul geste reviendrait à
+engager des heures de calcul quantique sur un docking qu'on n'a pas encore vu.
+
+Le point à garder en tête, rappelé à l'écran : **l'analyse topologique ne voit que la région QM**. Un
+résidu traité par le champ de forces n'a pas de densité électronique, donc aucune de ses interactions
+n'apparaîtra, si proche soit-il.
+"""
+import math
+from pathlib import Path
+from typing import Callable, Dict, List, Optional
+
+import numpy as np
+from PySide6.QtCore import QThread, QUrl, Qt, Signal
+from PySide6.QtGui import QColor, QDesktopServices, QFont, QPixmap
+from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDoubleSpinBox,
+                               QFileDialog, QFormLayout, QPlainTextEdit,
+                               QGroupBox, QHBoxLayout, QLabel, QLineEdit, QListWidget,
+                               QListWidgetItem, QMainWindow, QMessageBox, QProgressBar, QPushButton,
+                               QRadioButton, QScrollArea, QSpinBox, QSplitter, QTabWidget,
+                               QTableWidget,
+                               QTableWidgetItem, QVBoxLayout, QWidget)
+
+from lilian.dock import qtaimmm as Q
+
+
+#: Figures proposées à l'onglet 5. Chacune coûte du temps de calcul : on choisit.
+FIGURES = [
+    ("graphe", "Graphe moléculaire QTAIM",
+     "Noyaux, chemins de liaison et points critiques ; les contacts ligand–site ressortent en trait fort."),
+    ("surface", "Surface d'isodensité (PNG et .glb)",
+     "Teintée par fragment : la couture entre les deux teintes marque l'endroit du contact."),
+    ("densite", "Carte de densité ρ",
+     "Coupe dans le plan du contact dominant, échelle logarithmique."),
+    ("laplacien", "Carte du laplacien ∇²ρ",
+     "Concentration et déplétion de charge, avec le jeu de niveaux classique."),
+    ("deformation", "Carte de densité de déformation",
+     "Ce que la liaison a déplacé. Demande PySCF pour les atomes de référence."),
+    ("radar", "Graphe en radar de la campagne",
+     "Une molécule par polygone ; tous les axes orientés « vers l'extérieur = meilleur »."),
+]
+
+
+def _note(text: str) -> QLabel:
+    lab = QLabel(text)
+    lab.setWordWrap(True)
+    lab.setTextFormat(Qt.RichText)
+    lab.setStyleSheet("color:#5c6170;font-size:11px;")
+    return lab
+
+
+class QtaimMmWindow(QMainWindow):
+    """Configuration complète d'une campagne. `get_mol` donne la molécule dessinée."""
+
+    launched = Signal(dict)
+
+    def __init__(self, parent=None, get_mol: Callable = None, runner: Optional[Callable] = None):
+        super().__init__(parent)
+        self.setWindowTitle("Lilian — docking QtaiM/MM")
+        self.resize(1500, 920)
+        self.get_mol = get_mol
+        self.runner = runner
+        self.s = Q.Settings()
+        self.molecules: List[Dict] = []        # [{"name", "smiles", "mol", "confs": [ndarray]}]
+        self.rec_atoms: List[dict] = []
+        self.components: List[Dict] = []
+        self.pdb_path = ""
+        self.docked = False          # le docking a-t-il déjà tourné dans cette fenêtre ?
+        self.thread = None
+        self.overlay = None
+        self._build()
+        self._refresh_molecules()
+
+    # ------------------------------------------------------------------ construction
+    def _build(self):
+        central = QWidget()
+        self.setCentralWidget(central)
+        v = QVBoxLayout(central)
+        self.tabs = QTabWidget()
+        v.addWidget(self.tabs, 1)
+        self.tabs.addTab(self._tab_molecules(), "1 · Molécules")
+        self.tabs.addTab(self._tab_conformers(), "2 · Conformères")
+        self.tabs.addTab(self._tab_docking(), "3 · Docking")
+        self.tabs.addTab(self._tab_qm(), "4 · Région QM")
+        self.tabs.addTab(self._tab_output(), "5 · Résultats et figures")
+        self.gallery = Gallery()
+        self.tabs.addTab(self.gallery, "6 · Images")
+        self._refresh_qm()          # l'avertissement de coût et le compte d'atomes dès l'ouverture
+
+        # Une seule ligne d'état en bas. Le bouton de lancement n'est PAS ici : chacun des deux temps a
+        # le sien, au bas de son propre onglet. Un bouton global invite à appuyer depuis l'onglet 1,
+        # avant même d'avoir choisi la structure.
+        bar = QHBoxLayout()
+        self.lbl_state = QLabel("")
+        self.lbl_state.setWordWrap(True)
+        self.prog = QProgressBar()
+        self.prog.setMaximumWidth(280)
+        self.prog.setVisible(False)
+        bar.addWidget(self.lbl_state, 1)
+        bar.addWidget(self.prog)
+        v.addLayout(bar)
+
+    # ------------------------------------------------------------------ onglet 1
+    def _tab_molecules(self) -> QWidget:
+        w = QWidget()
+        lay = QHBoxLayout(w)
+        left = QVBoxLayout()
+
+        src = QGroupBox("Que teste-t-on ?")
+        f = QVBoxLayout(src)
+        self.rb_current = QRadioButton("La molécule actuellement dessinée")
+        self.rb_csv = QRadioButton("Une liste de SMILES dans un fichier CSV")
+        self.rb_current.setChecked(True)
+        self.csv_path = QLineEdit()
+        self.csv_path.setPlaceholderText("aucun fichier choisi")
+        b_csv = QPushButton("Choisir le CSV…")
+        b_csv.clicked.connect(self._pick_csv)
+        row = QHBoxLayout()
+        row.addWidget(self.csv_path, 1)
+        row.addWidget(b_csv)
+        f.addWidget(self.rb_current)
+        f.addWidget(self.rb_csv)
+        f.addLayout(row)
+        f.addWidget(_note("Le CSV accepte la virgule comme le point-virgule, avec ou sans ligne "
+                          "d'entête. Une colonne « nom » est reprise si elle existe."))
+        for rb in (self.rb_current, self.rb_csv):
+            rb.toggled.connect(self._refresh_molecules)
+        left.addWidget(src)
+
+        conf = QGroupBox("Conformères")
+        cf = QFormLayout(conf)
+        self.chk_conf = QCheckBox("Générer des conformères")
+        self.chk_conf.setChecked(True)
+        self.sp_conf = QSpinBox()
+        self.sp_conf.setRange(1, 10)
+        self.sp_conf.setValue(10)
+        self.sp_rms = QDoubleSpinBox()
+        self.sp_rms.setRange(0.1, 3.0)
+        self.sp_rms.setSingleStep(0.1)
+        self.sp_rms.setValue(0.5)
+        self.sp_rms.setSuffix(" Å")
+        self.chk_bolt = QCheckBox("Calculer les populations de Boltzmann")
+        self.chk_bolt.setChecked(True)
+        self.sp_temp = QDoubleSpinBox()
+        self.sp_temp.setRange(1.0, 1000.0)
+        self.sp_temp.setValue(298.15)
+        self.sp_temp.setSuffix(" K")
+        cf.addRow(self.chk_conf)
+        cf.addRow("Au plus, par molécule", self.sp_conf)
+        cf.addRow("Élagage RMSD", self.sp_rms)
+        cf.addRow(self.chk_bolt)
+        cf.addRow("Température", self.sp_temp)
+        cf.addRow(_note("Deux conformères plus proches que l'élagage sont considérés comme le même : "
+                        "les garder tous deux compterait deux fois la même interaction."))
+        self.chk_conf.toggled.connect(lambda on: (self.sp_conf.setEnabled(on), self.sp_rms.setEnabled(on)))
+        left.addWidget(conf)
+
+        out = QGroupBox("Dossier de sortie")
+        of = QVBoxLayout(out)
+        # Deux champs séparés : OÙ, puis SOUS QUEL NOM. Un seul champ obligeait à retaper tout le chemin
+        # pour renommer une campagne, et on finissait par écraser la précédente en réutilisant le même.
+        self.out_path = QLineEdit()
+        self.out_path.setPlaceholderText("emplacement (ex. D:/travaux)")
+        b_out = QPushButton("Parcourir…")
+        b_out.clicked.connect(self._pick_out)
+        r2 = QHBoxLayout()
+        r2.addWidget(QLabel("Emplacement"))
+        r2.addWidget(self.out_path, 1)
+        r2.addWidget(b_out)
+        of.addLayout(r2)
+        self.out_name = QLineEdit("campagne_qtaimmm")
+        self.out_name.setPlaceholderText("nom du dossier à créer")
+        r2b = QHBoxLayout()
+        r2b.addWidget(QLabel("Nom du dossier"))
+        r2b.addWidget(self.out_name, 1)
+        of.addLayout(r2b)
+        self.lbl_out = _note("")
+        of.addWidget(self.lbl_out)
+        for _w in (self.out_path, self.out_name):
+            _w.textChanged.connect(self._refresh_out)
+        of.addWidget(_note("On y trouvera : le tableau des molécules et de leurs conformères, un "
+                           "sous-dossier par molécule avec les <code>.xyz</code> de chaque conformère "
+                           "retenu, les <code>.pdbqt</code> du docking, les fichiers cube, les "
+                           "géométries optimisées, et le journal des conformères écartés."))
+        left.addWidget(out)
+        left.addStretch(1)
+        lay.addLayout(left, 3)
+
+        right = QVBoxLayout()
+        right.addWidget(QLabel("<b>Molécules retenues</b>"))
+        self.tbl_mol = QTableWidget(0, 3)
+        self.tbl_mol.setHorizontalHeaderLabels(["Molécule", "SMILES", "Conformères"])
+        self.tbl_mol.horizontalHeader().setStretchLastSection(True)
+        right.addWidget(self.tbl_mol, 1)
+        self.b_gen = QPushButton("Générer les conformères")
+        self.b_gen.setObjectName("go")          # vert : l'étape à franchir avant de pouvoir continuer
+        self.b_gen.setMinimumHeight(32)
+        self.b_gen.clicked.connect(self._generate)
+        right.addWidget(self.b_gen)
+        lay.addLayout(right, 4)
+        return w
+
+    # ------------------------------------------------------------------ onglet 2
+    def _tab_conformers(self) -> QWidget:
+        w = QWidget()
+        lay = QHBoxLayout(w)
+        self.list_mol = QListWidget()
+        self.list_mol.currentRowChanged.connect(self._show_confs)
+        self.list_conf = QListWidget()
+        self.list_conf.currentRowChanged.connect(self._show_conf3d)
+        colm = QVBoxLayout()
+        colm.addWidget(QLabel("<b>Molécules</b>"))
+        colm.addWidget(self.list_mol, 1)
+        colc = QVBoxLayout()
+        colc.addWidget(QLabel("<b>Conformères</b>"))
+        colc.addWidget(self.list_conf, 1)
+        b_del = QPushButton("Supprimer ce conformère")
+        b_del.clicked.connect(self._del_conf)
+        colc.addWidget(b_del)
+        colc.addWidget(_note("Un conformère manifestement tordu, ou replié d'une façon que la molécule "
+                             "n'adopte pas en solution, ne mérite pas qu'on docke dessus."))
+        lay.addLayout(colm, 2)
+        lay.addLayout(colc, 2)
+        self.view_conf = self._make_view()
+        lay.addWidget(self.view_conf, 5)
+        return w
+
+    def _make_view(self, editable: bool = False):
+        """Vue 3D de prévisualisation.
+
+        La barre d'édition est masquée : ici on REGARDE un conformère ou une poche, on ne les dessine
+        pas. La laisser inviterait à modifier une géométrie que la campagne a déjà enregistrée, et les
+        deux divergeraient en silence — ce qu'on verrait à l'écran ne serait plus ce qui serait docké.
+        """
+        from lilian.chem.molecule import Molecule
+        from lilian.ui.view3d import View3D
+        v = View3D(QColor(18, 20, 26), Molecule())
+        v.setMinimumWidth(380)
+        if not editable:
+            try:
+                v.bar.setVisible(False)
+            except Exception:
+                pass
+        return v
+
+    # ------------------------------------------------------------------ onglet 3
+    def _tab_docking(self) -> QWidget:
+        w = QWidget()
+        lay = QHBoxLayout(w)
+        left = QVBoxLayout()
+
+        box = QGroupBox("Structure")
+        f = QFormLayout(box)
+        self.ed_pdb = QLineEdit()
+        self.ed_pdb.setPlaceholderText("code PDB à 4 caractères (ex. 1HVR) ou chemin d'un fichier")
+        self.b_load = QPushButton("Charger")
+        self.b_load.setObjectName("go")     # vert : rien ne peut avancer tant que ce n'est pas fait
+        self.b_load.setMinimumHeight(30)
+        self.b_load.clicked.connect(self._load_pdb)
+        b_file = QPushButton("Fichier…")
+        b_file.clicked.connect(self._pick_pdb)
+        r = QHBoxLayout()
+        r.addWidget(self.ed_pdb, 1)
+        r.addWidget(b_file)
+        r.addWidget(self.b_load)
+        f.addRow("PDB", r)
+        f.addRow(_note("Un code à 4 caractères est téléchargé depuis RCSB, PDBe ou PDBj et gardé pour "
+                       "les fois suivantes — le même cache que l'onglet de docking habituel."))
+        self.cb_engine = QComboBox()
+        self.cb_engine.addItems(["vina", "smina"])
+        f.addRow("Moteur", self.cb_engine)
+        self.sp_exh = QSpinBox()
+        self.sp_exh.setRange(1, 64)
+        self.sp_exh.setValue(8)                 # la valeur par défaut de Vina, et le bon compromis
+        f.addRow("Exhaustivité", self.sp_exh)
+        f.addRow(_note(
+            "Vina ne balaie pas la boîte : il lance plusieurs recherches INDÉPENDANTES, chacune partant "
+            "d'une orientation tirée au sort et descendant vers le minimum le plus proche, puis garde "
+            "les meilleures. L'exhaustivité est le NOMBRE DE CES DÉPARTS. Avec peu de départs on "
+            "trouve le minimum de la région où l'on est tombé, et deux exécutions de la même molécule "
+            "peuvent rendre deux poses différentes ; en multipliant les départs, la probabilité de "
+            "manquer le meilleur mode diminue. Ce n'est donc ni une finesse de grille ni une précision "
+            "d'énergie : la fonction de score ne change pas, seule la recherche est plus large.<br>"
+            "<b>8</b> est la valeur par défaut de Vina et suffit pour un ligand ordinaire — moins d'une "
+            "dizaine de liaisons tournantes, poche bien définie. <b>16 à 32</b> pour un ligand souple ou "
+            "une poche ouverte, et quand on veut que deux exécutions donnent la même réponse. Le temps "
+            "croît à peu près proportionnellement : de 8 à 32, c'est quatre fois plus long."))
+        self.sp_box = QDoubleSpinBox()
+        self.sp_box.setRange(8.0, 60.0)
+        self.sp_box.setValue(22.0)
+        self.sp_box.setSuffix(" Å")
+        self.sp_box.valueChanged.connect(self._refresh_box)
+        self.chk_auto_box = QCheckBox("Taille déduite de la plus grande molécule à tester")
+        self.chk_auto_box.setChecked(True)
+        self.chk_auto_box.toggled.connect(self._auto_box)
+        f.addRow("Côté de la boîte", self.sp_box)
+        f.addRow(self.chk_auto_box)
+        self.lbl_box = _note("")
+        f.addRow(self.lbl_box)
+        self.sp_poses = QSpinBox()
+        self.sp_poses.setRange(1, 20)
+        self.sp_poses.setValue(9)
+        f.addRow("Poses par conformère", self.sp_poses)
+        left.addWidget(box)
+
+        cen = QGroupBox("Centre de la boîte")
+        cf = QVBoxLayout(cen)
+        self.rb_colig = QRadioButton("Sur le ligand co-cristallisé")
+        self.rb_manual = QRadioButton("Coordonnées choisies à la main")
+        self.rb_colig.setChecked(True)
+        self.cxyz = []
+        rr = QHBoxLayout()
+        for lab in ("x", "y", "z"):
+            s = QDoubleSpinBox()
+            s.setRange(-999.0, 999.0)
+            s.setDecimals(3)
+            s.setSuffix(" Å")
+            s.valueChanged.connect(self._refresh_box)
+            self.cxyz.append(s)
+            rr.addWidget(QLabel(lab))
+            rr.addWidget(s)
+        cf.addWidget(self.rb_colig)
+        cf.addWidget(self.rb_manual)
+        cf.addLayout(rr)
+        self.lbl_colig = _note("")
+        cf.addWidget(self.lbl_colig)
+        self.rb_colig.toggled.connect(self._refresh_box)
+        left.addWidget(cen)
+
+        comp = QGroupBox("Composants de la structure à conserver")
+        cl = QVBoxLayout(comp)
+        self.list_comp = QListWidget()
+        self.list_comp.itemChanged.connect(self._components_changed)
+        cl.addWidget(self.list_comp, 1)
+        cl.addWidget(_note("Eaux, ions, solvants de cristallisation et autres molécules présentes dans "
+                           "le fichier. Une eau de structure peut porter une interaction essentielle ; "
+                           "une eau de surface n'ajoute que du bruit."))
+        left.addWidget(comp, 1)
+        lay.addLayout(left, 3)
+
+        right = QVBoxLayout()
+        # ---- RUBAN, et non nuage de points.
+        #
+        # Une protéine affichée atome par atome, c'est plusieurs milliers de points gris : la vue rame
+        # et l'on n'y distingue rien — ni les hélices, ni les feuillets, ni où tombe la boîte. Le ruban
+        # coloré du bleu au rouge le long de la chaîne est exactement ce que montre le docking classique
+        # après calcul ; c'est la même vue, donc la même lecture.
+        from lilian.ui.cartoon import CartoonView
+        self.view_prot = CartoonView()
+        self.view_prot.setMinimumWidth(420)
+        right.addWidget(self.view_prot, 1)
+        rr2 = QHBoxLayout()
+        b_glb = QPushButton("Enregistrer la protéine et la boîte en .glb")
+        b_glb.clicked.connect(self._export_box_glb)
+        rr2.addWidget(b_glb)
+        # Le ligand du cristal n'est PAS docké — notre molécule vient prendre sa place — mais le voir
+        # dit d'un coup d'œil si la boîte tombe au bon endroit. On le montre, on le masque.
+        self.chk_colig = QCheckBox("Montrer le ligand co-cristallisé")
+        self.chk_colig.setChecked(True)
+        self.chk_colig.toggled.connect(lambda *_a: self._refresh_box())
+        rr2.addWidget(self.chk_colig)
+        rr2.addStretch(1)
+        # ---- PREMIER TEMPS : le docking seul.
+        #
+        # Il rend un tableau de poses et de scores qu'on regarde avant d'engager la suite. L'analyse
+        # topologique coûte mille fois plus : la lancer sur un docking non vérifié, c'est découvrir au
+        # bout de plusieurs heures que la boîte était mal placée.
+        self.b_dock = QPushButton("▶ Lancer le docking de tous les conformères")
+        self.b_dock.setObjectName("go")
+        self.b_dock.setMinimumHeight(36)
+        self.b_dock.clicked.connect(self._launch_dock)
+        rr2.addWidget(self.b_dock)
+        right.addLayout(rr2)
+        self.lbl_dock = _note("")
+        right.addWidget(self.lbl_dock)
+        lay.addLayout(right, 6)
+        return w
+
+    # ------------------------------------------------------------------ onglet 4
+    def _tab_qm(self) -> QWidget:
+        w = QWidget()
+        lay = QHBoxLayout(w)
+        left = QVBoxLayout()
+
+        warn = QLabel(
+            "<b>L'analyse topologique ne voit que la région QM.</b> Un résidu traité par le champ de "
+            "forces n'a pas de densité électronique : aucune de ses interactions n'apparaîtra, si proche "
+            "soit-il. La région est <b>figée</b> — mêmes règles pour tous les ligands — afin que les "
+            "colonnes du tableau restent comparables d'une molécule à l'autre.")
+        warn.setWordWrap(True)
+        warn.setTextFormat(Qt.RichText)
+        warn.setStyleSheet("background:#FFF4E5;border:1px solid #E8C48A;padding:7px;color:#5a4420;")
+        left.addWidget(warn)
+
+        lv = QGroupBox("Niveaux de théorie")
+        f = QFormLayout(lv)
+        from lilian.qm import catalog as C
+        self.cb_qm = QComboBox()
+        for fn in C.FUNCTIONALS:
+            self.cb_qm.addItem("%s — %s" % (fn.name, fn.family), fn.key)
+        self.cb_qm.setCurrentIndex([i for i, fn in enumerate(C.FUNCTIONALS) if fn.key == "gfn2"][0])
+        self.cb_qm.currentIndexChanged.connect(self._refresh_qm)
+        f.addRow("QM", self.cb_qm)
+        self.cb_ff = QComboBox()
+        for key, lab, note in Q.FORCE_FIELDS:
+            self.cb_ff.addItem("%s — %s" % (lab, note), key)
+        f.addRow("Champ de forces", self.cb_ff)
+        self.lbl_cost = _note("")
+        f.addRow(self.lbl_cost)
+        left.addWidget(lv)
+
+        reg = QGroupBox("Définition de la région QM (figée)")
+        rf = QFormLayout(reg)
+        self.sp_radius = QDoubleSpinBox()
+        self.sp_radius.setRange(2.0, 12.0)
+        self.sp_radius.setSingleStep(0.5)
+        self.sp_radius.setValue(4.0)
+        self.sp_radius.setSuffix(" Å")
+        self.sp_radius.valueChanged.connect(self._refresh_qm)
+        self.cb_qmmode = QComboBox()
+        self.cb_qmmode.addItem("Adaptative — chaque pose a sa propre région", "adaptative")
+        self.cb_qmmode.addItem("Comparative — tous les résidus vus par au moins une pose", "comparative")
+        # Changer de mode change la liste des résidus : il faut la refaire, sinon on lit celle de
+        # l'autre mode sans savoir qu'elle ne correspond plus.
+        self.cb_qmmode.currentIndexChanged.connect(self._test_qm_si_deja_fait)
+        rf.addRow("Région QM", self.cb_qmmode)
+        rf.addRow(_note(
+            "<b>Adaptative</b> : le rayon est appliqué autour de CHAQUE ligand, conformère et pose, "
+            "chacun recevant la région qui lui correspond. C'est le plus économique et le plus juste "
+            "pour décrire une pose isolée. Le risque est de comparer ce qui ne l'est pas : deux ligands "
+            "qui ne se posent pas tout à fait au même endroit se retrouvent entourés d'acides aminés "
+            "différents, et leurs énergies d'interaction ne portent plus sur le même objet.<br>"
+            "<b>Comparative</b> : on relève d'abord les résidus proches de chaque pose, puis l'UNION de "
+            "tous est traitée en QM pour toutes. Chaque ligand est alors décrit dans le même "
+            "environnement, ce qui est la condition d'une comparaison rigoureuse. Le coût monte "
+            "nettement — le temps d'un calcul croît bien plus vite que le nombre d'atomes — et il faut "
+            "surveiller le compte annoncé par le test ci-dessous."))
+        rf.addRow("Rayon autour du ligand", self.sp_radius)
+        self.sp_cores = QSpinBox()
+        self.sp_cores.setRange(0, 256)
+        self.sp_cores.setValue(0)
+        self.sp_cores.setSpecialValueText("automatique")
+        rf.addRow("Cœurs de calcul", self.sp_cores)
+        self.sp_dpi = QSpinBox()
+        self.sp_dpi.setRange(96, 1200)
+        self.sp_dpi.setSingleStep(96)
+        self.sp_dpi.setValue(600)
+        self.sp_dpi.setSuffix(" dpi")
+        rf.addRow("Résolution des figures", self.sp_dpi)
+        rf.addRow(_note(
+            "Le point simple et la recherche des points critiques sont les deux parties lourdes, et "
+            "toutes deux se répartissent sur plusieurs cœurs. <b>Automatique</b> prend tous les cœurs "
+            "sauf un, pour que la machine reste utilisable pendant le calcul. Sur une machine partagée "
+            "ou si tu veux continuer à travailler, mets une valeur plus basse ; au-delà du nombre de "
+            "cœurs physiques, rien n'est gagné."))
+        self.chk_side = QCheckBox("Chaîne latérale entière des résidus concernés")
+        self.chk_side.setChecked(True)
+        self.chk_side.toggled.connect(self._refresh_qm)
+        rf.addRow(self.chk_side)
+        rf.addRow(_note("Sans cela, le rayon coupe au milieu d'un groupe fonctionnel : on garderait un "
+                        "oxygène de carboxylate sans l'autre, et la densité ne décrirait plus le groupe "
+                        "qui interagit."))
+        self.list_qmcomp = QListWidget()
+        self.list_qmcomp.setMaximumHeight(120)
+        self.list_qmcomp.addItem("— charge une structure dans l'onglet 3 —")
+        self.list_qmcomp.item(0).setFlags(Qt.NoItemFlags)
+        self.list_qmcomp.itemChanged.connect(lambda *_a: self._refresh_qm())
+        rf.addRow("Toujours en QM", self.list_qmcomp)
+        rf.addRow(_note("Un ion métallique traité classiquement n'a pas de densité : aucune de ses "
+                        "liaisons de coordination n'apparaîtrait."))
+        # Le bouton de test est à DROITE, à côté de la liste des résidus qu'il remplit. Il y en avait
+        # un second ici, resté d'avant cette liste : deux boutons pour la même action, et le libellé
+        # `lbl_region` construit deux fois, le premier n'étant plus relié à rien.
+        left.addWidget(reg)
+        left.addStretch(1)
+        lay.addLayout(left, 4)
+
+        # ---- À DROITE : ce que la région contiendra RÉELLEMENT.
+        #
+        # Un rayon en ångströms ne dit rien tant qu'on ne voit pas quels résidus il attrape. La première
+        # liste les nomme avec leur numéro ; la seconde propose ceux qui sont juste en dehors : si l'un
+        # d'eux est connu pour porter l'interaction clé, on le coche et il entre quoi qu'il arrive.
+        right = QVBoxLayout()
+        self.b_test = QPushButton("Test QM : compter les atomes et lister les résidus")
+        self.b_test.setObjectName("go")
+        self.b_test.setMinimumHeight(32)
+        self.b_test.clicked.connect(lambda: self._test_qm(quiet=False))
+        right.addWidget(self.b_test)
+        self.lbl_region = _note("")
+        right.addWidget(self.lbl_region)
+        right.addWidget(QLabel("<b>Résidus inclus dans la région QM</b>"))
+        self.list_in = QListWidget()
+        right.addWidget(self.list_in, 3)
+        right.addWidget(QLabel("<b>Résidus proches, à inclure si besoin</b>"))
+        self.list_near = QListWidget()
+        self.list_near.itemChanged.connect(self._forced_changed)
+        right.addWidget(self.list_near, 2)
+        right.addWidget(_note("Cochés, ils entrent dans la région pour TOUS les ligands : la règle reste "
+                              "la même d'une molécule à l'autre, sans quoi les colonnes du tableau ne se "
+                              "compareraient plus."))
+        lay.addLayout(right, 5)
+        return w
+
+    # ------------------------------------------------------------------ onglet 5
+    def _tab_output(self) -> QWidget:
+        """Ce qui sera écrit, et le lancement du SECOND temps."""
+        w = QWidget()
+        lay = QHBoxLayout(w)
+        left = QVBoxLayout()
+        left.addWidget(QLabel("<b>Colonnes du tableau final</b>"))
+        self.list_cols = QListWidget()
+        self.list_cols.setWordWrap(True)
+        self.list_cols.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        for key, lab, note in Q.COLUMNS:
+            it = QListWidgetItem("%s — %s" % (lab, note))
+            it.setFlags(it.flags() | Qt.ItemIsUserCheckable)
+            it.setCheckState(Qt.Checked if key in Q.DEFAULT_COLUMNS else Qt.Unchecked)
+            it.setData(Qt.UserRole, key)
+            self.list_cols.addItem(it)
+        left.addWidget(self.list_cols, 1)
+        ff = QFormLayout()
+        self.sp_dedup = QDoubleSpinBox()
+        self.sp_dedup.setRange(0.1, 5.0)
+        self.sp_dedup.setSingleStep(0.1)
+        self.sp_dedup.setValue(1.5)
+        self.sp_dedup.setSuffix(" Å")
+        ff.addRow("Poses jugées identiques en dessous de", self.sp_dedup)
+        ff.addRow(_note("RMSD des atomes lourds <b>sur place</b>, sans superposer : deux poses aux deux "
+                        "bouts de la poche se superposeraient parfaitement et passeraient pour la même. "
+                        "Les poses écartées sont notées dans un fichier texte."))
+        left.addLayout(ff)
+        lay.addLayout(left, 5)
+
+        right = QVBoxLayout()
+        right.addWidget(QLabel("<b>Figures produites pour chaque pose</b>"))
+        self.figs = {}
+        for key, lab, note in FIGURES:
+            cb = QCheckBox(lab)
+            cb.setChecked(True)
+            self.figs[key] = cb
+            right.addWidget(cb)
+            right.addWidget(_note(note))
+        right.addStretch(1)
+        self.lbl_ready = _note("")
+        right.addWidget(self.lbl_ready)
+        # ---- SECOND TEMPS : l'analyse topologique, une fois le docking vu et accepté.
+        self.b_qtaim = QPushButton("▶ Lancer l'analyse QTAIM sur les poses retenues")
+        self.b_qtaim.setObjectName("go")
+        self.b_qtaim.setMinimumHeight(38)
+        self.b_qtaim.clicked.connect(self._launch_qtaim)
+        right.addWidget(self.b_qtaim)
+        lay.addLayout(right, 4)
+        return w
+
+    # ------------------------------------------------------------------ onglet 1 : actions
+    def _pick_csv(self):
+        path, _ = QFileDialog.getOpenFileName(self, "Liste de SMILES", "", "Tableur (*.csv *.txt)")
+        if path:
+            self.csv_path.setText(path)
+            self.rb_csv.setChecked(True)
+            self._refresh_molecules()
+
+    def _pick_out(self):
+        path = QFileDialog.getExistingDirectory(self, "Emplacement du dossier de sortie")
+        if path:
+            self.out_path.setText(path)
+            self._refresh_out()
+
+    def out_dir(self) -> Optional[Path]:
+        base, name = self.out_path.text().strip(), self.out_name.text().strip()
+        return (Path(base) / name) if (base and name) else None
+
+    def _refresh_out(self):
+        d = self.out_dir()
+        if d is None:
+            self.lbl_out.setText("Indique un emplacement et un nom de dossier.")
+            return
+        self.lbl_out.setText("Tout sera écrit dans <code>%s</code>%s"
+                             % (d, " — <b>ce dossier existe déjà</b>" if d.exists() else ""))
+
+    def _refresh_molecules(self):
+        from lilian.chem import rdkit_bridge as rb
+        self.molecules = []
+        if self.rb_csv.isChecked() and self.csv_path.text().strip():
+            try:
+                for name, smi in Q.read_smiles_csv(self.csv_path.text().strip()):
+                    m = rb.from_smiles(smi)
+                    if m is not None and len(m.atoms):
+                        self.molecules.append({"name": name, "smiles": smi, "mol": m, "confs": []})
+            except Exception as e:
+                QMessageBox.warning(self, "CSV", "Lecture impossible : %s" % e)
+        elif self.get_mol is not None:
+            m = self.get_mol()
+            if m is not None and len(m.atoms):
+                smi = ""
+                try:
+                    smi = rb.smiles(m)
+                except Exception:
+                    pass
+                self.molecules.append({"name": "molécule dessinée", "smiles": smi, "mol": m,
+                                       "confs": [np.asarray(m.coords(), float)]})
+        self._fill_mol_table()
+
+    def _fill_mol_table(self):
+        self.tbl_mol.setRowCount(len(self.molecules))
+        self.list_mol.clear()
+        for r, d in enumerate(self.molecules):
+            self.tbl_mol.setItem(r, 0, QTableWidgetItem(d["name"]))
+            self.tbl_mol.setItem(r, 1, QTableWidgetItem(d["smiles"][:60]))
+            self.tbl_mol.setItem(r, 2, QTableWidgetItem(str(len(d["confs"]))))
+            self.list_mol.addItem("%s  (%d)" % (d["name"], len(d["confs"])))
+        if self.molecules and self.list_mol.currentRow() < 0:
+            # Sans sélection, l'onglet 2 s'ouvre sur deux listes vides et une vue noire : il faut
+            # désigner une molécule pour que ses conformères apparaissent.
+            self.list_mol.setCurrentRow(0)
+        n = sum(len(d["confs"]) for d in self.molecules)
+        self.lbl_state.setText("%d molécule(s), %d conformère(s) au total." % (len(self.molecules), n))
+
+    def _generate(self):
+        if not self.molecules:
+            QMessageBox.information(self, "Conformères", "Choisis d'abord une molécule ou un CSV.")
+            return
+        n = int(self.sp_conf.value()) if self.chk_conf.isChecked() else 1
+        rms = float(self.sp_rms.value())
+        self.prog.setRange(0, len(self.molecules))
+        for k, d in enumerate(self.molecules):
+            try:
+                d["confs"] = Q.conformers_of(d["mol"], n, rms)
+            except Exception:
+                d["confs"] = [np.asarray(d["mol"].coords(), float)]
+            # Énergies et RMSD portent sur les conformères QU'ON VIENT DE REMPLACER : garder les anciens
+            # afficherait les écarts d'une série qui n'existe plus, et la liste n'en montrerait qu'un.
+            d.pop("energies", None)
+            d.pop("rmsds", None)
+            self.prog.setValue(k + 1)
+        self.prog.setRange(0, 1)
+        self.prog.setValue(0)
+        self._fill_mol_table()
+        self._auto_box()     # la taille de boîte dépend de la plus grande molécule : elle vient d'arriver
+        self._test_qm(quiet=True)
+        self.tabs.setCurrentIndex(1)
+
+    # ------------------------------------------------------------------ onglet 2 : actions
+    def _show_confs(self, row: int):
+        """Liste les conformères avec leur ÉNERGIE et leur écart au premier.
+
+        « conformère 3 » ne dit rien. « conformère 3 — +2,4 kcal/mol, RMSD 1,8 Å » dit tout : à quel
+        point il est peuplé, et à quel point il diffère de celui qu'on regarde d'habitude. C'est ce qui
+        permet d'écarter d'un coup d'œil un repli aberrant ou un doublon.
+        """
+        self.list_conf.clear()
+        if not (0 <= row < len(self.molecules)):
+            return
+        d = self.molecules[row]
+        geoms = d["confs"]
+        els = [a.el for a in d["mol"].atoms]
+        if "energies" not in d:
+            d["energies"] = Q.conformer_energies(d["mol"], geoms)
+            d["rmsds"] = Q.conformer_rmsds(geoms, els)
+        for k in range(len(geoms)):
+            e = d["energies"][k] if k < len(d["energies"]) else float("nan")
+            r = d["rmsds"][k] if k < len(d["rmsds"]) else float("nan")
+            bits = ["conformère %d" % (k + 1)]
+            if e == e:
+                bits.append("+%.2f kcal/mol" % e if e > 1e-6 else "minimum")
+            if r == r and k:
+                bits.append("RMSD %.2f Å" % r)
+            self.list_conf.addItem("  ·  ".join(bits))
+        if self.list_conf.count():
+            self.list_conf.setCurrentRow(0)
+
+    def _show_conf3d(self, row: int):
+        mi = self.list_mol.currentRow()
+        if not (0 <= mi < len(self.molecules)) or not (0 <= row < len(self.molecules[mi]["confs"])):
+            return
+        import copy
+        m = copy.deepcopy(self.molecules[mi]["mol"])
+        xyz = self.molecules[mi]["confs"][row]
+        if len(xyz) == len(m.atoms):
+            for a, p in zip(m.atoms, xyz):
+                a.x, a.y, a.z = float(p[0]), float(p[1]), float(p[2])
+        self.view_conf.set_molecule(m)
+
+    def _del_conf(self):
+        mi, ci = self.list_mol.currentRow(), self.list_conf.currentRow()
+        if not (0 <= mi < len(self.molecules)):
+            return
+        confs = self.molecules[mi]["confs"]
+        if not (0 <= ci < len(confs)):
+            return
+        if len(confs) == 1:
+            QMessageBox.information(self, "Conformères",
+                                    "C'est le dernier conformère de cette molécule : il doit en rester un.")
+            return
+        del confs[ci]
+        for key in ("energies", "rmsds"):
+            self.molecules[mi].pop(key, None)      # les écarts se recalculent sur ce qui reste
+        self._fill_mol_table()
+        self.list_mol.setCurrentRow(mi)
+        self._show_confs(mi)
+
+    # ------------------------------------------------------------------ onglet 3 : actions
+    def _pick_pdb(self):
+        path, _ = QFileDialog.getOpenFileName(self, "Structure", "", "Structure (*.pdb *.ent *.cif)")
+        if path:
+            self.ed_pdb.setText(path)
+            self._load_pdb()
+
+    def _load_pdb(self):
+        """Charge la structure : chemin local, cache, ou téléchargement depuis les banques.
+
+        Refuser un code à 4 caractères obligeait à aller chercher le fichier à la main alors que l'onglet
+        de docking habituel sait le télécharger. Le cache est le même, donc une structure déjà récupérée
+        là-bas ne repasse pas par le réseau.
+        """
+        from lilian.dock import fetch, pdbio
+        src = self.ed_pdb.text().strip()
+        if not src:
+            QMessageBox.information(self, "PDB", "Donne un code PDB à 4 caractères, ou choisis un fichier.")
+            return
+        self.b_load.setEnabled(False)
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            path = fetch.get_pdb(src, log=self.lbl_state.setText)
+            txt = Path(path).read_text(encoding="utf-8", errors="replace")
+        except Exception as e:
+            QMessageBox.warning(self, "PDB", str(e))
+            self.lbl_state.setText("")
+            return
+        finally:
+            QApplication.restoreOverrideCursor()
+            self.b_load.setEnabled(True)
+        self.pdb_path = str(path)
+        self.rec_atoms = pdbio.parse_pdb(txt)
+        if not self.rec_atoms:
+            QMessageBox.warning(self, "PDB", "Aucun atome lu dans ce fichier.")
+            return
+        self._fill_components()
+        self._guess_center()
+        self._auto_box()
+        self._refresh_box()
+        self._test_qm(quiet=True)
+        self.lbl_state.setText("structure chargée : %d atomes, %d composant(s) hétéro"
+                               % (len(self.rec_atoms), self.list_comp.count()))
+
+    def _fill_components(self):
+        """Composants hétéro du fichier, REGROUPÉS PAR ESPÈCE.
+
+        Une structure contient couramment quatre-vingts molécules d'eau, chacune un groupe distinct : la
+        liste devenait quatre-vingts lignes « HOH A1 », « HOH A2 »… qu'on ne pouvait ni lire ni cocher
+        une à une. Ce qu'on décide, c'est « garde-t-on les eaux ? », pas « garde-t-on celle-ci ». Une
+        espèce présente en plusieurs exemplaires fait donc une seule ligne, et la cocher les prend
+        toutes.
+        """
+        from lilian.dock import pdbio
+        self.components = []
+        self.list_comp.clear()
+        self.list_qmcomp.clear()
+        groups = pdbio.het_groups(self.rec_atoms)
+        by_species: Dict[str, List] = {}
+        for key, g in groups.items():
+            by_species.setdefault(key[0], []).append((key, g))
+        for resn, items in sorted(by_species.items(), key=lambda kv: -sum(len(g) for _k, g in kv[1])):
+            n = len(items)
+            heavy = sum(1 for _k, g in items for a in g if a["el"] != "H")
+            if n == 1:
+                (key, g) = items[0]
+                label = "%s  %s%s  (%d atomes)" % (resn, key[1], key[2], heavy)
+            else:
+                label = "%s  ×%d  (%d atomes au total)" % (resn, n, heavy)
+            atoms = [a for _k, g in items for a in g]
+            self.components.append({"key": resn, "resn": resn, "atoms": atoms,
+                                    "keys": [k for k, _g in items]})
+            for lst in (self.list_comp, self.list_qmcomp):
+                it = QListWidgetItem(label)
+                it.setFlags(it.flags() | Qt.ItemIsUserCheckable)
+                it.setCheckState(Qt.Unchecked)
+                it.setData(Qt.UserRole, resn)
+                it.setToolTip("%d exemplaire(s) : %s" % (n, ", ".join("%s%s" % (k[1], k[2])
+                                                                      for k, _g in items[:20])))
+                lst.addItem(it)
+
+    def _guess_center(self):
+        from lilian.dock import pdbio
+        try:
+            key, g = pdbio.choose_ligand(self.rec_atoms)
+        except Exception:
+            key, g = None, []
+        if g:
+            c = pdbio.centroid(g)
+            for s, val in zip(self.cxyz, c):
+                s.setValue(float(val))
+            self.rb_colig.setChecked(True)
+            self.lbl_colig.setText("Ligand co-cristallisé : <b>%s</b> %s%s — centre %.3f, %.3f, %.3f Å"
+                                   % (key[0], key[1], key[2], c[0], c[1], c[2]))
+        else:
+            self.rb_manual.setChecked(True)
+            self.lbl_colig.setText("Aucun ligand co-cristallisé reconnu : donne un centre à la main.")
+
+    def _auto_box(self):
+        """Côté de la boîte déduit de la PLUS GRANDE molécule à tester.
+
+        Vina exige que le ligand tienne dans la boîte, rotations comprises. Une boîte fixe de 22 Å
+        convient à un fragment et étrangle un peptide : le docking rend alors des poses repliées, ou
+        rien du tout, sans dire pourquoi. On prend donc l'encombrement de la plus grande molécule, plus
+        la marge nécessaire à ses rotations.
+        """
+        if not getattr(self, "chk_auto_box", None) or not self.chk_auto_box.isChecked():
+            if getattr(self, "lbl_box", None):
+                self.lbl_box.setText("Taille fixée à la main.")
+            return
+        span, who = 0.0, ""
+        for d in self.molecules:
+            for xyz in (d["confs"] or [np.asarray(d["mol"].coords(), float)]):
+                xyz = np.asarray(xyz, float)
+                if len(xyz) < 2:
+                    continue
+                s = float(np.linalg.norm(xyz - xyz.mean(axis=0), axis=1).max() * 2.0)
+                if s > span:
+                    span, who = s, d["name"]
+        if span <= 0:
+            self.lbl_box.setText("Aucune molécule chargée : taille laissée telle quelle.")
+            return
+        side = max(16.0, min(60.0, span + 10.0))
+        self.sp_box.blockSignals(True)
+        self.sp_box.setValue(side)
+        self.sp_box.blockSignals(False)
+        self.lbl_box.setText("%.0f Å : la plus grande molécule (<i>%s</i>) mesure %.1f Å, plus 10 Å de "
+                             "marge pour ses rotations." % (side, who, span))
+        self._refresh_box()
+
+    def _components_changed(self, *_a):
+        """Cocher un composant le fait entrer dans le récepteur ET apparaître dans la vue 3D."""
+        self._refresh_box()
+        self._test_qm(quiet=True)
+
+    def _checked(self, lst: QListWidget) -> List[str]:
+        return [lst.item(i).data(Qt.UserRole) for i in range(lst.count())
+                if lst.item(i).checkState() == Qt.Checked]
+
+    def center(self):
+        return tuple(float(s.value()) for s in self.cxyz)
+
+    def _refresh_box(self):
+        """Montre la protéine et la BOÎTE DE DOCKING en 3D.
+
+        C'est le seul moyen de voir si la boîte tombe sur le site avant de lancer des heures de calcul.
+        Un centre recopié depuis un article, ou pris sur le mauvais ligand d'une structure qui en compte
+        plusieurs, donne une boîte posée dans le solvant — et un docking qui s'exécute sans rien trouver.
+        """
+        for s in self.cxyz:
+            s.setEnabled(self.rb_manual.isChecked())
+        if not self.rec_atoms:
+            return
+        try:
+            if getattr(self, "_shown_pdb", None) != self.pdb_path and self.pdb_path:
+                if self.view_prot.load_pdb(self.pdb_path):
+                    self._shown_pdb = self.pdb_path
+            self.view_prot.set_box(self.center(), float(self.sp_box.value()))
+            self.view_prot.set_extra(self._kept_atoms())
+            self.view_prot.set_ligand(*self._colig(), hide_key=self._colig_key)
+        except Exception:
+            pass
+
+    def _colig(self):
+        """Ligand co-cristallisé : coordonnées, éléments et liaisons, ou rien s'il est masqué.
+
+        Il passe par le même chemin que la pose d'un docking classique, donc il est tracé en bâtons avec
+        son halo — et non en semis de pastilles, où l'on ne distingue pas sa forme.
+        """
+        self._colig_key = ""
+        try:
+            from lilian.dock import pdbio
+            from lilian.ui.cartoon import het_key
+            key, g = pdbio.choose_ligand(self.rec_atoms)
+        except Exception:
+            key, g = None, None
+        if key:
+            # La cle est posée MÊME QUAND le ligand est masqué : c'est elle qui retire ses atomes du
+            # semis d'hétéro-atomes. Sans cela, décocher la case laissait les atomes à l'écran, privés
+            # de leurs liaisons.
+            self._colig_key = het_key(key[0], key[1], key[2])
+        if not g or not getattr(self, "chk_colig", None) or not self.chk_colig.isChecked():
+            return None, (), ()
+        xyz = np.array([[a["x"], a["y"], a["z"]] for a in g], float)
+        els = [a["el"] for a in g]
+        bonds = []
+        if len(xyz) > 1:
+            d = np.linalg.norm(xyz[:, None, :] - xyz[None, :, :], axis=2)
+            for i in range(len(xyz)):
+                for j in range(i + 1, len(xyz)):
+                    if 0.4 < d[i, j] < 1.95:
+                        bonds.append((i, j))
+        return xyz, els, bonds
+
+    def _test_qm_si_deja_fait(self, *_a):
+        """Refait le test de région dès qu'on change de mode, mais seulement s'il avait déjà tourné."""
+        self._refresh_qm()
+        if getattr(self, "_qm_teste", False):
+            try:
+                self._test_qm()
+            except Exception:
+                pass
+
+    def _kept_atoms(self):
+        """Atomes des composants cochés : ils doivent SE VOIR dans la poche.
+
+        Cocher « HOH » sans rien montrer revient à décider à l'aveugle : une eau au cœur du site et une
+        eau de surface se cochent du même geste et n'ont pas du tout le même effet.
+        """
+        keep = set(self._checked(self.list_comp))
+        out = []
+        for a in self.rec_atoms:
+            if a["rec"] == "HETATM" and a.get("resn", "") in keep and a["el"] != "H":
+                out.append((float(a["x"]), float(a["y"]), float(a["z"]), a["el"]))
+        return out
+
+    def _overlays(self):
+        """(calques, points) : la boîte en arêtes, la protéine en points colorés.
+
+        La protéine passe par les POINTS et non par un calque à liaisons : tracer les liaisons de
+        plusieurs milliers d'atomes coûterait cher pour une information qu'on ne lit pas à cette échelle,
+        alors qu'un nuage dit immédiatement où est la poche.
+        """
+        c = np.asarray(self.center(), float)
+        half = float(self.sp_box.value()) / 2.0
+        # La vue montre le récepteur TEL QUE LE DOCKING LE VOIT : sans le ligand du cristal, dont la
+        # place est précisément celle que notre molécule vient prendre. Le montrer donnerait l'illusion
+        # d'une poche déjà occupée et ferait douter du centrage de la boîte.
+        pts = []
+        for a in self.receptor_atoms():
+            if a["el"] == "H":
+                continue
+            # Un composant qu'on vient de cocher doit se VOIR dans la poche : c'est le seul moyen de
+            # savoir si cette eau est au cœur du site ou perdue à la surface.
+            rgb = (255, 170, 40) if a["rec"] == "HETATM" else (130, 142, 162)
+            pts.append((float(a["x"]), float(a["y"]), float(a["z"]), rgb))
+        corners = np.array([[sx, sy, sz] for sx in (-1, 1) for sy in (-1, 1) for sz in (-1, 1)],
+                           float) * half + c
+        bonds = []
+        for i in range(8):
+            for j in range(i + 1, 8):
+                if np.count_nonzero(np.abs(corners[i] - corners[j]) > 1e-6) == 1:
+                    bonds.append((i, j))             # arête : un seul axe diffère
+        box = {"xyz": corners, "bonds": bonds, "color": (80, 200, 255), "width": 2.0}
+        return [box], pts
+
+    def _export_box_glb(self):
+        if not self.rec_atoms:
+            QMessageBox.information(self, "Export", "Charge d'abord une structure.")
+            return
+        path, _ = QFileDialog.getSaveFileName(self, "Protéine et boîte", "site.glb",
+                                              "glTF binaire (*.glb)")
+        if not path:
+            return
+        try:
+            n = self._write_box_glb(path)
+        except Exception as e:
+            QMessageBox.warning(self, "Export", "Échec : %s" % e)
+            return
+        QMessageBox.information(self, "Export", "%d atomes et la boîte enregistrés." % n)
+
+    def _write_box_glb(self, path: str) -> int:
+        """Protéine en petites sphères et boîte en barres, dans un seul fichier glTF."""
+        from lilian.ui.pes_views import _write_glb, _srgb_to_linear
+        c = np.asarray(self.center(), float)
+        half = float(self.sp_box.value()) / 2.0
+        verts, cols, idx = [], [], []
+        base = 0
+
+        def cube(center, r, rgb):
+            nonlocal base
+            o = np.array([[-1, -1, -1], [1, -1, -1], [1, 1, -1], [-1, 1, -1],
+                          [-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1]], float) * r + center
+            fa = [(0, 1, 2), (0, 2, 3), (4, 6, 5), (4, 7, 6), (0, 4, 5), (0, 5, 1),
+                  (1, 5, 6), (1, 6, 2), (2, 6, 7), (2, 7, 3), (3, 7, 4), (3, 4, 0)]
+            verts.append(o.astype(np.float32))
+            cols.append(np.tile(np.asarray(_srgb_to_linear(rgb), np.float32), (8, 1)))
+            idx.append(np.asarray([[base + a, base + b, base + d] for a, b, d in fa], np.uint32).ravel())
+            base += 8
+
+        n = 0
+        for a in self.receptor_atoms():
+            if a["el"] == "H":
+                continue
+            rgb = (240, 180, 60) if a["rec"] == "HETATM" else (150, 160, 180)
+            cube(np.array([a["x"], a["y"], a["z"]]), 0.28, rgb)
+            n += 1
+        for sx in (-1, 1):
+            for sy in (-1, 1):
+                for sz in (-1, 1):
+                    cube(c + np.array([sx, sy, sz]) * half, 0.35, (60, 200, 255))
+        _write_glb(path, np.concatenate(verts), np.concatenate(cols), np.concatenate(idx))
+        return n
+
+    # ------------------------------------------------------------------ onglet 4 : actions
+    def _refresh_qm(self):
+        from lilian.qm import catalog as C
+        key = self.cb_qm.currentData(Qt.UserRole) or "gfn2"
+        fn = C.FUNCTIONAL_BY_KEY.get(key)
+        self.cb_ff.setEnabled(True)
+        if fn is not None and fn.engine == "pyscf":
+            self.lbl_cost.setText(
+                "<span style='color:#C0392B'><b>Attention au coût.</b></span> Une fonctionnelle DFT sur "
+                "un agrégat de cent atomes et plus, répétée pour chaque pose de chaque conformère de "
+                "chaque molécule, se compte en heures. GFN2-xTB donne la même topologie qualitative en "
+                "quelques secondes ; garde la DFT pour les quelques poses qui comptent.")
+        else:
+            self.lbl_cost.setText("Semi-empirique : quelques secondes par pose. Le bon choix pour une "
+                                  "série ; les valeurs de ρ sont qualitativement correctes.")
+        self._test_qm(quiet=True)
+
+    def forced_residues(self) -> List[str]:
+        """Résidus cochés dans « à inclure si besoin » : ils entrent quoi qu'il arrive."""
+        return [self.list_near.item(k).data(Qt.UserRole)
+                for k in range(self.list_near.count())
+                if self.list_near.item(k).checkState() == Qt.Checked]
+
+    def _forced_changed(self, *_a):
+        self._test_qm(quiet=True)
+
+    def _test_qm(self, quiet: bool = False):
+        """Compte les atomes traités en QM et NOMME les résidus concernés.
+
+        Lancer sans ce compte, c'est découvrir après deux heures que la région est soit vide — centre mal
+        placé — soit à quatre cents atomes, c'est-à-dire hors de portée. Et un nombre d'atomes ne suffit
+        pas : savoir QUELS résidus sont dedans, et lesquels passent juste à côté, est ce qui permet de
+        juger si le rayon est le bon.
+        """
+        self.list_in.clear()
+        self.list_near.blockSignals(True)
+        forced = set(self.forced_residues())
+        self.list_near.clear()
+        self.list_near.blockSignals(False)
+        if not self.rec_atoms:
+            self.lbl_region.setText("Charge une structure dans l'onglet 3, puis reviens ici pour compter.")
+            return
+        if not self.molecules:
+            self.lbl_region.setText("Choisis une molécule dans l'onglet 1 pour compter.")
+            return
+        d = max(self.molecules, key=lambda m: len(m["mol"].atoms))
+        xyz = np.asarray(d["confs"][0] if d["confs"] else d["mol"].coords(), float)
+        xyz = xyz - xyz.mean(axis=0) + np.asarray(self.center(), float)
+        extra = list(self._checked(self.list_qmcomp)) + sorted(forced)
+        rec = self.receptor_atoms()
+        comparatif = (self.cb_qmmode.currentData() == "comparative")
+        note_mode = ""
+        if comparatif:
+            # EN MODE COMPARATIF, la région est l'union sur toutes les molécules et tous leurs
+            # conformères : la montrer ici évite de découvrir après coup qu'elle est deux fois plus
+            # grosse que prévu. Les poses du docking s'y ajouteront, elles ne sont pas encore connues.
+            union = set(extra)
+            for m in self.molecules:
+                for conf in (m["confs"] or [m["mol"].coords()]):
+                    c = np.asarray(conf, float)
+                    c = c - c.mean(axis=0) + np.asarray(self.center(), float)
+                    inf2 = Q.qm_region(rec, c, float(self.sp_radius.value()), self.chk_side.isChecked())
+                    for r in inf2.get("residues", []):
+                        union.add(r if isinstance(r, str) else "%s|%s|%s" % tuple(r))
+            extra = sorted(union)
+            note_mode = ("<br><b>Région comparative</b> : union sur %d molécule(s) et leurs "
+                         "conformères — %d résidu(s) imposés. Les poses du docking s'y ajouteront, "
+                         "donc le compte final peut encore monter." % (len(self.molecules), len(extra)))
+        info = Q.qm_region(rec, xyz, float(self.sp_radius.value()),
+                           self.chk_side.isChecked(), extra)
+        self._qm_teste = True
+        self.lbl_region.setText(
+            "%s<br>Essai fait avec <i>%s</i>, la plus grosse molécule, posée au centre de la boîte.%s"
+            % (Q.region_report(info, float(self.sp_radius.value()), self.chk_side.isChecked()),
+               d["name"], note_mode))
+        inside = self._residues_of(info["indices"], rec)
+        for key, n in inside:
+            # La formule de la chaîne latérale est écrite à côté : c'est elle qui dit ce que le résidu
+            # APPORTE à la densité. « SER 10 » ne se juge pas, « SER 10 — CH2–OH » si.
+            sc = Q.side_chain(key[0])
+            self.list_in.addItem("%s %s%s — %d atome(s)%s"
+                                 % (key[0], key[1], key[2], n, ("   %s" % sc) if sc else ""))
+        # Résidus juste en dehors : entre le rayon et le rayon + 3 Å.
+        near = self._residues_within(xyz, float(self.sp_radius.value()) + 3.0, rec)
+        have = {k for k, _n in inside}
+        self.list_near.blockSignals(True)
+        for key, dmin in near:
+            if key in have:
+                continue
+            tag = "%s|%s|%s" % key
+            sc = Q.side_chain(key[0])
+            it = QListWidgetItem("%s %s%s — à %.1f Å%s"
+                                 % (key[0], key[1], key[2], dmin, ("   %s" % sc) if sc else ""))
+            it.setFlags(it.flags() | Qt.ItemIsUserCheckable)
+            it.setCheckState(Qt.Checked if tag in forced else Qt.Unchecked)
+            it.setData(Qt.UserRole, tag)
+            self.list_near.addItem(it)
+        self.list_near.blockSignals(False)
+        if not quiet and info["n_atoms"] == 0:
+            QMessageBox.information(
+                self, "Test QM",
+                "Aucun atome de la protéine dans le rayon : le centre de la boîte est probablement mal "
+                "placé, ou la structure ne contient pas de site à cet endroit.")
+
+    def receptor_atoms(self) -> List[dict]:
+        """Le récepteur TEL QUE LE DOCKING LE VOIT : sans le ligand co-cristallisé, et sans les
+        hétéro-composants qu'on n'a pas cochés.
+
+        Le fichier PDB brut contient le ligand du cristal. Le docking le retire — c'est sa place que
+        notre molécule vient prendre. Si la région QM était découpée dans le fichier brut, elle
+        contiendrait les deux ligands superposés : des atomes à quelques dixièmes d'ångström les uns des
+        autres, une densité absurde, et des points critiques qui ne décrivent rien. Le filtre appliqué
+        ici est donc le même que celui du docking.
+        """
+        if not self.rec_atoms:
+            return []
+        keep = set(self._checked(self.list_comp))          # noms d'espèce : HOH, ZN, NAG…
+        drop = None
+        try:
+            from lilian.dock import pdbio
+            key, _g = pdbio.choose_ligand(self.rec_atoms)
+            if key is not None:
+                drop = key                                 # CE ligand-là, pas toute son espèce
+        except Exception:
+            pass
+        out = []
+        for a in self.rec_atoms:
+            if a["rec"] != "HETATM":
+                out.append(a)
+                continue
+            here = (a.get("resn", ""), a.get("chain", ""), a.get("resi", ""))
+            if drop is not None and here == drop:
+                continue
+            if here[0] not in keep:
+                continue
+            out.append(a)
+        return out
+
+    def _residues_of(self, indices, rec=None) -> List:
+        """Résidus représentés dans la région, avec le nombre d'atomes de chacun."""
+        rec = self.rec_atoms if rec is None else rec
+        counts = {}
+        for i in indices:
+            a = rec[i]
+            key = (a.get("resn", ""), a.get("chain", ""), a.get("resi", ""))
+            counts[key] = counts.get(key, 0) + 1
+        return sorted(counts.items(), key=lambda kv: (kv[0][1], _num_or(kv[0][2])))
+
+    def _residues_within(self, lig_xyz, radius: float, rec=None) -> List:
+        """Résidus dont un atome au moins est à moins de `radius` du ligand, avec leur distance."""
+        rec = self.rec_atoms if rec is None else rec
+        P = np.array([[a["x"], a["y"], a["z"]] for a in rec], float)
+        if not len(P):
+            return []
+        d = np.linalg.norm(P[:, None, :] - np.asarray(lig_xyz, float)[None, :, :], axis=2).min(axis=1)
+        best = {}
+        for i, dist in enumerate(d):
+            if dist > radius:
+                continue
+            a = rec[i]
+            key = (a.get("resn", ""), a.get("chain", ""), a.get("resi", ""))
+            if key not in best or dist < best[key]:
+                best[key] = float(dist)
+        return sorted(best.items(), key=lambda kv: kv[1])
+
+    # ------------------------------------------------------------------ réglages
+    def settings(self) -> Q.Settings:
+        s = Q.Settings()
+        s.source = "csv" if self.rb_csv.isChecked() else "current"
+        s.csv_path = self.csv_path.text().strip()
+        s.gen_conformers = self.chk_conf.isChecked()
+        s.n_conf = int(self.sp_conf.value())
+        s.conf_rms = float(self.sp_rms.value())
+        s.boltzmann = self.chk_bolt.isChecked()
+        s.temperature = float(self.sp_temp.value())
+        d = self.out_dir()
+        s.out_dir = str(d) if d else ""
+        s.engine = self.cb_engine.currentText()
+        s.pdb = getattr(self, "pdb_path", "") or self.ed_pdb.text().strip()
+        s.keep = self._checked(self.list_comp)
+        s.center = self.center()
+        s.box = float(self.sp_box.value())
+        s.exhaustiveness = int(self.sp_exh.value())
+        s.n_poses = int(self.sp_poses.value())
+        s.qm_level = self.cb_qm.currentData(Qt.UserRole) or "gfn2"
+        s.mm_forcefield = self.cb_ff.currentData(Qt.UserRole) or "amber14-all.xml"
+        s.qm_radius = float(self.sp_radius.value())
+        s.qm_mode = self.cb_qmmode.currentData() or "adaptative"
+        s.n_threads = int(self.sp_cores.value())
+        s.fig_dpi = int(self.sp_dpi.value())
+        s.whole_sidechains = self.chk_side.isChecked()
+        s.qm_components = list(self._checked(self.list_qmcomp)) + self.forced_residues()
+        s.dedup_rmsd = float(self.sp_dedup.value())
+        s.columns = [self.list_cols.item(i).data(Qt.UserRole) for i in range(self.list_cols.count())
+                     if self.list_cols.item(i).checkState() == Qt.Checked]
+        return s
+
+    def chosen_figures(self) -> List[str]:
+        return [k for k, cb in self.figs.items() if cb.isChecked()]
+
+    # ------------------------------------------------------------------ premier temps : docking
+    def _launch_dock(self):
+        why = self._missing_for_dock()
+        if why:
+            QMessageBox.information(self, "Docking", why)
+            return
+        s = self.settings()
+        n_conf = sum(len(d["confs"]) for d in self.molecules)
+        if QMessageBox.question(
+                self, "Lancer le docking",
+                "%d molécule(s), %d conformère(s), jusqu'à %d poses.\n\nMoteur %s, exhaustivité %d, "
+                "boîte de %.0f Å.\n\nLe tableau des scores sera écrit dans le dossier de sortie ; "
+                "l'analyse QTAIM viendra ensuite, depuis l'onglet 5."
+                % (len(self.molecules), n_conf, n_conf * s.n_poses, s.engine, s.exhaustiveness, s.box),
+        ) != QMessageBox.Yes:
+            return
+        self._start(phase="dock")
+
+    def _missing_for_dock(self) -> str:
+        if not self.molecules:
+            return "Choisis une molécule ou un fichier CSV dans l'onglet 1."
+        if not any(d["confs"] for d in self.molecules):
+            return "Génère les conformères dans l'onglet 1."
+        if not self.rec_atoms:
+            return "Charge une structure dans l'onglet 3."
+        if self.out_dir() is None:
+            return "Indique un emplacement et un nom de dossier dans l'onglet 1."
+        return ""
+
+    # ------------------------------------------------------------------ second temps : QTAIM
+    def _launch_qtaim(self):
+        why = self._missing_for_dock()
+        if why:
+            QMessageBox.information(self, "Analyse QTAIM", why)
+            return
+        if not self.docked:
+            if QMessageBox.question(
+                    self, "Analyse QTAIM",
+                    "Le docking n'a pas encore été lancé depuis cette fenêtre.\n\nL'analyse va donc "
+                    "docker puis analyser d'un seul tenant, sans que tu aies pu regarder les poses. "
+                    "Continuer quand même ?") != QMessageBox.Yes:
+                return
+        s = self.settings()
+        info_region = ""
+        if self.rec_atoms and self.molecules:
+            d = max(self.molecules, key=lambda m: len(m["mol"].atoms))
+            xyz = np.asarray(d["confs"][0] if d["confs"] else d["mol"].coords(), float)
+            xyz = xyz - xyz.mean(axis=0) + np.asarray(self.center(), float)
+            info = Q.qm_region(self.receptor_atoms(), xyz, s.qm_radius, s.whole_sidechains,
+                               s.qm_components)
+            info_region = " Région figée : %d atomes de protéine, %d liaison(s) rebouchée(s)." % (
+                info["n_atoms"], info["cut_bonds"])
+        if QMessageBox.question(
+                self, "Lancer l'analyse QTAIM",
+                "Niveau %s, rayon %.1f Å%s.%s\n\nUn point simple et une recherche de points critiques "
+                "par pose retenue : c'est la partie coûteuse. Lancer ?"
+                % (s.qm_level, s.qm_radius,
+                   ", chaînes latérales entières" if s.whole_sidechains else "", info_region),
+        ) != QMessageBox.Yes:
+            return
+        self._start(phase="qtaim")
+
+    # ------------------------------------------------------------------ fil d'exécution
+    def _start(self, phase: str):
+        if getattr(self, "thread", None) is not None and self.thread.isRunning():
+            return
+        s = self.settings()
+        payload = {"settings": s, "molecules": self.molecules, "receptor": self.receptor_atoms(),
+                   "phase": phase, "figures": self.chosen_figures()}
+        self.launched.emit(payload)
+        if self.runner is not None:
+            self.runner(payload)
+            return
+        from lilian.dock import qtaimmm_run as R
+        self.thread = CampaignThread(payload, self.out_dir(), self._dock_one,
+                                     R.xtb_single_point(s.qm_level,
+                                                        cores=R._resolve_threads(s.n_threads)),
+                                     basis="6-31G*")
+        self.overlay = RunOverlay(self.centralWidget())
+        self.overlay.setGeometry(self.centralWidget().rect())
+        self.overlay.title.setText("Docking de tous les conformères" if phase == "dock"
+                                   else "Analyse QTAIM des poses retenues")
+        self.overlay.show()
+        self.overlay.raise_()
+        self.overlay.stopped.connect(self.thread.stop)
+        self.thread.progress.connect(self.overlay.set_progress)
+        self.thread.log.connect(self.lbl_state.setText)
+        self.thread.log.connect(self.overlay.append)
+        self.thread.done.connect(lambda res, ph=phase: self._finished(res, ph))
+        for b in (self.b_dock, self.b_qtaim, self.b_gen):
+            b.setEnabled(False)
+        self.thread.start()
+
+    def _dock_one(self, mol: Dict, k: int, xyz, folder: Path) -> List[Dict]:
+        """Docking d'un conformère, délégué au moteur déjà en place dans Lilian.
+
+        Rien n'est réécrit ici : le même `build_job` / `run` que l'onglet de docking habituel, donc la
+        même préparation du récepteur — préparée une seule fois et réutilisée — et les mêmes scores. Un
+        second chemin de docking donnerait des nombres non comparables à ceux que Lilian affiche
+        partout ailleurs.
+        """
+        from lilian.dock import run as D
+        from lilian.dock import qtaimmm_run as R
+        s = self.settings()
+        work = Path(folder) / ("dock_%02d" % (k + 1))
+        work.mkdir(parents=True, exist_ok=True)
+        sdf = _write_sdf(mol["mol"], xyz, work / "ligand_input.sdf")
+        opts = {"center": list(s.center), "box": float(s.box), "exhaustiveness": s.exhaustiveness,
+                "n_poses": s.n_poses, "keep_cofactors": bool(s.keep)}
+        job = D.build_job("simple", [s.pdb], sdf, opts, engine=s.engine)
+        # Le journal du moteur doit REMONTER. Il était jeté (`lambda m: None`) : quand le docking
+        # échouait — moteur absent, récepteur illisible, boîte vide — la campagne se terminait en une
+        # seconde sur « aucune pose retenue après élagage », ce qui accusait l'élagage alors qu'il
+        # n'avait jamais rien eu à élaguer.
+        res = D.run(work, job, self._dock_log)
+        if not res.get("ok", True):
+            raise RuntimeError(str(res.get("error") or "le moteur de docking n'a rien renvoyé"))
+        if not res.get("targets"):
+            raise RuntimeError("le moteur n'a produit aucune cible exploitable — voir le journal")
+        want = [a.el for a in mol["mol"].atoms]
+        out: List[Dict] = []
+        for tgt in res.get("targets", []):
+            poses_sdf = tgt.get("poses_sdf", "")
+            if not poses_sdf or not Path(poses_sdf).exists():
+                continue
+            for i, pose in enumerate(tgt.get("poses", [])):
+                els, crd = R.pose_atoms(poses_sdf, i)
+                if crd is None or not len(crd):
+                    continue
+                if sorted(els) != sorted(want):
+                    # COMPOSITION, pas ordre. Open Babel et Meeko réécrivent le fichier et replacent
+                    # couramment les hydrogènes en fin de liste : exiger le même ORDRE faisait jeter
+                    # TOUTES les poses, avec un message absurde — « 31 atomes au lieu de 31 » — et la
+                    # campagne se terminait sans rien retenir. Ce qui compte est que ce soit la même
+                    # molécule ; l'ordre propre à la pose voyage avec elle, ci-dessous, et c'est lui
+                    # qui sera associé aux coordonnées.
+                    self._dock_log("pose %d ignorée : %s au lieu de %s"
+                                   % (i + 1, _formula(els), _formula(want)))
+                    continue
+                out.append({"xyz": np.asarray(crd, float), "els": list(els),
+                            "score": float(pose.get("score", float("nan"))),
+                            "boltzmann": float("nan"), "charge": 0, "rank": i + 1})
+        return out
+
+    def _dock_log(self, line: str):
+        """Renvoie une ligne du moteur vers le journal de l'écran de chargement."""
+        th = getattr(self, "thread", None)
+        if th is not None:
+            th.log.emit(str(line))
+
+    def _finished(self, res: Dict, phase: str):
+        for b in (self.b_dock, self.b_qtaim, self.b_gen):
+            b.setEnabled(True)
+        if getattr(self, "overlay", None) is not None:
+            self.overlay.hide()
+            self.overlay.deleteLater()
+            self.overlay = None
+        if not res.get("ok"):
+            QMessageBox.warning(self, "Campagne",
+                                "L'exécution s'est arrêtée :\n\n%s" % str(res.get("error", ""))[-1200:])
+            return
+        n = len(res.get("rows", []))
+        where = str(Path(res.get("csv", "")).parent)
+        echecs = res.get("failures") or []
+        if not n and echecs:
+            QMessageBox.warning(
+                self, "Campagne",
+                "Aucune pose : le docking a échoué sur %d conformère(s).\n\n%s\n\nLe journal complet "
+                "est dans l'écran de chargement." % (len(echecs), "\n".join(echecs[:4])))
+            self.lbl_state.setText("Docking en échec : %s" % echecs[0][:160])
+            return
+        if phase == "dock":
+            self.docked = True
+            msg = "Docking terminé : %d pose(s) retenue(s) après élagage." % n
+            self.lbl_dock.setText("%s Tableau et fichiers dans %s. Choisis les poses à analyser."
+                                  % (msg, where))
+            # L'onglet 4 est celui où l'on CHOISIT ce qu'on analyse ; sauter directement au 5 faisait
+            # passer par-dessus cette décision.
+            self.tabs.setCurrentIndex(3)
+        else:
+            msg = "Analyse terminée : %d pose(s) analysée(s)." % n
+            # Les images s'ouvrent DANS le logiciel : le dossier reste disponible, il n'est plus
+            # obligatoire. S'il en manque, la galerie dit pourquoi au lieu de laisser un vide.
+            self.gallery.charger(res.get("rows") or [], res.get("failed_figures") or [])
+            n_fig = sum(len(r.get("figures") or {}) for r in (res.get("rows") or []))
+            rates = res.get("failed_figures") or []
+            if n_fig:
+                msg += " %d figure(s) : onglet « 6 · Images »." % n_fig
+                self.tabs.setCurrentIndex(5)
+            if rates:
+                msg += " %d figure(s) n'ont pas pu être produites (%s)." % (
+                    len(rates), "; ".join("%s : %s" % (a, str(b)[:80]) for a, b in rates[:2]))
+        if res.get("stopped"):
+            msg = "Arrêté — " + msg
+        QMessageBox.information(self, "Campagne", "%s\n\nRésultats dans :\n%s" % (msg, where))
+        self.lbl_state.setText("%s — %s" % (msg, where))
+
+    def resizeEvent(self, ev):
+        super().resizeEvent(ev)
+        if getattr(self, "overlay", None) is not None:
+            self.overlay.setGeometry(self.centralWidget().rect())
+
+
+def _num_or(s, default: float = 1e9) -> float:
+    try:
+        return float(str(s).strip() or default)
+    except (TypeError, ValueError):
+        return default
+
+
+def _write_sdf(mol, xyz, path: Path) -> Path:
+    """Écrit le conformère en SDF pour le moteur de docking, sans toucher à la molécule dessinée."""
+    import copy
+    m = copy.deepcopy(mol)
+    for a, p in zip(m.atoms, np.asarray(xyz, float)):
+        a.x, a.y, a.z = float(p[0]), float(p[1]), float(p[2])
+    from lilian.chem import rdkit_bridge as rb
+    path.parent.mkdir(parents=True, exist_ok=True)
+    rb.save_sdf(m, path)
+    return path
+
+
+# ---------------------------------------------------------------------------------- exécution
+class CampaignThread(QThread):
+    """Déroule la campagne hors du fil de l'interface. Les signaux sont le seul lien avec elle."""
+    log = Signal(str)
+    progress = Signal(float, str, float)
+    done = Signal(object)
+
+    def __init__(self, payload: Dict, out_dir: Path, dock: Callable, single_point: Callable,
+                 basis: str = "6-31G*"):
+        super().__init__()
+        self.payload = payload
+        self.out_dir = Path(out_dir)
+        self.dock = dock
+        self.single_point = single_point
+        self.basis = basis
+        self._stop = False
+
+    def run(self):
+        import traceback
+        from lilian.dock import qtaimmm_run as R
+        try:
+            phase = self.payload.get("phase", "qtaim")
+            camp = R.Campaign(self.payload["settings"], self.payload["receptor"],
+                              self.payload["molecules"], self.dock, self.single_point,
+                              log=self.log.emit, progress=self.progress.emit,
+                              cancel=lambda: self._stop, basis=self.basis,
+                              figures=self.payload.get("figures") if phase == "qtaim" else [],
+                              phase=phase)
+            csv_path = camp.run(self.out_dir)
+            self.done.emit({"ok": True, "csv": str(csv_path), "rows": camp.rows,
+                            "dropped": camp.dropped, "failures": camp.failures,
+                            "failed_figures": camp.failed_figures,
+                            "stopped": self._stop})
+        except Exception:
+            self.done.emit({"ok": False, "error": traceback.format_exc()})
+
+    def stop(self):
+        self._stop = True
+
+
+def _formula(els) -> str:
+    """Formule brute d'une liste de symboles : C7H9N2 plutôt qu'un nombre d'atomes.
+
+    « 31 atomes au lieu de 31 » n'apprenait rien. Une formule dit tout de suite s'il s'agit d'une autre
+    molécule, d'un hydrogène perdu ou d'un simple réordonnancement.
+    """
+    from collections import Counter
+    n = Counter(els)
+    ordre = ["C", "H"] + sorted(k for k in n if k not in ("C", "H"))
+    return "".join("%s%s" % (e, n[e] if n[e] > 1 else "") for e in ordre if n.get(e))
+
+
+# Ce que chaque figure montre, à quoi elle sert, et comment la lire. Une figure qu'on ne sait pas lire
+# ne sert à rien, et ces conventions ne sont évidentes pour personne : il faut les écrire.
+AIDE_FIGURES = {
+    "graphe": (
+        "Graphe moléculaire QTAIM",
+        "<b>Ce que c'est.</b> La carte des atomes et de ce qui les relie, vue dans le plan qui montre le "
+        "mieux le contact. Le squelette est tracé d'après les rayons covalents ; les points critiques de "
+        "la densité sont posés par-dessus.<br><br>"
+        "<b>À quoi ça sert.</b> Voir d'un coup d'œil QUELS atomes du ligand touchent QUELS résidus, et à "
+        "quel titre. C'est la figure à regarder en premier.<br><br>"
+        "<b>Comment la lire.</b> Les atomes du ligand sont gros, cerclés de noir et nommés ; ceux du site "
+        "sont petits et pâles, avec le nom de leur résidu écrit une fois (SER102, LEU55). Un trait "
+        "pointillé <b>vert</b> signale un contact qui a l'allure d'une liaison hydrogène ; un pointillé "
+        "<b>rouge</b>, un autre type de contact. La pastille au milieu du pointillé est le point de "
+        "liaison (3,−1) : c'est là que sont mesurés ρ et l'énergie reportées dans la légende.<br><br>"
+        "<b>Ce qu'elle ne dit pas.</b> Un trait n'est pas une force : il dit qu'un chemin de densité "
+        "existe. L'intensité se lit dans ρ et dans l'énergie d'Espinosa, pas dans l'épaisseur du trait."),
+    "surface": (
+        "Surface d'isodensité",
+        "<b>Ce que c'est.</b> La surface où la densité électronique vaut une valeur fixée (0,02 u.a. par "
+        "défaut), c'est-à-dire à peu près l'enveloppe de la matière.<br><br>"
+        "<b>À quoi ça sert.</b> Montrer la FORME du contact : qui s'emboîte dans quoi, sur quelle "
+        "étendue, et si le ligand est serré ou flotte.<br><br>"
+        "<b>Comment la lire.</b> Teinte froide : le site. Teinte chaude : le ligand. Là où les deux "
+        "surfaces se touchent, la couture marque l'aire de contact. Les pastilles jaunes sont les "
+        "points de liaison d'interface, chacun étiqueté par sa valeur de ρ — plus elle est grande, plus "
+        "le contact est serré.<br><br>"
+        "<b>Repère d'ordre de grandeur.</b> ρ ≈ 0,002 à 0,005 : contact faible, de type van der Waals. "
+        "0,01 à 0,03 : liaison hydrogène franche. Au-delà de 0,1 : on n'est plus dans une interaction "
+        "mais dans une liaison chimique."),
+    "densite": (
+        "Carte de densité électronique",
+        "<b>Ce que c'est.</b> ρ dans le plan du contact, en échelle logarithmique.<br><br>"
+        "<b>À quoi ça sert.</b> Voir si la densité se referme entre les deux partenaires — un pont — ou "
+        "si elle s'effondre entre eux — deux objets qui se frôlent sans se lier.<br><br>"
+        "<b>Comment la lire.</b> Rouge sombre : les noyaux. La zone pâle entre deux atomes est le col de "
+        "densité ; sa hauteur est ρ au point de liaison. L'échelle est logarithmique parce que ρ varie "
+        "d'un facteur mille entre un noyau et une interface : une échelle linéaire ne montrerait que "
+        "les noyaux."),
+    "laplacien": (
+        "Laplacien de la densité",
+        "<b>Ce que c'est.</b> ∇²ρ, la courbure de la densité, dans le même plan.<br><br>"
+        "<b>À quoi ça sert.</b> Distinguer une interaction PARTAGÉE (covalente) d'une interaction de "
+        "COUCHE FERMÉE (électrostatique, liaison hydrogène, van der Waals). C'est le critère le plus "
+        "employé de la théorie.<br><br>"
+        "<b>Comment la lire.</b> Rouge : ∇²ρ &lt; 0, la charge est concentrée — doublets libres, liaisons "
+        "covalentes. Bleu : ∇²ρ &gt; 0, la charge est dépeuplée — couches fermées. À l'interface d'un "
+        "complexe non covalent, on attend du bleu entre les partenaires ; du rouge y signalerait un "
+        "début de liaison chimique, qui mérite d'être regardé de près."),
+    "deformation": (
+        "Densité de déformation",
+        "<b>Ce que c'est.</b> ρ(complexe) − Σ ρ(atomes isolés) : ce que la formation du complexe a "
+        "déplacé, et rien d'autre.<br><br>"
+        "<b>À quoi ça sert.</b> Isoler l'effet de l'interaction. La densité totale est écrasée par les "
+        "couches de cœur, qui ne participent à rien ; la différence les élimine.<br><br>"
+        "<b>Comment la lire.</b> Les zones positives ont gagné de la densité, les négatives en ont "
+        "perdu. Un transfert de charge du site vers le ligand se voit comme un couple perte/gain de part "
+        "et d'autre du contact."),
+    "radar": (
+        "Radar comparatif",
+        "<b>Ce que c'est.</b> Les molécules de la campagne superposées sur les mêmes axes, chacune sur sa "
+        "MEILLEURE pose.<br><br>"
+        "<b>À quoi ça sert.</b> Classer, pas quantifier. On y voit tout de suite laquelle domine et sur "
+        "quel critère.<br><br>"
+        "<b>Comment le lire.</b> Chaque axe est normalisé sur l'étendue de la campagne : la forme ne "
+        "veut rien dire dans l'absolu, seulement les unes par rapport aux autres. Les axes où « moins "
+        "vaut mieux » (score de docking, énergie d'Espinosa) sont retournés, de sorte que vers "
+        "l'extérieur signifie toujours « meilleur »."),
+}
+
+
+class AideFigure(QDialog):
+    """Fiche d'explication d'une figure, ouverte par le « ? » posé à côté d'elle."""
+
+    def __init__(self, parent, cle: str):
+        super().__init__(parent)
+        titre, corps = AIDE_FIGURES.get(cle, ("Figure", "Pas d'explication pour cette figure."))
+        self.setWindowTitle(titre)
+        self.resize(620, 480)
+        v = QVBoxLayout(self)
+        lab = QLabel("<h3>%s</h3>%s" % (titre, corps))
+        lab.setWordWrap(True)
+        lab.setTextFormat(Qt.RichText)
+        zone = QScrollArea()
+        zone.setWidgetResizable(True)
+        zone.setWidget(lab)
+        v.addWidget(zone)
+        b = QPushButton("Fermer")
+        b.clicked.connect(self.accept)
+        v.addWidget(b, 0, Qt.AlignRight)
+
+
+class Gallery(QWidget):
+    """Les figures produites, VUES DANS LE LOGICIEL. Passer par l'explorateur devient facultatif.
+
+    Une campagne écrit des dizaines d'images réparties dans un dossier par pose. Les ouvrir une à une
+    dans une autre fenêtre fait perdre le fil de la comparaison, qui est pourtant tout l'objet de la
+    manœuvre. Ici, une pose se choisit à gauche, sa figure à droite, et l'image occupe la place
+    disponible.
+    """
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.rows = []
+        lay = QHBoxLayout(self)
+        gauche = QVBoxLayout()
+        gauche.addWidget(QLabel("<b>Poses</b>"))
+        self.list_poses = QListWidget()
+        self.list_poses.currentRowChanged.connect(self._pose_changee)
+        gauche.addWidget(self.list_poses, 3)
+        gauche.addWidget(QLabel("<b>Figures</b>"))
+        self.list_figs = QListWidget()
+        self.list_figs.currentRowChanged.connect(lambda *_a: self._montrer())
+        gauche.addWidget(self.list_figs, 2)
+        self.b_aide = QPushButton("?  À quoi sert cette figure")
+        self.b_aide.clicked.connect(self._aide)
+        gauche.addWidget(self.b_aide)
+        self.b_save = QPushButton("Enregistrer cette figure…")
+        self.b_save.clicked.connect(self._enregistrer)
+        gauche.addWidget(self.b_save)
+        self.b_folder = QPushButton("Ouvrir le dossier de la pose")
+        self.b_folder.clicked.connect(self._ouvrir_dossier)
+        gauche.addWidget(self.b_folder)
+        lay.addLayout(gauche, 2)
+        droite = QVBoxLayout()
+        self.view = QLabel("Aucune figure pour l'instant.")
+        self.view.setAlignment(Qt.AlignCenter)
+        self.view.setMinimumSize(420, 320)
+        self.view.setStyleSheet("background:#0e1016;border:1px solid #2b3040;border-radius:6px;"
+                                "color:#8E97A8;")
+        droite.addWidget(self.view, 1)
+        self.caption = _note("")
+        droite.addWidget(self.caption)
+        lay.addLayout(droite, 6)
+        self._courant = ""
+
+    def charger(self, rows, failed=()):
+        """Remplit la galerie depuis les lignes du tableau final."""
+        self.rows = [r for r in (rows or []) if r.get("figures") or r.get("folder")]
+        self.list_poses.clear()
+        for r in self.rows:
+            self.list_poses.addItem("%s — %s" % (r.get("molecule", "?"), r.get("pose", "?")))
+        self.manques = list(failed or [])
+        if self.rows:
+            self.list_poses.setCurrentRow(0)
+        else:
+            self.view.setText("Aucune figure pour l'instant.")
+
+    def _pose_changee(self, i):
+        self.list_figs.clear()
+        if not (0 <= i < len(self.rows)):
+            return
+        figs = self.rows[i].get("figures") or {}
+        noms = dict((k, lab) for k, lab, _n in FIGURES)
+        for key, path in figs.items():
+            if path and Path(path).exists():
+                self.list_figs.addItem(noms.get(key, key))
+                self.list_figs.item(self.list_figs.count() - 1).setData(Qt.UserRole, path)
+        if self.list_figs.count():
+            self.list_figs.setCurrentRow(0)
+        else:
+            raison = "; ".join("%s : %s" % (n, e) for n, e in self.manques[:3])
+            self.view.setText("Aucune figure pour cette pose." + ("\n" + raison if raison else ""))
+
+    def _montrer(self):
+        it = self.list_figs.currentItem()
+        if it is None:
+            return
+        self._courant = it.data(Qt.UserRole) or ""
+        pm = QPixmap(self._courant)
+        if pm.isNull():
+            self.view.setText("Image illisible : %s" % self._courant)
+            return
+        self.view.setPixmap(pm.scaled(self.view.width() - 8, self.view.height() - 8,
+                                      Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        self.caption.setText(self._courant)
+
+    def resizeEvent(self, ev):
+        super().resizeEvent(ev)
+        if self._courant:
+            self._montrer()
+
+    def _cle_courante(self) -> str:
+        i = self.list_poses.currentRow()
+        j = self.list_figs.currentRow()
+        if not (0 <= i < len(self.rows)) or j < 0:
+            return ""
+        figs = self.rows[i].get("figures") or {}
+        noms = [k for k, pth in figs.items() if pth and Path(pth).exists()]
+        return noms[j] if j < len(noms) else ""
+
+    def _aide(self):
+        cle = self._cle_courante()
+        if cle:
+            AideFigure(self, cle).exec()
+
+    def _enregistrer(self):
+        if not self._courant:
+            return
+        src = Path(self._courant)
+        dest, _f = QFileDialog.getSaveFileName(self, "Enregistrer la figure", src.name,
+                                               "Image PNG (*.png)")
+        if dest:
+            QPixmap(str(src)).save(dest)
+
+    def _ouvrir_dossier(self):
+        i = self.list_poses.currentRow()
+        if 0 <= i < len(self.rows):
+            d = self.rows[i].get("folder") or ""
+            if d:
+                QDesktopServices.openUrl(QUrl.fromLocalFile(d))
+
+
+class RunOverlay(QWidget):
+    """Écran de chargement : avancement, étape en cours, temps restant, arrêt.
+
+    Le temps restant est estimé sur le rythme réellement observé, et il est présenté comme une estimation
+    — une campagne dont les poses vont de dix secondes à dix minutes ne peut pas annoncer mieux, et une
+    minuterie fausse qui se fige est pire qu'une fourchette honnête.
+    """
+
+    stopped = Signal()
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setAutoFillBackground(True)
+        self.setStyleSheet("QWidget{background:rgba(18,20,26,238);}")
+        v = QVBoxLayout(self)
+        v.addStretch(1)
+        self.title = QLabel("Campagne QtaiM/MM")
+        self.title.setAlignment(Qt.AlignCenter)
+        self.title.setStyleSheet("color:#F2F4F8;font-size:22px;font-weight:600;background:transparent;")
+        self.step = QLabel("")
+        self.step.setAlignment(Qt.AlignCenter)
+        self.step.setWordWrap(True)
+        self.step.setStyleSheet("color:#AEB6C6;font-size:14px;background:transparent;")
+        # Cadran plutôt que barre : une barre traverse la fenêtre pour une seule information, et son
+        # extrémité est loin du texte qui dit ce qui se passe.
+        from lilian.ui.pie_progress import PieProgress
+        self.bar = PieProgress(diametre=132)
+        self.eta = QLabel("")
+        self.eta.setAlignment(Qt.AlignCenter)
+        self.eta.setStyleSheet("color:#8E97A8;font-size:13px;background:transparent;")
+        # ---- JOURNAL.
+        #
+        # Sans lui, une panne du moteur de docking ne laisse aucune trace : la campagne se termine en une
+        # seconde et le seul message visible accuse l'élagage. Ce qui se passe doit être lisible pendant
+        # que ça se passe.
+        self.log = QPlainTextEdit()
+        self.log.setReadOnly(True)
+        self.log.setMaximumHeight(170)
+        self.log.setStyleSheet("background:#11131a;color:#c9cfdd;border:1px solid #333a4a;"
+                               "border-radius:5px;font-family:Consolas,monospace;font-size:11px;")
+        self.b_stop = QPushButton("■ Arrêter")
+        self.b_stop.setObjectName("stop")
+        self.b_stop.setMinimumHeight(32)
+        self.b_stop.setMaximumWidth(200)
+        self.b_stop.clicked.connect(self._ask_stop)
+        for wgt in (self.title, self.step):
+            v.addWidget(wgt)
+        row = QHBoxLayout()
+        row.addStretch(1)
+        row.addWidget(self.bar)
+        row.addStretch(1)
+        v.addLayout(row)
+        v.addWidget(self.eta)
+        rowlog = QHBoxLayout()
+        rowlog.addStretch(1)
+        rowlog.addWidget(self.log, 6)
+        rowlog.addStretch(1)
+        v.addLayout(rowlog)
+        row2 = QHBoxLayout()
+        row2.addStretch(1)
+        row2.addWidget(self.b_stop)
+        row2.addStretch(1)
+        v.addSpacing(10)
+        v.addLayout(row2)
+        v.addStretch(1)
+
+    def _ask_stop(self):
+        self.b_stop.setEnabled(False)
+        self.b_stop.setText("arrêt demandé…")
+        self.stopped.emit()
+
+    def append(self, line: str):
+        self.log.appendPlainText(str(line))
+        sb = self.log.verticalScrollBar()
+        sb.setValue(sb.maximum())
+
+    def paintEvent(self, ev):
+        """Peint le fond à la main.
+
+        Une feuille de style ne peint PAS le fond d'une classe dérivée de QWidget : Qt ne le fait que
+        pour les widgets qu'il connaît, ou si l'on repasse par le style dans `paintEvent`. Le voile
+        restait donc transparent et le texte se lisait par-dessus le ruban de la protéine, l'un sur
+        l'autre. On peint directement, sans dépendre de la feuille de style.
+        """
+        from PySide6.QtGui import QColor, QPainter
+        q = QPainter(self)
+        q.fillRect(self.rect(), QColor(18, 20, 26, 244))
+        q.end()
+        super().paintEvent(ev)
+
+    def set_progress(self, frac: float, text: str, eta: float):
+        self.bar.setValue(max(0.0, min(1.0, frac)) * 100.0)
+        self.step.setText(text)
+        self.eta.setText("%.1f %% · %s" % (frac * 100.0, _eta_text(eta)))
+
+    def resizeEvent(self, ev):
+        super().resizeEvent(ev)
+
+
+def _eta_text(seconds: float) -> str:
+    """Temps restant en mots. Au-delà d'une heure on arrondit : annoncer « 2 h 14 min 09 s » afficherait
+    une précision que l'estimation n'a pas."""
+    if not seconds or seconds <= 0 or seconds != seconds:
+        return "estimation du temps restant en cours"
+    if seconds < 90:
+        return "environ %d s restantes" % int(seconds)
+    if seconds < 5400:
+        return "environ %d min restantes" % int(round(seconds / 60.0))
+    return "environ %d h %02d min restantes" % (int(seconds // 3600), int((seconds % 3600) // 60))

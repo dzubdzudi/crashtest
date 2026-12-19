@@ -1,0 +1,845 @@
+import sys
+from pathlib import Path
+
+from PySide6.QtCore import QSettings, Qt, QTimer
+from PySide6.QtGui import QAction, QActionGroup, QColor, QIcon, QKeySequence, QShortcut
+from PySide6.QtWidgets import (QApplication, QButtonGroup, QColorDialog, QDockWidget, QFileDialog,
+                               QHBoxLayout, QInputDialog, QListWidget, QListWidgetItem, QMainWindow,
+                               QMessageBox, QPushButton, QSplitter, QTabWidget, QVBoxLayout, QWidget)
+
+from lilian import APP_NAME, __version__, i18n
+from lilian.i18n import t
+from lilian.project import MOL_EXT
+from lilian.project2 import LilianProject
+from lilian.ui.info_dialog import InfoDialog
+from lilian.chem import edit, rdkit_bridge as rb
+from lilian.chem.sync import finish_edit, pre_state
+from lilian.chem.molecule import Molecule
+from lilian.chem.xyzio import write_xyz
+from lilian.ui import theme
+from lilian.ui.calc_panel import CalcPanel
+from lilian.engines import manager
+from lilian.ui.dock_panel import DockPanel
+from lilian.ui.md_panel import MdPanel
+from lilian.ui.engines_dialog import EnginesDialog
+from lilian.ui.project_panel import ProjectPanel
+from lilian.ui.repro_dialog import ReproDialog
+from lilian.ui.view2d import View2D
+from lilian.ui.view3d import View3D
+
+
+def asset(name: str) -> str:
+    base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[2]))
+    return str(base / "assets" / name)
+
+
+class MainWindow(QMainWindow):
+    def __init__(self):
+        super().__init__()
+        self.s = QSettings("Lilian", "Lilian")
+        i18n.set_lang(self.s.value("lang", "fr"))
+        self.project = None
+        self.ui_mode = self.s.value("ui_mode", "sombre") or "sombre"
+        self.scratch = True            # projet sans nom, dans un dossier temporaire
+        self.dirty = False             # du travail non enregistré ?
+        self.setWindowTitle(f"{APP_NAME} {__version__}")
+        self.setWindowIcon(QIcon(asset("lilian.png")))
+        self.resize(1400, 850)
+        self.setAcceptDrops(True)
+
+        default_bg = theme.BG_DEEP if self.ui_mode == "sombre" else "#FFFFFF"
+        bg = QColor(self.s.value("bg3d", default_bg))
+        self.mol = Molecule()
+        self.mol.listeners.append(self.mark_dirty)     # toute modification du dessin rend le projet « non enregistré »
+        self.view3d, self.view2d = View3D(bg, self.mol), View2D(self.mol)
+        self.split = QSplitter(Qt.Horizontal)
+        self.split.addWidget(self.view3d)
+        self.split.addWidget(self.view2d)
+        self.split.setChildrenCollapsible(False)
+
+        # Bande du haut : 3D | 2D/3D | 2D (défaut : les deux)
+        band = QWidget()
+        bl = QHBoxLayout(band)
+        bl.setContentsMargins(0, 4, 0, 4)
+        bl.addStretch()
+        self.modes = QButtonGroup(self)
+        for i, label in enumerate(("3D", "2D/3D", "2D")):
+            b = QPushButton(label)
+            b.setCheckable(True)
+            b.setMinimumWidth(90)
+            self.modes.addButton(b, i)
+            bl.addWidget(b)
+        bl.addStretch()
+        self.modes.button(1).setChecked(True)
+        self.modes.idClicked.connect(self.set_view_mode)
+
+        central = QWidget()
+        cl = QVBoxLayout(central)
+        cl.setContentsMargins(0, 0, 0, 0)
+        cl.addWidget(band)
+        cl.addWidget(self.split, 1)
+        self.setCentralWidget(central)
+
+        # Panneau projet : sessions (haut) + Results (bas), étroit
+        self.project = None
+        self.session_id = None
+        self.cur_mol_id = None
+        self._sessions = {}                 # {id de session : (molécule, id de molécule enregistrée)}
+        self.proj_panel = ProjectPanel()
+        self.proj_dock = QDockWidget("Projet", self)
+        self.proj_dock.setWidget(self.proj_panel)
+        self.proj_dock.setMinimumWidth(120)
+        self.addDockWidget(Qt.LeftDockWidgetArea, self.proj_dock)
+        self.proj_panel.session_changed.connect(self._session_changed)
+        self.proj_panel.molecule_activated.connect(self.load_molecule_id)
+        self.proj_panel.code_activated.connect(self._load_code)
+        self.proj_panel.result_activated.connect(self._reopen_result)
+
+        self.calc = CalcPanel(lambda: self.mol, lambda: self.view3d, self._workdir, self._record_result)
+        self.calc_dock = QDockWidget("Calcul", self)
+        self.calc_dock.setWidget(self.calc)
+        self.calc_dock.setMinimumWidth(380)
+        self.addDockWidget(Qt.RightDockWidgetArea, self.calc_dock)
+        self.calc_dock.hide()
+        self.dock_panel = DockPanel(lambda: self.mol, lambda: self.view3d, self._workdir, self._record_result)
+        self.dock_dock = QDockWidget("Dock", self)
+        self.dock_dock.setWidget(self.dock_panel)
+        self.dock_dock.setMinimumWidth(430)
+        self.addDockWidget(Qt.RightDockWidgetArea, self.dock_dock)
+        self.dock_dock.hide()
+        self.md_panel = MdPanel(lambda: self.mol, lambda: self.view3d, self._workdir, self._record_result)
+        from lilian.ui.nmr_panel import NmrPanel
+        self.nmr_panel = NmrPanel(lambda: self.mol, lambda: self.view3d,
+                                  lambda: self._workdir("nmr", {}), on_result=self._nmr_result)
+        self.nmr_dock = QDockWidget("RMN quantique", self)
+        self.nmr_dock.setWidget(self.nmr_panel)
+        self.nmr_dock.setMinimumWidth(430)
+        self.addDockWidget(Qt.RightDockWidgetArea, self.nmr_dock)
+        self.nmr_dock.hide()
+
+        self.md_dock = QDockWidget("MD", self)
+        self.md_dock.setWidget(self.md_panel)
+        self.md_dock.setMinimumWidth(460)
+        self.addDockWidget(Qt.RightDockWidgetArea, self.md_dock)
+        self.md_dock.hide()
+        # Refermer un panneau le remet à neuf. Le résultat du dernier calcul est déjà rangé dans l'onglet
+        # « Résultats » de la session (c'est `_record_result` qui l'y met quand le calcul se termine) ; garder en
+        # plus l'affichage précédent dans le panneau n'apporte rien et laisse croire qu'un calcul est encore en
+        # cours. On ne remet rien à zéro tant qu'un calcul tourne : refermer le panneau ne doit jamais
+        # interrompre un travail en route.
+        # NE PAS SE FIER À visibilityChanged. Qt l'émet avec False à chaque fois qu'un panneau est
+        # DÉPLACÉ — détaché, rattaché, glissé d'un bord à l'autre — et pas seulement quand on le ferme.
+        # Branché là-dessus, un simple glissement de fenêtre effaçait un calcul terminé : une carte ESP de
+        # plus de six minutes a été perdue comme ça. On écoute donc l'événement de FERMETURE, qui n'est
+        # émis que lorsqu'on clique la croix ou qu'on décoche le panneau dans le menu.
+        self._dock_panels = {}
+        for d, panel in ((self.calc_dock, self.calc), (self.dock_dock, self.dock_panel),
+                         (self.nmr_dock, self.nmr_panel), (self.md_dock, self.md_panel)):
+            self._dock_panels[d] = panel
+            d.installEventFilter(self)
+        self.build_menus()
+        self.view3d.set_gizmo_size(int(self.s.value("gizmo_size", 1)))
+        self.view3d.set_gizmo_mode(self.s.value("gizmo_mode", "move"))
+        self.view3d.on_gizmo_mode = self._gizmo_mode_from_view
+        self.view3d.on_gizmo_size = self._gizmo_size_from_view
+        self.view3d.on_ph = self.add_h_ph
+        QTimer.singleShot(0, lambda: self.resizeDocks([self.proj_dock], [175], Qt.Horizontal))   # moitié moins large
+        self._open_startup_project()
+
+    def _reopen_result(self, record: dict):
+        """Double-clic sur un résultat de l'historique : on le rouvre tel quel, sans recalculer."""
+        from PySide6.QtWidgets import QMessageBox
+        kind = (record or {}).get("kind") or ""
+        panel, dock = self.calc, self.calc_dock
+        if kind.startswith("dock") or kind == "screen":
+            panel, dock = self.dock_panel, self.dock_dock
+        elif kind.startswith("nmr"):
+            panel, dock = self.nmr_panel, self.nmr_dock
+        elif kind.startswith("md"):
+            panel, dock = self.md_panel, self.md_dock
+        dock.show()
+        dock.raise_()
+        if not hasattr(panel, "restore"):
+            return
+        why = panel.restore(record)
+        if why:
+            QMessageBox.information(self, "Rouvrir le résultat",
+                                    "Impossible de rouvrir ce calcul :\n\n%s" % why)
+
+    def eventFilter(self, obj, ev):
+        """Remet un panneau à zéro quand il est réellement FERMÉ, jamais quand il est seulement déplacé."""
+        from PySide6.QtCore import QEvent
+        if ev.type() == QEvent.Close and obj in getattr(self, "_dock_panels", {}):
+            self._dock_panels[obj].reset_panel()
+        return super().eventFilter(obj, ev)
+
+    # ---- modes d'affichage ----
+    def set_view_mode(self, i: int):
+        self.view3d.setVisible(i in (0, 1))
+        self.view2d.setVisible(i in (1, 2))
+        if i == 1:
+            self.split.setSizes([1, 1])
+
+    # ---- menus ----
+    def build_menus(self):
+        mb = self.menuBar()
+        m = mb.addMenu(t("file"))
+        m.addAction("Nouveau projet (.lilian)…", self.new_project)
+        m.addAction("Ouvrir un projet (.lilian)…", lambda: self.open_project(None))
+        self.recent_menu = m.addMenu(t("recent"))
+        self.update_recent_menu()
+        m.addSeparator()
+        m.addAction("Enregistrer le projet", self.save_project, "Ctrl+S")
+        m.addAction("Enregistrer le projet sous…", self.save_project_as, "Ctrl+Shift+S")
+        m.addSeparator()
+        m.addAction(t("new_mol"), self.new_molecule, "Ctrl+N")
+        m.addAction(t("save_mol"), self.save_current)
+        m.addAction("Ouvrir un fichier (.mol, .sdf, .xyz, .pdb, .lilian)…", self.open_any, "Ctrl+O")
+        m.addSeparator()
+        m.addAction(t("import_mol"), self.import_molecule)
+        m.addAction(t("export_xyz"), self.export_selected)
+        m.addSeparator()
+        m.addAction(t("quit"), self.close)
+
+        em = mb.addMenu(t("edit"))
+        em.addAction(t("undo"), self.mol_undo, "Ctrl+Z")
+        em.addAction(t("redo"), self.mol_redo, "Ctrl+Y")
+
+        dm = mb.addMenu("DFT")
+        dm.addAction(self.calc_dock.toggleViewAction())
+        dm.addAction("RMN quantique (GIAO) — conformères, Boltzmann, TMS…", self.quantum_nmr)
+        dm.addAction("Scan relaxé — choisir les deux atomes…", self.relaxed_scan)
+        dm.addSeparator()
+        dm.addAction("Moteurs de calcul (xtb, PySCF, docking, MD)…", lambda: EnginesDialog(self).exec())
+
+        km = mb.addMenu("Dock")
+        # ---- TROIS CHOIX, pas davantage.
+        #
+        # Le menu listait une douzaine de modes, dont la plupart ne sont que des variantes de réglage à
+        # l'intérieur du même panneau : la liste faisait hésiter avant même d'avoir commencé. Il ne reste
+        # que le choix qui compte vraiment — avec quel moteur — et la méthode poussée, qui est un travail
+        # d'une autre nature.
+        from lilian.ui.dock_panel import METAL_MODES, MODES
+        md_ok = manager.status().get("smina", False)
+        km.addAction("Vina", lambda: (self.dock_panel.set_mode(MODES[0][0]), self.dock_dock.show()))
+        a_sm = km.addAction("smina", lambda: (self.dock_panel.set_mode(
+            (METAL_MODES[0] if METAL_MODES else MODES[0][0])), self.dock_dock.show()))
+        a_sm.setEnabled(md_ok)
+        if not md_ok:
+            a_sm.setToolTip("smina est absent de cette installation — voir DFT → Moteurs de calcul…")
+        km.addSeparator()
+        a_q = km.addAction("dock QtaiM/MM", self.open_qtaimmm)
+        a_q.setToolTip("Docking puis analyse topologique de la densité sur un modèle réduit du site : "
+                       "conformères, région QM figée, descripteurs par point critique.")
+        km.addSeparator()
+        km.addAction("Interactions de la pose choisie", lambda: (self.dock_dock.show(),
+                                                                 self.dock_panel.tabs.setCurrentIndex(1)))
+        mm_ = mb.addMenu("MD")
+        from lilian.md import run as mdrun
+        for key, label, _desc in mdrun.TASKS:
+            mm_.addAction(label, lambda k=key: self._open_md(k))
+        mm_.addSeparator()
+        mm_.addAction("Panneau MD", lambda: self.md_dock.show())
+
+        sc = mb.addMenu("Screening")
+        sc.addAction("Ouvrir le criblage et le calcul de propriétés…", self.open_screening)
+
+        mb.addAction("Reproducibility", lambda: ReproDialog(self).exec())
+        la = mb.addAction("Learning")
+        la.triggered.connect(lambda: QMessageBox.information(
+            self, "Learning", "Tutoriels et fiches d'apprentissage : à venir (interface, DFT pas à pas, docking, MD…)."))
+
+        sm = mb.addMenu(t("settings"))
+        lm = sm.addMenu(t("language"))
+        g3 = QActionGroup(self)
+        for code, lab in (("fr", "Français"), ("en", "English")):
+            a = QAction(lab, self, checkable=True)
+            a.setChecked(i18n.lang() == code)
+            a.triggered.connect(lambda _=False, c=code: self.change_lang(c))
+            g3.addAction(a)
+            lm.addAction(a)
+        sm.addAction(t("bg3d"), self.pick_bg)
+        tm = sm.addMenu("Apparence")
+        g4 = QActionGroup(self)
+        g4.setExclusive(True)
+        for code, lab in (("clair", "Mode clair"), ("sombre", "Mode sombre")):
+            a = QAction(lab, self, checkable=True)
+            a.setChecked(self.ui_mode == code)
+            a.triggered.connect(lambda _=False, c=code: self.change_mode(c))
+            g4.addAction(a)
+            tm.addAction(a)
+
+        mb.addAction(t("info"), lambda: InfoDialog(self).exec())
+
+    def _open_md(self, task: str):
+        """La dynamique classique s'ouvre DIRECTEMENT en conduite par étapes.
+
+        C'est la seule façon raisonnable de mener une dynamique : on prépare, on minimise, on chauffe,
+        on équilibre, on produit — et on regarde entre chaque étape. Lancer les cinq d'un bloc, c'est
+        découvrir au bout de plusieurs heures que la préparation était fautive. Les autres tâches (SMD,
+        umbrella, PMF) restent dans le panneau latéral : elles partent d'une dynamique déjà équilibrée.
+        """
+        if task == "md":
+            self.md_panel.open_staged()
+            return
+        i = self.md_panel.task.findData(task)
+        if i >= 0:
+            self.md_panel.task.setCurrentIndex(i)
+        self.md_dock.show()
+        self.md_panel.raise_()
+
+    def open_screening(self):
+        """Le criblage s'ouvre PAR-DESSUS tout le reste : c'est un travail à part, pas un panneau de côté."""
+        from lilian.ui.screening_window import ScreeningWindow
+        if getattr(self, "_screen_win", None) is None:
+            self._screen_win = ScreeningWindow(self, self.project, self._record_result)
+        self._screen_win.set_project(self.project, self.session_id)
+        self._screen_win.showMaximized()
+        self._screen_win.raise_()
+        self._screen_win.activateWindow()
+
+    # ---- molécule courante ----
+    def _gizmo_mode_from_view(self, mode):
+        self.s.setValue("gizmo_mode", mode)
+
+    def _gizmo_size_from_view(self, n):
+        self.s.setValue("gizmo_size", n)
+
+    def add_h_ph(self):
+        if self.mol.locked:
+            self.view3d.say("Structure verrouillée : déverrouille-la pour changer les H.")
+            return
+        ph, ok = QInputDialog.getDouble(self, t("ph_h"), "pH :", 7.4, 0.0, 14.0, 1)
+        if not ok or not self.mol.atoms:
+            return
+        m = self.mol
+        pre = pre_state(m)
+        m.push_undo()
+        edit.add_all_h(m)
+        log = rb.protonate_ph(m, ph) if rb.HAS_RDKIT else []
+        finish_edit(m, pre, layout2d=False, relax3d=True)
+        self.view3d.say(f"pH {ph:g} : " + ("; ".join(log) if log else "aucun groupe ionisable modifié"), 9000)
+
+    def quantum_nmr(self):
+        """Ouvre le panneau RMN à droite. Le calcul se lance depuis le panneau, avec sa barre d'avancement."""
+        if not self.mol.atoms:
+            self.view3d.say("Dessine d'abord une molécule.")
+            return
+        self.nmr_dock.show()
+        self.nmr_dock.raise_()
+        self.nmr_panel.raise_()
+
+    def relaxed_scan(self):
+        """Scan relaxé depuis le menu DFT : ouvre le panneau de calcul et demande les deux atomes."""
+        if not self.mol.atoms:
+            self.view3d.say("Dessine d'abord une molécule.")
+            return
+        self.calc_dock.show()
+        self.calc.raise_()
+        self.calc.begin_scan_pick()
+
+    def _nmr_result(self, res):
+        try:
+            self._record_result("nmr", "RMN quantique (GIAO)",
+                                {"level": res.get("level"), "solvent": res.get("solvent")},
+                                {"n": len(res.get("preds") or []), "reference": res.get("reference_how")},
+                                "", "")
+        except Exception:
+            pass
+
+    def _locked_msg(self) -> bool:
+        if self.mol.locked:
+            self.view3d.say("Structure verrouillée : déverrouille-la pour annuler / rétablir.")
+            return True
+        return False
+
+    def mol_undo(self):
+        if not self._locked_msg():
+            self.mol.undo()
+
+    def mol_redo(self):
+        if not self._locked_msg():
+            self.mol.redo()
+
+    def set_current(self, mol):
+        self.cur_mol_id = None
+        self.mol = mol
+        # L'écouteur « projet non enregistré » suit la molécule courante : sans cela, charger ou créer une molécule
+        # décrochait la détection et on pouvait fermer le logiciel en perdant tout, sans question.
+        if self.mark_dirty not in mol.listeners:
+            mol.listeners.append(self.mark_dirty)
+        self.view3d.set_molecule(mol)
+        self.view2d.set_molecule(mol)
+
+    def new_molecule(self):
+        self.set_current(Molecule())
+
+    def change_lang(self, code):
+        self.s.setValue("lang", code)
+        QMessageBox.information(self, APP_NAME, t("restart"))
+
+    def change_mode(self, mode: str):
+        """Bascule clair / sombre. Le mode clair rend l'apparence d'avant l'étape 17."""
+        self.ui_mode = mode
+        self.s.setValue("ui_mode", mode)
+        app = QApplication.instance()
+        if app is not None:
+            theme.apply(app, mode)
+        # le fond des vues suit le mode, sauf si l'utilisateur a choisi sa propre couleur
+        if not self.s.value("bg3d_custom", False, type=bool):
+            bg = QColor(theme.BG_DEEP if mode == "sombre" else "#FFFFFF")
+            self.view3d.set_background(bg)
+            self.s.setValue("bg3d", bg.name())
+            self.view2d.update()
+        self.statusBar().showMessage("Mode %s." % mode, 4000)
+
+    def pick_bg(self):
+        c = QColorDialog.getColor(self.view3d.bg, self)
+        if c.isValid():
+            self.view3d.set_background(c)
+            self.s.setValue("bg3d", c.name())
+            self.s.setValue("bg3d_custom", True)   # couleur choisie à la main : le mode ne l'écrasera plus
+
+    # ---- projets ----
+    # ---- projet .lilian, sessions, molécules, résultats ----
+    def _default_project_path(self) -> Path:
+        docs = Path.home() / "Documents" / "Lilian"
+        try:
+            docs.mkdir(parents=True, exist_ok=True)
+            return docs / "Projet.lilian"
+        except OSError:
+            return Path.home() / "Projet.lilian"
+
+    def _open_startup_project(self):
+        """Au démarrage : un brouillon VIDE, pas le dessin de la dernière fois.
+
+        Le travail précédent n'est pas perdu pour autant — il est dans son fichier `.lilian`, qui se retrouve dans
+        « Fichier → Récents ». Ouvrir le logiciel sur le dessin de la veille empêchait de commencer quelque chose de
+        neuf sans tout effacer d'abord, et faisait écrire par-dessus un projet sans s'en rendre compte.
+        """
+        self._new_scratch()
+
+    def _new_scratch(self):
+        """Projet brouillon dans un dossier temporaire : aucun fichier n'est créé chez l'utilisateur avant qu'il
+        n'enregistre. `self.scratch` retient qu'il n'a pas encore de nom."""
+        import tempfile
+        try:
+            d = Path(tempfile.mkdtemp(prefix="lilian_"))
+            self._set_project(LilianProject.create(d / "Sans titre.lilian", "Sans titre"), remember=False)
+            self.scratch = True
+            self.dirty = False
+            self.setWindowTitle(f"{APP_NAME} {__version__} — Sans titre")
+        except Exception as e:
+            QMessageBox.warning(self, APP_NAME, f"Projet de travail impossible : {e}")
+            self._set_project(None)
+
+    # ------------------------------------------------------------ enregistrement du projet
+    def mark_dirty(self, *_):
+        """Appelé à chaque modification du dessin ou à chaque résultat ajouté."""
+        if not self.dirty:
+            self.dirty = True
+            self._update_title()
+
+    def _update_title(self):
+        name = "Sans titre" if self.scratch else (self.project.name if self.project else "")
+        self.setWindowTitle(f"{APP_NAME} {__version__} — {name}" + (" •" if self.dirty else ""))
+
+    def save_project(self) -> bool:
+        """Enregistre tout le projet. Un brouillon demande d'abord où aller."""
+        if self.project is None:
+            return False
+        self._save_session_state()
+        if self.scratch:
+            return self.save_project_as()
+        try:
+            self.project.commit()
+        except Exception as e:
+            QMessageBox.warning(self, APP_NAME, f"Enregistrement impossible : {e}")
+            return False
+        self.dirty = False
+        self._update_title()
+        self.statusBar().showMessage("Projet enregistré : %s" % self.project.path, 6000)
+        return True
+
+    def save_project_as(self) -> bool:
+        """« Enregistrer sous » : copie le fichier `.lilian` complet — sessions, molécules, résultats — à l'endroit
+        choisi, puis continue de travailler dedans."""
+        import shutil
+        start = str(Path.home() / "Documents" / ((self.project.name if self.project else "Projet") + ".lilian"))
+        f, _ = QFileDialog.getSaveFileName(self, "Enregistrer le projet", start, "Projet Lilian (*.lilian)")
+        if not f:
+            return False
+        if not f.lower().endswith(".lilian"):
+            f += ".lilian"
+        try:
+            self._save_session_state()
+            self.project.commit()
+            src = Path(self.project.path)
+            self.project.close()
+            shutil.copy2(src, f)
+            self._set_project(LilianProject.open(f))
+            self.scratch = False
+            self.dirty = False
+            self._update_title()
+            self.statusBar().showMessage("Projet enregistré : %s" % f, 6000)
+            return True
+        except Exception as e:
+            QMessageBox.warning(self, APP_NAME, f"Enregistrement impossible : {e}")
+            return False
+
+    def _set_project(self, proj, remember: bool = True):
+        if self.project is not None:
+            try:
+                self.project.close()
+            except Exception:
+                pass
+        self.project = proj
+        self.cur_mol_id = None
+        self._sessions = {}
+        if proj:
+            self.scratch = False
+            if remember:
+                self.s.setValue("last_project", str(proj.path))
+            if remember:
+                rec = [r for r in self.s.value("recent", []) or [] if r != str(proj.path)]
+                self.s.setValue("recent", ([str(proj.path)] + rec)[:8])
+                self.update_recent_menu()
+        self.proj_panel.set_project(proj)
+        self.session_id = self.proj_panel.session_id
+        if self.session_id is not None:
+            self._load_session_state(self.session_id)
+        self.setWindowTitle(f"{APP_NAME} {__version__}" + (f" — {proj.name}" if proj else ""))
+
+    # ---- sessions : chaque session est un onglet indépendant (sa propre molécule à l'écran)
+    def _save_session_state(self):
+        """Mémorise la molécule affichée dans la session courante (en mémoire et dans le fichier .lilian)."""
+        if self.session_id is None:
+            return
+        self._sessions[self.session_id] = (self.mol, self.cur_mol_id)
+        if not self.project:
+            return
+        try:
+            if self.mol.atoms:
+                text, fmt = self._molecule_text()
+                self.project.set_draft(self.session_id, text, fmt, self.cur_mol_id)
+            else:
+                self.project.clear_draft(self.session_id)
+        except Exception:
+            pass                                    # un brouillon illisible ne doit jamais bloquer le changement d'onglet
+
+    def _load_session_state(self, sid: int):
+        """Remet à l'écran la molécule de la session demandée ; écran vide si la session n'a rien."""
+        if sid in self._sessions:
+            mol, mol_id = self._sessions[sid]
+            self.set_current(mol)
+            self.cur_mol_id = mol_id
+            return
+        mol, mol_id = Molecule(), None
+        d = self.project.draft(sid) if self.project else None
+        if d:
+            try:
+                import tempfile
+                f = Path(tempfile.mkdtemp()) / f"draft.{d['fmt']}"
+                f.write_text(d["data"], encoding="utf-8")
+                mol = rb.read_molecule(f)
+                mol_id = d.get("current_mol")
+            except Exception:
+                mol, mol_id = Molecule(), None
+        self.set_current(mol)
+        self.cur_mol_id = mol_id
+        self._sessions[sid] = (self.mol, self.cur_mol_id)
+
+    def _session_changed(self, sid: int):
+        if sid == self.session_id:
+            return
+        self._save_session_state()
+        self.session_id = sid
+        self._load_session_state(sid)
+        self.calc.reset_results()
+        self.statusBar().showMessage(f"Session « {self._session_name(sid)} » : les molécules et les résultats sont propres "
+                                     f"à cette session.", 6000)
+
+    def _session_name(self, sid: int) -> str:
+        if not self.project:
+            return ""
+        r = self.project.session(sid)
+        return r["name"] if r else ""
+
+    def new_project(self):
+        f, _ = QFileDialog.getSaveFileName(self, "Nouveau projet Lilian", str(Path.home() / "Documents" / "Projet.lilian"),
+                                           "Projet Lilian (*.lilian)")
+        if not f:
+            return
+        try:
+            self._set_project(LilianProject.create(f))
+        except Exception as e:
+            QMessageBox.warning(self, APP_NAME, str(e))
+
+    def open_project(self, path=None):
+        path = path or QFileDialog.getOpenFileName(self, "Ouvrir un projet Lilian", str(Path.home() / "Documents"),
+                                                   "Projet Lilian (*.lilian)")[0]
+        if not path:
+            return
+        try:
+            self._set_project(LilianProject.open(path))
+        except Exception as e:
+            QMessageBox.warning(self, APP_NAME, str(e))
+
+    def update_recent_menu(self):
+        self.recent_menu.clear()
+        for r in self.s.value("recent", []) or []:
+            self.recent_menu.addAction(r, lambda r=r: self.open_project(r))
+
+    def _molecule_text(self):
+        """(texte, format) de la molécule courante : SDF 3D si RDKit, sinon XYZ."""
+        m = self.mol
+        if rb.HAS_RDKIT:
+            import tempfile
+            fd = Path(tempfile.mkdtemp()) / "m.sdf"
+            rb.save_sdf(m, fd)
+            return fd.read_text(encoding="utf-8", errors="replace"), "sdf"
+        return write_xyz([(a.el, a.x, a.y, a.z) for a in m.atoms], m.name or m.formula()), "xyz"
+
+    def save_current(self):
+        m = self.mol
+        if not m.atoms or not self.project:
+            return
+        try:
+            text, fmt = self._molecule_text()
+        except Exception as e:
+            QMessageBox.warning(self, APP_NAME, str(e))
+            return
+        if self.cur_mol_id:
+            self.project.save_molecule(self.session_id, m.name or m.formula(), text, fmt, self.cur_mol_id)
+        else:
+            name, ok = QInputDialog.getText(self, t("save_mol"), t("name"), text=m.name or m.formula())
+            if not ok or not name.strip():
+                return
+            m.name = name.strip()
+            self.cur_mol_id = self.project.save_molecule(self.session_id, m.name, text, fmt)
+        self.proj_panel.refresh()
+
+    def load_molecule_id(self, mol_id: int):
+        row = self.project.load_molecule(mol_id) if self.project else None
+        if not row:
+            return
+        import tempfile
+        name, fmt, data = row
+        f = Path(tempfile.mkdtemp()) / f"{name}.{fmt}"
+        f.write_text(data, encoding="utf-8")
+        try:
+            mol = rb.read_molecule(f)
+        except Exception as e:
+            QMessageBox.warning(self, APP_NAME, f"{name}\n{e}")
+            return
+        mol.name = name
+        self.set_current(mol)
+        self.cur_mol_id = mol_id
+
+    OPEN_FILTER = ("Tous les fichiers compris (*.lilian *.mol *.sdf *.xyz *.pdb *.mol2 *.cif);;"
+                   "Projet Lilian (*.lilian);;MDL molfile (*.mol);;SDF (*.sdf);;XYZ (*.xyz);;PDB (*.pdb);;"
+                   "Mol2 (*.mol2);;CIF (*.cif);;Tous (*)")
+
+    def open_any(self, path: str = ""):
+        """Une seule entrée pour tout ouvrir : un .lilian ouvre le projet, les autres formats la molécule."""
+        if not path:
+            path, _ = QFileDialog.getOpenFileName(self, "Ouvrir un fichier", str(Path.home()), self.OPEN_FILTER)
+        if not path:
+            return
+        p = Path(path)
+        if p.suffix.lower() == ".lilian":
+            self.open_project(str(p))
+            return
+        self.open_molecule_file(p)
+
+    def open_molecule_file(self, p: Path):
+        """Charge une molécule à l'écran dans la session courante et l'ajoute à la session du projet."""
+        try:
+            mol = rb.read_molecule(p)
+        except Exception as e:
+            QMessageBox.warning(self, APP_NAME, f"{p.name}\n{e}")
+            return
+        mol.name = mol.name or p.stem
+        self.set_current(mol)
+        if self.project and self.session_id is not None:
+            try:
+                self.cur_mol_id = self.project.save_molecule(
+                    self.session_id, mol.name, p.read_text(encoding="utf-8", errors="replace"),
+                    p.suffix.lower().lstrip("."))
+                self.proj_panel.refresh()
+            except Exception:
+                pass
+        self._save_session_state()
+        self.view3d.say(f"{p.name} ouvert dans la session « {self._session_name(self.session_id)} ».", 6000)
+
+    def import_molecule(self):
+        if not self.project:
+            return
+        exts = " ".join("*" + e for e in sorted(MOL_EXT))
+        files, _ = QFileDialog.getOpenFileNames(self, t("import_mol"), "", f"Molécules ({exts})")
+        self._import(files)
+
+    def _import(self, files):
+        for f in files:
+            p = Path(f)
+            try:
+                self.project.save_molecule(self.session_id, p.stem, p.read_text(encoding="utf-8", errors="replace"),
+                                           p.suffix.lower().lstrip("."))
+            except Exception as e:
+                QMessageBox.warning(self, APP_NAME, f"{f}\n{e}")
+        self.proj_panel.refresh()
+
+    def export_selected(self):
+        if not self.mol.atoms:
+            return
+        dest, _ = QFileDialog.getSaveFileName(self, t("export_xyz"), (self.mol.name or self.mol.formula()) + ".xyz",
+                                              "XYZ (*.xyz);;SDF (*.sdf)")
+        if not dest:
+            return
+        try:
+            if dest.lower().endswith(".sdf"):
+                rb.save_sdf(self.mol, dest)
+            else:
+                Path(dest).write_text(write_xyz([(a.el, a.x, a.y, a.z) for a in self.mol.atoms], self.mol.name or ""),
+                                      encoding="utf-8")
+        except Exception as e:
+            QMessageBox.warning(self, APP_NAME, str(e))
+
+    def open_qtaimmm(self):
+        """Ouvre la fenêtre de docking QtaiM/MM, en lui donnant la molécule dessinée."""
+        from lilian.ui.qtaimmm_window import QtaimMmWindow
+        if getattr(self, "_qtaimmm", None) is None:
+            self._qtaimmm = QtaimMmWindow(self, get_mol=lambda: self.mol)
+        self._qtaimmm.show()
+        self._qtaimmm.raise_()
+        self._qtaimmm.activateWindow()
+
+    def _workdir(self, label, params):
+        """Dossier du calcul : dans le dossier du projet (« .lilian.files ») sinon dossier temporaire."""
+        import tempfile
+        if self.project:
+            return self.project.new_run_dir(label)
+        return Path(tempfile.mkdtemp(prefix="lilian_" + label + "_"))
+
+    def _record_result(self, kind, title, params, summary, code, folder):
+        if self.project and self.session_id:
+            self.project.add_result(self.session_id, kind, title, params, summary, code, str(folder))
+            self.proj_panel._fill_results()
+            self.mark_dirty()              # un résultat de plus à ne pas perdre
+
+    def _load_code(self, code):
+        try:
+            self.calc.apply_code(code)
+            self.calc_dock.show()
+        except Exception as e:
+            QMessageBox.information(self, "Code de calcul", str(e))
+
+    def closeEvent(self, e):
+        """Demande ce qu'on fait du travail en cours avant de fermer.
+
+        Raccourcis : <b>Entrée</b> enregistre puis quitte, <b>Suppr</b> quitte sans enregistrer, <b>Échap</b> annule
+        la fermeture. Rien n'est jeté par inadvertance, et rien n'est écrit sans qu'on l'ait demandé.
+        """
+        if self.dirty and self.project is not None:
+            box = QMessageBox(self)
+            box.setWindowTitle(APP_NAME)
+            box.setIcon(QMessageBox.Question)
+            box.setTextFormat(Qt.RichText)
+            box.setText("<b>Le projet n'est pas enregistré.</b>")
+            box.setInformativeText(
+                ("Il n'a pas encore de fichier : il faudra choisir où le mettre.<br><br>" if self.scratch else
+                 "Fichier : %s<br><br>" % self.project.path)
+                + "<b>Entrée</b> : enregistrer et quitter &nbsp;·&nbsp; <b>Suppr</b> : quitter sans enregistrer "
+                  "&nbsp;·&nbsp; <b>Échap</b> : annuler")
+            b_save = box.addButton("Enregistrer et quitter", QMessageBox.AcceptRole)
+            b_drop = box.addButton("Quitter sans enregistrer", QMessageBox.DestructiveRole)
+            b_cancel = box.addButton("Annuler", QMessageBox.RejectRole)
+            box.setDefaultButton(b_save)                 # Entrée
+            box.setEscapeButton(b_cancel)                # Échap
+            QShortcut(QKeySequence(Qt.Key_Delete), box, b_drop.click)
+            box.exec()
+            clicked = box.clickedButton()
+            if clicked is b_cancel:
+                e.ignore()
+                return
+            if clicked is b_save and not self.save_project():
+                e.ignore()                               # l'enregistrement a échoué ou a été annulé
+                return
+        self._save_session_state()
+        if self.project:
+            try:
+                self.project.close()
+            except Exception:
+                pass
+        super().closeEvent(e)
+
+    # ---- glisser-déposer ----
+    def dragEnterEvent(self, e):
+        if e.mimeData().hasUrls():
+            e.acceptProposedAction()
+
+    def dropEvent(self, e):
+        files = [u.toLocalFile() for u in e.mimeData().urls()]
+        for f in files:
+            if Path(f).suffix.lower() == ".lilian":
+                self.open_project(f)
+                return
+        mols = [f for f in files if Path(f).suffix.lower() in MOL_EXT]
+        if len(mols) == 1:
+            self.open_molecule_file(Path(mols[0]))
+        elif mols and self.project:
+            self._import(mols)
+
+
+def install_error_reporter():
+    """Fait remonter les erreurs Python qui surviennent DANS un bouton ou un menu.
+
+    Qt attrape les exceptions levées à l'intérieur d'un slot, les écrit sur la sortie d'erreur — invisible
+    dans une application empaquetée — et continue. Le bouton paraît alors simplement inerte, sans le moindre
+    message : c'est exactement ce qui est arrivé au bouton « Lancer » du redocking, où une référence à un
+    widget détruit levait une exception à chaque clic. Désormais, l'erreur est affichée, et écrite dans un
+    fichier à côté des réglages pour qu'on puisse la copier.
+    """
+    import traceback
+    from PySide6.QtWidgets import QMessageBox
+
+    seen = set()
+
+    def hook(kind, value, tb):
+        text = "".join(traceback.format_exception(kind, value, tb))
+        key = text.strip().splitlines()[-1] if text.strip() else str(value)
+        sys.__excepthook__(kind, value, tb)
+        try:
+            d = Path(QStandardPaths.writableLocation(QStandardPaths.AppDataLocation)) / "Lilian"
+            d.mkdir(parents=True, exist_ok=True)
+            with open(d / "erreurs.log", "a", encoding="utf-8") as fh:
+                fh.write("\n" + "-" * 70 + "\n" + text)
+        except Exception:
+            pass
+        if key in seen:                     # une erreur qui se répète à chaque image ne doit pas noyer l'écran
+            return
+        seen.add(key)
+        try:
+            box = QMessageBox()
+            box.setIcon(QMessageBox.Warning)
+            box.setWindowTitle("Lilian — erreur interne")
+            box.setText("Une action n'a pas pu aboutir.\n\n%s" % key)
+            box.setDetailedText(text)
+            box.exec()
+        except Exception:
+            pass
+
+    sys.excepthook = hook
+
+
+def run():
+    app = QApplication(sys.argv)
+    from lilian.ui import wheel
+    wheel.install(app)          # la molette défile, elle ne change plus un réglage au survol
+    install_error_reporter()
+    app.setApplicationName(APP_NAME)
+    mode = QSettings("Lilian", "Lilian").value("ui_mode", "sombre") or "sombre"
+    theme.apply(app, mode)               # couleurs reprises de la version Android de Lilian
+    w = MainWindow()
+    w.show()
+    sys.exit(app.exec())
