@@ -115,6 +115,49 @@ INSPIRED: List[Tuple[str, str]] = [
 # ----------------------------------------------------------------------------- journal des versions
 CHANGELOG: List[Release] = [
     Release(
+        "0.35.0", "2026-12-19", "Occlusion des orbitales, MD qui dit qui a lâché, graphe QTAIM en 3D",
+        added=[
+            "<b>Vue 3D du graphe QTAIM.</b> La région QM, ses noyaux, ses points critiques et ses "
+            "contacts, qu'on tourne à la souris jusqu'à l'angle qui dit quelque chose — puis un bouton "
+            "refait la figure 2D <b>sous cet angle</b>. Un graphe projeté superpose des atomes, et le "
+            "plan calculé automatiquement est le moins mauvais en moyenne, pas celui qui montre le "
+            "contact dont on veut parler. Rien n'a été ajouté au moteur 3D : les points critiques sont "
+            "des atomes fictifs à couleur imposée, les contacts des liaisons ordinaires.",
+            "<b>Le graphe QTAIM se personnalise.</b> Une case par famille — points de liaison, de "
+            "cycle, de cage, de noyau, contacts, liaisons H, squelette, noms de résidus, lettres, "
+            "légende. Un graphe d'interface porte vite deux cents points critiques dont la plupart ne "
+            "disent rien du contact étudié ; les masquer est la seule façon de le rendre lisible.",
+            "<b>Les atomes du site sont en vert, d'autant plus foncé que l'élément est "
+            "électronégatif</b>, avec sa lettre écrite dessus. Ils étaient tous du même gris : on ne "
+            "pouvait pas dire si un contact touchait un carbone ou un oxygène sans revenir au tableau.",
+            "<b>La légende est sortie du cadre</b>, dans sa propre bande, et dit explicitement à quoi "
+            "correspond chaque pastille — rouge, orange, bleue, grise — avec le nombre de points de "
+            "chaque sorte. Posée sur le dessin, elle cachait toujours quelque chose.",
+            "<b>Démarrage progressif de la dynamique moléculaire.</b> La température monte en six "
+            "paliers pendant que les atomes lourds du soluté sont tenus par un ressort qu'on desserre "
+            "à chaque palier. Réglage « Démarrage progressif » ; à faux, on retrouve le départ direct.",
+        ],
+        fixed=[
+            "<b>Un atome placé devant une orbitale ne la laisse plus passer.</b> Deux causes se "
+            "cumulaient. La plage de profondeur était tirée des seuls lobes : un atome plus proche que "
+            "le lobe le plus proche tombait devant le plan avant et se faisait découper, n'écrivant "
+            "donc aucune profondeur — mesuré, cinq atomes sur neuf dans un cas ordinaire. Et "
+            "l'occulteur était un disque plat posé à la profondeur du CENTRE de l'atome : tout lobe "
+            "passant dans la moitié avant de la boule franchissait le test et se dessinait par-dessus. "
+            "L'occulteur est désormais une vraie sphère, et les atomes entrent dans la plage.",
+            "<b>« Particle coordinate is NaN » nomme maintenant l'atome.</b> L'énergie est regardée "
+            "entre deux morceaux de pas : elle cesse d'être finie avant que le moteur ne s'en "
+            "aperçoive, et le dernier état sain est encore en main. Lilian y relit les forces et dit "
+            "quels atomes sont les plus sollicités, de quels résidus, et à quelle distance est leur "
+            "voisin le plus proche — avec les trois causes habituelles, dans l'ordre.",
+            "<b>Les figures QTAIM sont produites en trois processus au lieu d'un.</b> Un arrêt du "
+            "système juste après le graphe emportait les quatre autres figures, qui n'avaient pourtant "
+            "pas commencé. Le graphe, la surface et les trois cartes ont chacun leur processus ; une "
+            "chute ne coûte plus que son groupe. Vérifié en tuant volontairement un groupe : quatre "
+            "figures sur cinq survivent.",
+        ],
+    ),
+    Release(
         "0.34.0", "2026-12-19", "Orbitales : plus de tri, plus de triangles. Deux arrêts brutaux corrigés",
         added=[
             "<b>Pré-passe de profondeur pour les surfaces translucides.</b> L'ordre dans lequel les "

@@ -465,19 +465,170 @@ def reporters(sim, tag, interval):
                                            potentialEnergy=True, speed=True, separator=" | "))
 
 
+def expliquer_explosion(sim, pos_ok, label, done):
+    """Nomme les atomes sur lesquels la force s'emballe, au lieu de rendre une trace de mille lignes.
+
+    « Particle coordinate is NaN » ne dit rien d'utile : ni où, ni pourquoi. Or au pas d'avant, tout
+    était encore fini, et les forces y disent déjà tout — une force de plusieurs millions de kJ/mol/nm
+    sur un atome donné, c'est lui qu'il faut regarder. On remet donc le système dans son dernier état
+    sain et on lit les forces qui y régnaient.
+    """
+    import numpy as _np
+    detail = ""
+    try:
+        sim.context.setPositions(pos_ok)
+        f = sim.context.getState(getForces=True).getForces(asNumpy=True).value_in_unit(
+            unit.kilojoule_per_mole / unit.nanometer)
+        g = _np.linalg.norm(_np.asarray(f, float), axis=1)
+        atomes = list(sim.topology.atoms())
+        pos = _np.asarray(pos_ok.value_in_unit(unit.nanometer), float)
+        lignes = []
+        for i in _np.argsort(g)[::-1][:5]:
+            i = int(i)
+            a = atomes[i]
+            el = a.element.symbol if a.element is not None else "?"
+            # Le voisin le plus proche : deux atomes qui se touchent sont la cause la plus fréquente.
+            d = _np.linalg.norm(pos - pos[i], axis=1)
+            d[i] = 1e9
+            j = int(_np.argmin(d))
+            b = atomes[j]
+            lignes.append("    %s (%s) de %s%s — force %.3g kJ/mol/nm, voisin le plus proche %s de "
+                          "%s%s à %.3f Å"
+                          % (a.name, el, a.residue.name, a.residue.id, g[i], b.name,
+                             b.residue.name, b.residue.id, d[j] * 10.0))
+        if lignes:
+            detail = "\n  Atomes les plus sollicités au dernier pas sain :\n" + "\n".join(lignes)
+    except Exception as e:
+        detail = "\n  (les forces du dernier état sain n'ont pas pu être relues : %s)" % e
+    return ("la simulation a divergé pendant « %s », au pas %d : une coordonnée est devenue NaN.%s\n"
+            "  Quand une force atteint quelques millions de kJ/mol/nm, c'est presque toujours l'une de "
+            "ces trois causes, dans cet ordre : deux atomes superposés (regarde la distance au voisin "
+            "ci-dessus — en dessous de 0,8 Å, c'est elle) ; un ligand mal paramétré, dont les ordres de "
+            "liaison ou la charge nette sont faux (donne son SMILES dans les réglages pour lever le "
+            "doute) ; un pas de temps trop grand pour les contraintes choisies (2 fs demande que les "
+            "liaisons avec l'hydrogène soient contraintes, ou bien la répartition de masse des "
+            "hydrogènes)." % (label, done, detail))
+
+
 def run_steps(sim, n, label, chunks=50):
-    """Avance la simulation en morceaux pour que la barre d'avancement bouge et que Stop réponde."""
+    """Avance la simulation en morceaux pour que la barre d'avancement bouge et que Stop réponde.
+
+    ET POUR SURVEILLER. Entre deux morceaux, on regarde si l'énergie est encore finie. Elle cesse de
+    l'être un morceau avant que le moteur ne s'en aperçoive, et l'état d'avant est encore en main :
+    c'est le seul moment où l'on peut dire QUEL atome a lâché.
+    """
+    import math as _math
     step = max(1, n // chunks)
     done = 0
     t0 = time.time()
+    surveille = bool(S.get("watch_blowup", True))
+    pos_ok = None
+    if surveille:
+        try:
+            pos_ok = sim.context.getState(getPositions=True).getPositions(asNumpy=True)
+        except Exception:
+            surveille = False
     while done < n:
         k = min(step, n - done)
-        sim.step(k)
+        try:
+            sim.step(k)
+        except Exception as e:
+            if surveille and pos_ok is not None and "NaN" in str(e):
+                raise RuntimeError(expliquer_explosion(sim, pos_ok, label, done))
+            raise
         done += k
+        if surveille:
+            try:
+                ener = sim.context.getState(getEnergy=True).getPotentialEnergy().value_in_unit(KJ)
+            except Exception:
+                ener = 0.0
+            if not _math.isfinite(ener) or abs(ener) > 1e12:
+                raise RuntimeError(expliquer_explosion(sim, pos_ok, label, done))
+            try:
+                pos_ok = sim.context.getState(getPositions=True).getPositions(asNumpy=True)
+            except Exception:
+                pass
         el = time.time() - t0
         rest = el / max(1, done) * (n - done)
         progress(done, n, "%s : %d/%d pas (reste ≈ %.0f s)" % (label, done, n, rest))
     return sim
+
+
+def chauffage_progressif(sim, system, label="chauffage"):
+    """Monte en température par paliers, le soluté d'abord retenu, puis relâché.
+
+    POURQUOI CE N'EST PAS UN LUXE. Une structure qui sort de minimisation est au fond d'un puits, mais
+    elle y est IMMOBILE. Lui donner d'un coup les vitesses de 300 K revient à lâcher tout le système à
+    pleine énergie cinétique à l'instant zéro : une chaîne latérale un peu tendue, un ligand dont un
+    angle est mal paramétré, et le pas suivant envoie un atome à l'autre bout de la boîte. La
+    minimisation, elle, n'avait rien vu — elle descend, elle ne secoue pas. C'est très exactement le
+    cas où tout passe jusqu'à la production, qui lâche.
+
+    On monte donc par paliers, en tenant d'abord les atomes lourds du soluté par un ressort qu'on
+    desserre à chaque palier. Le solvant s'organise autour pendant que le soluté bouge peu, et quand
+    on relâche, plus rien n'est tendu. C'est le protocole ordinaire de toute étude de dynamique ; il
+    coûte quelques picosecondes.
+
+    Réglage `soft_start` : à faux, on retrouve le départ brutal d'avant. Le chercheur décide.
+    """
+    if not S.get("soft_start", True):
+        sim.context.setVelocitiesToTemperature(float(S["temperature"]) * unit.kelvin,
+                                               int(S["seed"]) & 0x7FFFFFFF)
+        return
+    T = float(S["temperature"])
+    try:
+        pos = sim.context.getState(getPositions=True).getPositions(asNumpy=True)
+        nm = pos.value_in_unit(unit.nanometer)
+        periodique = bool(system.usesPeriodicBoundaryConditions())
+        expr = ("k*periodicdistance(x,y,z,x0,y0,z0)^2" if periodique
+                else "k*((x-x0)^2+(y-y0)^2+(z-z0)^2)")
+        ressort = mm.CustomExternalForce(expr)
+        ressort.addGlobalParameter("k", 1000.0)
+        for nom in ("x0", "y0", "z0"):
+            ressort.addPerParticleParameter(nom)
+        solvant = {"HOH", "WAT", "TIP3", "SOL", "NA", "CL", "K", "MG", "ZN", "IONS"}
+        tenus = 0
+        for a in sim.topology.atoms():
+            if a.residue.name.strip().upper() in solvant:
+                continue
+            if a.element is not None and a.element.symbol == "H":
+                continue
+            ressort.addParticle(int(a.index), [float(nm[a.index][0]), float(nm[a.index][1]),
+                                               float(nm[a.index][2])])
+            tenus += 1
+        if tenus == 0:
+            sim.context.setVelocitiesToTemperature(T * unit.kelvin, int(S["seed"]) & 0x7FFFFFFF)
+            return
+        idx = system.addForce(ressort)
+        sim.context.reinitialize(preserveState=True)
+    except Exception as e:
+        log("retenues impossibles (%s) : départ direct à %.0f K" % (e, T))
+        sim.context.setVelocitiesToTemperature(T * unit.kelvin, int(S["seed"]) & 0x7FFFFFFF)
+        return
+    log("%s progressif : %d atomes lourds du soluté retenus, relâchés en 6 paliers" % (label, tenus))
+    paliers = 6
+    dt = float(S["timestep_fs"])
+    par_palier = max(100, int(2000.0 / max(0.1, dt)))      # 2 ps par palier
+    sim.context.setVelocitiesToTemperature(max(10.0, T / paliers) * unit.kelvin,
+                                           int(S["seed"]) & 0x7FFFFFFF)
+    try:
+        for i in range(paliers):
+            Ti = T * (i + 1) / paliers
+            try:
+                sim.integrator.setTemperature(Ti * unit.kelvin)
+            except Exception:
+                pass                                        # Verlet n'a pas de température
+            sim.context.setParameter("k", 1000.0 * (1.0 - i / float(paliers)))
+            run_steps(sim, par_palier, "%s %.0f K" % (label, Ti), chunks=5)
+    finally:
+        try:
+            sim.context.setParameter("k", 0.0)
+            system.removeForce(idx)
+            sim.context.reinitialize(preserveState=True)
+            sim.integrator.setTemperature(T * unit.kelvin)
+        except Exception:
+            pass
+    log("%s terminé, retenues retirées" % label)
 
 
 def save_state(sim, name="state.xml"):
@@ -535,7 +686,7 @@ def equilibrate(sim, system, report):
         return sim
     if S["task"] == "minimize":
         return sim
-    sim.context.setVelocitiesToTemperature(float(S["temperature"]) * unit.kelvin, int(S["seed"]) & 0x7FFFFFFF)
+    chauffage_progressif(sim, system)
     nvt = int(float(S["nvt_ps"]) * 1000 / float(S["timestep_fs"]))
     if nvt > 0:
         progress(3, 10, "équilibrage NVT…")
@@ -894,8 +1045,7 @@ try:
     if st in ("nvt", "npt", "production", "mmgbsa"):
         interval = max(1, interval)
         if st == "nvt":
-            sim.context.setVelocitiesToTemperature(float(S["temperature"]) * unit.kelvin,
-                                                   int(S["seed"]) & 0x7FFFFFFF)
+            chauffage_progressif(sim, system)
             n = int(float(S["nvt_ps"]) * 1000 / float(S["timestep_fs"]))
             reporters(sim, "nvt", interval)
             progress(2, 10, "chauffage NVT (%g ps)…" % float(S["nvt_ps"]))

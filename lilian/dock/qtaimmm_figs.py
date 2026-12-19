@@ -463,14 +463,59 @@ def _residue_labels(cl: Dict, Q: np.ndarray) -> Dict[str, np.ndarray]:
     return {k: np.mean(v, axis=0) for k, v in groupes.items() if len(v) >= 2}
 
 
+#: DÉGRADÉ DE VERT POUR LE SITE. Les atomes du récepteur étaient gris, tous pareils : on ne pouvait pas
+#: dire si un contact touchait un carbone ou un oxygène sans revenir au tableau. Une seule teinte, dont
+#: la valeur suit l'électronégativité — hydrogène très clair, carbone franc, azote et oxygène sombres —
+#: garde le site en arrière-plan tout en rendant chaque atome lisible. Le ligand, lui, garde les
+#: couleurs usuelles : c'est le sujet de la figure, il doit trancher.
+GREEN_EL = {
+    "H": (176, 219, 168), "C": (88, 168, 98), "N": (28, 104, 72), "O": (16, 82, 58),
+    "S": (138, 170, 62), "P": (112, 150, 70), "F": (120, 186, 120), "Cl": (96, 158, 92),
+    "Br": (76, 132, 78), "I": (62, 110, 70), "Se": (120, 150, 80), "Mg": (150, 200, 150),
+    "Zn": (130, 180, 140), "Fe": (110, 160, 110), "Na": (170, 210, 170), "K": (170, 210, 170),
+}
+
+#: Ce que la figure montre. Chaque entrée est un interrupteur, et c'est le seul moyen de rendre un
+#: graphe chargé lisible : masquer ce dont on ne parle pas. Le nom est celui qui s'affiche dans la
+#: fenêtre de réglages ; l'explication est ce que la légende écrit.
+GRAPH_OPTIONS = [
+    ("bcp", "Points de liaison (3,−1)", "une liaison ou un contact", "bcp"),
+    ("rcp", "Points de cycle (3,+1)", "au centre d'un cycle", "rcp"),
+    ("ccp", "Points de cage (3,+3)", "au centre d'une cage", "ccp"),
+    ("ncp", "Points de noyau (3,−3)", "sur un noyau", "ncp"),
+    ("contacts", "Contacts ligand–site", "trait tireté, passant par son point critique", None),
+    ("hbonds", "Allures de liaison H", "en vert parmi les contacts", None),
+    ("squelette", "Liaisons internes", "trait gris fin, déduit des rayons covalents", None),
+    ("residus", "Noms des résidus", "écrits au milieu de leurs atomes", None),
+    ("lettres_site", "Lettres sur les atomes du site", "l'élément écrit dans la pastille", None),
+    ("legende", "Légende", "hors du cadre, à droite", None),
+]
+
+#: Tout est montré tant qu'on n'a rien décoché.
+GRAPH_DEFAUT = {k: True for k, _n, _e, _c in GRAPH_OPTIONS}
+
+
+def options_graphe(opts: Optional[Dict] = None) -> Dict:
+    """Complète un jeu d'options partiel. Ce qui n'est pas dit est montré."""
+    o = dict(GRAPH_DEFAUT)
+    if opts:
+        o.update({k: bool(v) for k, v in opts.items() if k in GRAPH_DEFAUT})
+    return o
+
+
 def qtaim_graph(cl: Dict, cps: Sequence, iface: Sequence[Dict], path: str, plane: Optional[Dict] = None,
-                scale: float = 1.0, title: str = "Graphe moléculaire QTAIM") -> str:
+                scale: float = 1.0, title: str = "Graphe moléculaire QTAIM",
+                opts: Optional[Dict] = None) -> str:
     """Le graphe moléculaire : noyaux, chemins de liaison, points critiques.
 
     C'est la figure qui résume tout le reste. Les contacts ligand–site y sont en traits forts et colorés,
     les liaisons internes en gris fin : sans cette hiérarchie, l'œil ne distingue pas ce qu'on a calculé
     (quelques contacts) de ce qu'on connaissait déjà (la structure du ligand).
+
+    `plane` impose l'angle de vue ; sans lui, on prend celui qui étale le plus l'agrégat. `opts` dit ce
+    qu'on montre — voir GRAPH_OPTIONS.
     """
+    o = options_graphe(opts)
     P = np.asarray(cl["xyz"], float)
     if plane is None:
         plane = _best_view(P)
@@ -478,8 +523,12 @@ def qtaim_graph(cl: Dict, cps: Sequence, iface: Sequence[Dict], path: str, plane
     pts = [np.asarray(c.pos, float) for c in cps]
     C = _project(plane, np.asarray(pts, float)) if pts else np.zeros((0, 3))
     allx = np.vstack([Q[:, :2], C[:, :2]]) if len(C) else Q[:, :2]
-    img, p = _canvas(860, 640, scale)
-    rect = QRectF(60, 70, 740, 500)
+    # LA LÉGENDE SORT DU CADRE. Posée dessus, elle cachait toujours quelque chose — et dans un graphe
+    # moléculaire, ce qu'elle cache est précisément ce qu'on veut lire. Elle a donc sa bande à droite,
+    # et le dessin n'empiète jamais dessus.
+    largeur_leg = 300 if o["legende"] else 0
+    img, p = _canvas(860 + largeur_leg, 660, scale)
+    rect = QRectF(60, 86, 740, 520)
     lo, hi = allx.min(axis=0), allx.max(axis=0)
     # Une seule échelle pour les deux axes — un graphe moléculaire étiré ne veut plus rien dire — mais
     # calculée sur CHAQUE étendue : prendre la plus grande des deux laisserait la moitié du cadre vide
@@ -499,16 +548,20 @@ def qtaim_graph(cl: Dict, cps: Sequence, iface: Sequence[Dict], path: str, plane
     # des C–H d'une longueur impossible. Le squelette est maintenant celui de la chimie — rayons
     # covalents — et les points critiques se posent PAR-DESSUS, ce qui est bien leur rôle : dire ce qui
     # se passe sur une liaison, pas la définir.
-    for a, b in _covalent_pairs(P, cl["els"]):
-        meme = bool(lig[a]) == bool(lig[b])
-        epais = 2.0 if (lig[a] and lig[b]) else 1.3
-        p.setPen(QPen(QColor(120, 126, 140) if lig[a] and lig[b] else QColor(196, 201, 210), epais))
-        if meme:
+    if o["squelette"]:
+        for a, b in _covalent_pairs(P, cl["els"]):
+            if bool(lig[a]) != bool(lig[b]):
+                continue
+            epais = 2.0 if (lig[a] and lig[b]) else 1.3
+            p.setPen(QPen(QColor(120, 126, 140) if lig[a] and lig[b] else QColor(188, 206, 190), epais))
             p.drawLine(xy(Q[a]), xy(Q[b]))
     # contacts d'interface : trait fort, passant par le point critique
     for c in iface:
+        hb = bool(c["allure_liaison_H"])
+        if not (o["hbonds"] if hb else o["contacts"]):
+            continue
         a, b, n = int(c["i_lig"]), int(c["i_rec"]), int(c["cp"])
-        col = QColor(28, 160, 90) if c["allure_liaison_H"] else QColor(214, 56, 56)
+        col = QColor(28, 160, 90) if hb else QColor(214, 56, 56)
         pen = QPen(col, 2.6)
         pen.setStyle(Qt.DashLine)
         p.setPen(pen)
@@ -519,7 +572,9 @@ def qtaim_graph(cl: Dict, cps: Sequence, iface: Sequence[Dict], path: str, plane
             p.drawLine(xy(Q[a]), xy(Q[b]))
     # points critiques
     for n, cp in enumerate(cps):
-        if cp.kind == "ncp" or n >= len(C):
+        if n >= len(C) or not o.get(cp.kind, True):
+            continue
+        if cp.kind == "ncp" and not o["ncp"]:
             continue
         col = QColor(*CP_COLORS.get(cp.kind, (120, 120, 120)))
         r = 5.0 if n in iface_cp else 3.4
@@ -529,74 +584,145 @@ def qtaim_graph(cl: Dict, cps: Sequence, iface: Sequence[Dict], path: str, plane
     # noyaux : le ligand DOIT se distinguer du site au premier coup d'œil
     for i, q in enumerate(Q):
         el = cl["els"][i]
-        col = QColor(*EL_COLORS.get(el, (150, 150, 150)))
         if lig[i]:
+            col = QColor(*EL_COLORS.get(el, (150, 150, 150)))
             r = 12.0 if el != "H" else 8.5
             p.setPen(QPen(QColor(20, 24, 32), 2.2))
-        else:
-            col = col.lighter(128)
-            r = 7.5 if el != "H" else 5.0
-            p.setPen(QPen(QColor(170, 176, 188), 1.0))
-        p.setBrush(col)
-        p.drawEllipse(xy(q), r, r)
-        if lig[i]:
+            p.setBrush(col)
+            p.drawEllipse(xy(q), r, r)
             p.setFont(_font(11, True))
             p.setPen(QPen(INK if el == "H" else QColor(255, 255, 255)))
             p.drawText(QRectF(xy(q).x() - 15, xy(q).y() - 8, 30, 16), Qt.AlignCenter, el)
+        else:
+            col = QColor(*GREEN_EL.get(el, (150, 170, 150)))
+            r = 9.5 if el != "H" else 7.0
+            p.setPen(QPen(QColor(236, 244, 236), 1.0))
+            p.setBrush(col)
+            p.drawEllipse(xy(q), r, r)
+            if o["lettres_site"]:
+                p.setFont(_font(9, True))
+                # Lettre sombre sur les verts clairs, claire sur les verts foncés : la lisibilité suit
+                # la luminance, elle ne se décrète pas par élément.
+                clair = (col.red() * 299 + col.green() * 587 + col.blue() * 114) / 1000.0 > 150
+                p.setPen(QPen(QColor(18, 42, 28) if clair else QColor(242, 250, 242)))
+                p.drawText(QRectF(xy(q).x() - 12, xy(q).y() - 7, 24, 14), Qt.AlignCenter, el)
     # ÉTIQUETTES DE RÉSIDU : « SER102 » écrit une fois par résidu, au milieu de ses atomes. Sans elles,
-    # le site n'est qu'un nuage de ronds gris et l'on ne peut rien dire de ce qu'on voit.
-    p.setFont(_font(12, True))
-    for nom, centre in _residue_labels(cl, Q).items():
-        pt = xy(centre)
-        largeur = 9.0 * len(nom) + 12
-        boite = QRectF(pt.x() - largeur / 2, pt.y() - 10, largeur, 20)
-        p.setPen(Qt.NoPen)
-        p.setBrush(QColor(255, 255, 255, 225))
-        p.drawRoundedRect(boite, 5, 5)
-        p.setPen(QPen(QColor(44, 62, 102)))
-        p.drawText(boite, Qt.AlignCenter, nom)
+    # le site n'est qu'un nuage de ronds et l'on ne peut rien dire de ce qu'on voit.
+    if o["residus"]:
+        p.setFont(_font(12, True))
+        for nom, centre in _residue_labels(cl, Q).items():
+            pt = xy(centre)
+            largeur = 9.0 * len(nom) + 12
+            boite = QRectF(pt.x() - largeur / 2, pt.y() - 10, largeur, 20)
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(255, 255, 255, 225))
+            p.drawRoundedRect(boite, 5, 5)
+            p.setPen(QPen(QColor(44, 62, 102)))
+            p.drawText(boite, Qt.AlignCenter, nom)
     p.setBrush(Qt.NoBrush)
     p.setPen(QPen(INK, 1.2))
     p.drawRect(rect)
     p.setFont(_font(16, True))
-    p.drawText(QRectF(rect.left(), 26, rect.width(), 22), Qt.AlignLeft, title)
+    p.drawText(QRectF(rect.left(), 30, rect.width(), 22), Qt.AlignLeft, title)
     p.setFont(_font(11))
     p.setPen(QPen(QColor(92, 97, 112)))
-    p.drawText(QRectF(rect.left(), 48, rect.width(), 18), Qt.AlignLeft,
-               "contour épais : atome du ligand · pointillé vert : allure de liaison H · pointillé rouge : "
-               "autre contact · pastille rouge : point de liaison (3,−1)")
-    nleg = min(3, len(iface))
-    if nleg:
-        _graph_legend(p, QRectF(rect.left() + 8, rect.bottom() - 18 - 19 * nleg - 12,
-                                252, 19 * nleg + 24), iface)
+    p.drawText(QRectF(rect.left(), 54, rect.width() + largeur_leg - 20, 18), Qt.AlignLeft,
+               "ligand en couleurs usuelles, contour sombre · site en vert, d'autant plus foncé que "
+               "l'élément est électronégatif")
+    if o["legende"]:
+        _graph_legend(p, QRectF(rect.right() + 24, rect.top(), largeur_leg - 44, rect.height()),
+                      iface, cps, o)
     p.end()
     img.save(path)
     return path
 
 
-def _graph_legend(p: QPainter, rect: QRectF, iface: Sequence[Dict]):
-    """Les trois contacts les plus forts, nommés et chiffrés, dans la figure même : une figure qui oblige
-    à retourner au tableau pour être comprise n'est pas une figure."""
-    if not iface:
-        return
-    p.setBrush(QColor(255, 255, 255, 232))
+def _graph_legend(p: QPainter, rect: QRectF, iface: Sequence[Dict], cps: Sequence, o: Dict):
+    """La légende, HORS du cadre : ce que vaut chaque couleur, puis les contacts dominants.
+
+    Elle dit explicitement à quoi correspond chaque pastille. On s'en doute, mais une figure destinée à
+    être lue par quelqu'un d'autre — ou par soi-même dans six mois — ne doit rien laisser à deviner.
+    Seules les familles RÉELLEMENT présentes et affichées y figurent : une légende qui annonce des
+    points de cage là où il n'y en a aucun fait chercher pour rien.
+    """
+    presents0 = {}
+    for c in cps:
+        presents0[c.kind] = presents0.get(c.kind, 0) + 1
+    # HAUTEUR MESURÉE AVANT DE PEINDRE. Un cadre dessiné à la hauteur du graphe laissait les deux tiers
+    # vides : on sait compter ses propres lignes, autant le faire.
+    haut = 12 + 20 + 32 * sum(1 for c, _n, _e, k in GRAPH_OPTIONS
+                              if k and o.get(c, True) and presents0.get(k))
+    haut += 6 + 20 + 20 * sum(1 for m in (o["hbonds"], o["contacts"], o["squelette"]) if m)
+    if iface:
+        haut += 8 + 20 + 20 * len(iface[:4])
+    haut += 12
+    rect = QRectF(rect.left(), rect.top(), rect.width(), min(rect.height(), haut))
+    p.setBrush(QColor(252, 253, 254))
     p.setPen(QPen(QColor(205, 210, 220), 1.0))
-    p.drawRoundedRect(rect, 6, 6)
+    p.drawRoundedRect(rect, 8, 8)
     p.setBrush(Qt.NoBrush)
-    p.setFont(_font(10, True))
+    x, y = rect.left() + 14, rect.top() + 12
+    larg = rect.width() - 28
+    p.setFont(_font(11, True))
     p.setPen(QPen(INK))
-    p.drawText(QRectF(rect.left() + 9, rect.top() + 5, rect.width() - 18, 15), Qt.AlignLeft,
-               "Contacts dominants")
+    p.drawText(QRectF(x, y, larg, 16), Qt.AlignLeft, "Points critiques")
+    y += 20
+    presents = {}
+    for c in cps:
+        presents[c.kind] = presents.get(c.kind, 0) + 1
     p.setFont(_font(10))
-    for n, c in enumerate(iface[:3]):
-        y = rect.top() + 22 + n * 19
-        p.setBrush(QColor(28, 160, 90) if c["allure_liaison_H"] else QColor(214, 56, 56))
-        p.setPen(Qt.NoPen)
-        p.drawEllipse(QPointF(rect.left() + 15, y + 7), 4, 4)
+    for cle, nom, expl, kind in GRAPH_OPTIONS:
+        if kind is None or not o.get(cle, True) or not presents.get(kind):
+            continue
+        p.setPen(QPen(QColor(255, 255, 255), 1.0))
+        p.setBrush(QColor(*CP_COLORS[kind]))
+        p.drawEllipse(QPointF(x + 7, y + 8), 5, 5)
         p.setBrush(Qt.NoBrush)
-        p.setPen(QPen(QColor(60, 64, 76)))
-        p.drawText(QRectF(rect.left() + 25, y, rect.width() - 34, 17), Qt.AlignLeft,
-                   "%.2f Å · ρ %.4f · %.1f kcal/mol" % (c["distance"], c["rho"], c["E_espinosa_kcal"]))
+        p.setPen(QPen(QColor(50, 54, 66)))
+        p.drawText(QRectF(x + 20, y, larg - 20, 15), Qt.AlignLeft, "%s — %d" % (nom, presents[kind]))
+        p.setPen(QPen(QColor(122, 128, 142)))
+        p.setFont(_font(9))
+        p.drawText(QRectF(x + 20, y + 14, larg - 20, 14), Qt.AlignLeft, expl)
+        p.setFont(_font(10))
+        y += 32
+    y += 6
+    p.setFont(_font(11, True))
+    p.setPen(QPen(INK))
+    p.drawText(QRectF(x, y, larg, 16), Qt.AlignLeft, "Traits")
+    y += 20
+    p.setFont(_font(10))
+    for montre, col, nom in ((o["hbonds"], QColor(28, 160, 90), "allure de liaison H"),
+                             (o["contacts"], QColor(214, 56, 56), "autre contact ligand–site"),
+                             (o["squelette"], QColor(120, 126, 140), "liaison interne")):
+        if not montre:
+            continue
+        pen = QPen(col, 2.4)
+        if col.green() == 126:
+            p.setPen(QPen(col, 1.6))
+        else:
+            pen.setStyle(Qt.DashLine)
+            p.setPen(pen)
+        p.drawLine(QPointF(x + 1, y + 8), QPointF(x + 16, y + 8))
+        p.setPen(QPen(QColor(50, 54, 66)))
+        p.drawText(QRectF(x + 24, y, larg - 24, 16), Qt.AlignLeft, nom)
+        y += 20
+    if iface:
+        y += 8
+        p.setFont(_font(11, True))
+        p.setPen(QPen(INK))
+        p.drawText(QRectF(x, y, larg, 16), Qt.AlignLeft, "Contacts dominants")
+        y += 20
+        p.setFont(_font(10))
+        for c in iface[:4]:
+            p.setBrush(QColor(28, 160, 90) if c["allure_liaison_H"] else QColor(214, 56, 56))
+            p.setPen(Qt.NoPen)
+            p.drawEllipse(QPointF(x + 7, y + 8), 4, 4)
+            p.setBrush(Qt.NoBrush)
+            p.setPen(QPen(QColor(60, 64, 76)))
+            p.drawText(QRectF(x + 20, y, larg - 20, 16), Qt.AlignLeft,
+                       "%.2f Å · ρ %.4f · %.1f kcal/mol"
+                       % (c["distance"], c["rho"], c["E_espinosa_kcal"]))
+            y += 20
 
 
 def _best_view(P: np.ndarray) -> Dict:

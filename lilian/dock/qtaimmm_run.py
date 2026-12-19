@@ -551,44 +551,55 @@ class Campaign:
         """
         if not gui_available():
             return {}
-        payload = sub / "figures_job.pkl"
-        job = {"molden": self._last_molden,
-               "cluster": {"els": list(cl["els"]), "xyz": np.asarray(cl["xyz"], float).tolist(),
-                           "is_ligand": np.asarray(cl["is_ligand"], bool).tolist(),
-                           "n_lig": int(cl["n_lig"]), "n_rec": int(cl["n_rec"]),
-                           "n_cap": int(cl["n_cap"]), "labels": list(cl.get("labels") or [])},
-               "cps": list(cps), "iface": list(iface), "dir": str(sub),
-               "want": None if self.want_figures is None else list(self.want_figures),
-               "scale": max(1.0, float(getattr(self.s, "fig_dpi", 600)) / 96.0),
-               "basis": self.basis}
-        try:
-            with open(payload, "wb") as f:
-                pickle.dump(job, f, protocol=4)
-        except Exception as e:
-            self.failed_figures.append(("*", "préparation impossible : %s" % e))
-            return {}
-        code, sortie = _run_figure_process(payload)
-        if sortie is None:
-            # Le fils est mort sans rien écrire : c'est exactement le cas qui fermait le logiciel.
-            from lilian.md.run import exit_reason
-            raison = exit_reason(code) or " Aucun compte rendu n'a été écrit."
-            self.failed_figures.append(("*", "processus des figures arrêté (code %s).%s" % (code, raison)))
-            self.log("figures de cette pose non produites : le processus s'est arrêté (code %s).%s "
-                     "La campagne continue." % (code, raison))
-            return {}
-        for nom, err in sortie.get("echecs", []):
-            self.failed_figures.append((nom, err))
-            self.log("figure « %s » non produite : %s" % (nom, str(err)[:160]))
-        faites = {k: v for k, v in (sortie.get("figures") or {}).items() if v}
-        if code != 0:
-            # Tombé en cours de route, mais le compte rendu réécrit à chaque figure dit ce qui a été
-            # sauvé. On garde ces figures-là au lieu de tout jeter.
-            from lilian.md.run import exit_reason
-            raison = exit_reason(code) or ""
-            self.failed_figures.append(("*", "processus des figures arrêté (code %s) après %d figure(s)."
-                                        % (code, len(faites))))
-            self.log("le processus des figures s'est arrêté (code %s)%s ; %d figure(s) déjà produite(s) "
-                     "sont conservées. La campagne continue." % (code, raison, len(faites)))
+        from lilian.dock.figs_worker import GROUPES
+        from lilian.md.run import exit_reason
+        base = {"molden": self._last_molden,
+                "cluster": {"els": list(cl["els"]), "xyz": np.asarray(cl["xyz"], float).tolist(),
+                            "is_ligand": np.asarray(cl["is_ligand"], bool).tolist(),
+                            "n_lig": int(cl["n_lig"]), "n_rec": int(cl["n_rec"]),
+                            "n_cap": int(cl["n_cap"]), "labels": list(cl.get("labels") or [])},
+                "cps": list(cps), "iface": list(iface), "dir": str(sub),
+                "scale": max(1.0, float(getattr(self.s, "fig_dpi", 600)) / 96.0),
+                "basis": self.basis,
+                "opts": dict(getattr(self.s, "graph_options", None) or {}),
+                "plane": getattr(self.s, "graph_plane", None)}
+        voulues = None if self.want_figures is None else set(self.want_figures)
+        faites, perdus = {}, []
+        for nom_groupe, noms in GROUPES:
+            want = [n for n in noms if voulues is None or n in voulues]
+            if not want:
+                continue
+            payload = sub / ("figures_job_%s.pkl" % nom_groupe)
+            job = dict(base)
+            job["want"] = want
+            try:
+                with open(payload, "wb") as f:
+                    pickle.dump(job, f, protocol=4)
+            except Exception as e:
+                self.failed_figures.append((nom_groupe, "préparation impossible : %s" % e))
+                continue
+            code, sortie = _run_figure_process(payload)
+            if sortie is not None:
+                for nom, err in sortie.get("echecs", []):
+                    self.failed_figures.append((nom, err))
+                    self.log("figure « %s » non produite : %s" % (nom, str(err)[:160]))
+                faites.update({k: v for k, v in (sortie.get("figures") or {}).items() if v})
+            if code != 0:
+                # Le groupe est tombé au niveau du système. Les autres groupes tournent quand même :
+                # c'est tout l'intérêt de les avoir séparés.
+                reste = [n for n in want if n not in faites]
+                perdus.extend(reste)
+                raison = exit_reason(code) or ""
+                self.failed_figures.append(
+                    (nom_groupe, "processus arrêté (code %s) ; figures perdues : %s"
+                     % (code, ", ".join(reste) or "aucune")))
+                self.log("le groupe « %s » s'est arrêté (code %s)%s ; %s. Les autres figures sont "
+                         "quand même produites."
+                         % (nom_groupe, code, raison,
+                            ("figures perdues : " + ", ".join(reste)) if reste else
+                            "aucune figure perdue"))
+        if perdus:
+            self.log("figures manquantes pour cette pose : %s" % ", ".join(perdus))
         return faites
 
     def _radar(self, out_dir: Path) -> str:

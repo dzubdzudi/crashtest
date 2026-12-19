@@ -86,6 +86,10 @@ class Settings:
     n_threads: int = 0
     #: Résolution des figures en points par pouce. 600 pour l'impression et les articles.
     fig_dpi: int = 600
+    #: Ce que le graphe QTAIM montre : voir GRAPH_OPTIONS dans qtaimmm_figs. Vide = tout.
+    graph_options: dict = field(default_factory=dict)
+    #: Angle de projection choisi à la main dans la vue 3D. None = celui qui étale le plus l'agrégat.
+    graph_plane: Optional[dict] = None
     charge: int = 0
     multiplicity: int = 1
 

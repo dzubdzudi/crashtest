@@ -24,6 +24,19 @@ import sys
 import traceback
 
 
+#: Les figures, dans l'ordre où elles sont produites.
+FIGURES = ["graphe", "surface", "densite", "laplacien", "deformation"]
+
+#: EN TROIS PROCESSUS, PAS UN SEUL. Tout faire dans un même fils coûtait tout dès qu'il tombait : sur
+#: la campagne de l'utilisateur, un arrêt du système juste après le graphe a emporté les quatre autres
+#: figures, qui n'avaient pourtant même pas commencé. Un processus par figure ferait relire le fichier
+#: molden cinq fois ; trois groupes suffisent, car les trois cartes partagent leur grille de champs,
+#: qui est la partie chère. Le graphe, qui ne coûte presque rien, est seul et passe donc toujours.
+GROUPES = [("graphe", ["graphe"]),
+           ("surface", ["surface"]),
+           ("cartes", ["densite", "laplacien", "deformation"])]
+
+
 def run_payload(path: str) -> int:
     """Lit le dossier de travail décrit par `path`, écrit les figures, puis le compte rendu. 0 si tout va bien."""
     with open(path, "rb") as f:
@@ -84,7 +97,8 @@ def run_payload(path: str) -> int:
             rendre_compte()
 
         j = lambda n: os.path.join(sub, n)
-        essai("graphe", lambda: G.qtaim_graph(cl, cps, iface, j("graphe_qtaim.png"), scale=ech))
+        essai("graphe", lambda: G.qtaim_graph(cl, cps, iface, j("graphe_qtaim.png"), scale=ech,
+                                              plane=job.get("plane"), opts=job.get("opts")))
         essai("surface", lambda: G.density_surface(md, cl, iface, cps, j("surface_densite.png"),
                                                    glb=j("surface_densite.glb"), scale=ech))
         if iface:

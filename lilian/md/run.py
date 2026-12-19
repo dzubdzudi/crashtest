@@ -93,6 +93,13 @@ class MdSettings:
     constraints: str = "HBonds"
     nonbonded_cutoff: float = 1.0           # nm
     hydrogen_mass_repartition: bool = False
+    #: Monter en température par paliers, le soluté retenu puis relâché, au lieu de lâcher tout le
+    #: système à pleine énergie cinétique au premier pas. C'est le protocole ordinaire ; à faux, on
+    #: retrouve le départ direct.
+    soft_start: bool = True
+    #: Regarder l'énergie entre deux morceaux de pas. Coûte une lecture d'état, et c'est le seul
+    #: moment où l'on peut encore nommer l'atome qui a lâché.
+    watch_blowup: bool = True
     # durées
     minimize_steps: int = 5000
     nvt_ps: float = 100.0
