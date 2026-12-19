@@ -1,0 +1,144 @@
+name: windows
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]          # un tag v… publie une Release : c'est par là que passe l'installeur
+  workflow_dispatch:
+  release:
+    types: [published]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 360
+    env:
+      PYTHONPATH: ${{ github.workspace }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11" }
+      - run: pip install -r requirements.txt pyinstaller
+
+      - name: Tests (noyau + interface hors écran)
+        run: |
+          python -m unittest discover -s tests -p "test_core.py" -v
+          python tests/test_gui_smoke.py
+
+      # ---------------------------------------------------------------- moteurs (TOUT est embarqué)
+      # Il n'y a plus de « compilation légère » : une version sans moteurs ne sert à rien à l'utilisateur.
+      # Le cache évite de refaire l'environnement à chaque commit ; seule la première compilation est longue.
+      - name: Cache des moteurs
+        id: cache_engines
+        uses: actions/cache@v4
+        with:
+          path: engines
+          key: engines-v2-${{ hashFiles('tools/build_engines.py') }}
+
+      - name: Construire les moteurs à embarquer (xtb, PySCF, Vina, smina, Meeko, PDBFixer, OpenMM)
+        if: steps.cache_engines.outputs.cache-hit != 'true'
+        run: |
+          New-Item -ItemType Directory -Force logs | Out-Null
+          python tools/build_engines.py engines 2>&1 | Tee-Object -FilePath logs/engines.txt
+          exit $LASTEXITCODE
+
+      - name: Vérifier que TOUS les moteurs obligatoires sont là
+        run: |
+          $env:LILIAN_ENGINES = "$pwd\engines"
+          python -c "from lilian.engines import manager; s = manager.status(); print(s); need = ['xtb','pyscf','d3','geometric','nmr','vina','smina','meeko','pdbfixer','openmm','openff','mdtraj']; missing = [k for k in need if not s.get(k)]; assert not missing, 'moteurs obligatoires manquants : ' + ', '.join(missing)"
+
+      # ---------------------------------------------------------------- application
+      - name: Construire l'application (PyInstaller)
+        run: pyinstaller lilian.spec --noconfirm
+
+      - name: Ajouter les moteurs à l'application
+        run: |
+          if (Test-Path engines\env) {
+            New-Item -ItemType Directory -Force dist\Lilian\engines | Out-Null
+            Copy-Item engines\env dist\Lilian\engines\env -Recurse -Force
+            foreach ($item in @("THIRD_PARTY_LICENSES.txt", "THIRD_PARTY.tsv", "BUILD_REPORT.txt")) {
+              Copy-Item "engines\$item" dist\Lilian\engines\ -ErrorAction SilentlyContinue
+            }
+            foreach ($dir in @("vina")) {
+              if (Test-Path "engines\$dir") { Copy-Item "engines\$dir" "dist\Lilian\engines\$dir" -Recurse -Force }
+            }
+            Write-Host "moteurs inclus"
+          } else {
+            Write-Host "::error::aucun moteur dans dist : l'installeur serait inutilisable"
+            exit 1
+          }
+
+      - name: Installeur (Inno Setup)
+        run: |
+          choco install innosetup -y --no-progress
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer.iss
+
+      - name: Relevé de la compilation (dans le journal, sans téléversement)
+        if: always()
+        run: |
+          if (Test-Path installer\Lilian-Setup.exe) {
+            $mb = [math]::Round((Get-Item installer\Lilian-Setup.exe).Length / 1MB, 1)
+            Write-Host "::notice::Installeur construit : $mb Mo"
+          } else {
+            Write-Host "::warning::Aucun installeur produit"
+          }
+          if (Test-Path logs\engines.txt) { Get-Content logs\engines.txt -Tail 40 }
+
+      # ---------------------------------------------------------------- diffusion de l'installeur
+      # L'INSTALLEUR NE PART PLUS EN ARTÉFACT À CHAQUE PUSH. Un compte GitHub gratuit dispose de 500 Mo de
+      # stockage partagé entre les artéfacts d'Actions et les paquets, et ce plafond NE SE RÉINITIALISE PAS
+      # chaque mois : seules les minutes repartent à zéro. Un installeur de quelques centaines de mégaoctets
+      # téléversé à chaque commit sature donc le quota en deux ou trois compilations, après quoi plus aucun
+      # téléversement ne passe. Les fichiers attachés à une Release ne font pas partie de ce quota : c'est
+      # la voie normale pour distribuer un binaire, et elle donne en prime un lien permanent et un numéro
+      # de version.
+      - name: Publier l'installeur dans une Release (sur un tag v…)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: installer/Lilian-Setup.exe
+          generate_release_notes: true
+
+      - name: Joindre l'installeur à une Release créée à la main
+        if: github.event_name == 'release'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: installer/Lilian-Setup.exe
+
+      # Compilation d'essai lancée à la main : l'installeur reste récupérable, mais UN SEUL JOUR, le temps
+      # de le télécharger. Sans cette limite il resterait 90 jours à occuper le quota.
+      - name: Installeur en artéfact (essai manuel seulement)
+        if: github.event_name == 'workflow_dispatch'
+        # NE DOIT PAS FAIRE ÉCHOUER LA COMPILATION. Quand le quota de stockage est saturé, le téléversement
+        # est refusé ; sans cette ligne, toute la compilation passe au rouge alors que l'installeur a bien
+        # été produit et, sur un tag, correctement publié dans la Release.
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: Lilian-Windows-installeur
+          path: installer/Lilian-Setup.exe
+          retention-days: 1
+
+      # ---------------------------------------------------------------- essais réels des moteurs
+      - name: Essai RÉEL des moteurs (xtb, PySCF, RMN GIAO) — sur demande ou si le commit contient [engines]
+        if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[engines]')
+        continue-on-error: true
+        run: python tests/engine_smoke.py
+
+      - name: Journaux de compilation (moteurs)
+        if: always()
+        # Même raison : des journaux qu'on ne peut pas téléverser ne doivent pas invalider une compilation
+        # réussie. C'est cette étape-ci qui continuait de faire échouer la compilation après le changement,
+        # parce qu'elle s'exécute TOUJOURS, y compris quand tout le reste s'est bien passé.
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: Lilian-build-logs
+          path: |
+            logs
+            engines/BUILD_REPORT.txt
+          if-no-files-found: ignore
+          # Quelques dizaines de kilooctets, mais 90 jours par défaut et un artéfact par compilation :
+          # autant les laisser expirer vite. Les journaux bruts de l'exécution, eux, ne comptent pas dans
+          # le quota — seuls les artéfacts comptent.
+          retention-days: 7
