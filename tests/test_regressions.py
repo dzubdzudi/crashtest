@@ -5893,30 +5893,25 @@ class TranslucentSurfacesAreUniform(unittest.TestCase):
         régulier de losanges sur toute la surface."""
         src = (Path(__file__).resolve().parents[1] / "lilian" / "ui" / "gl_lobes.py").read_text(encoding="utf-8")
         self.assertIn("f.glDepthMask(False)", src)
-        # Le mécanisme a changé : les translucides ne sont plus dessinés lot par lot mais TOUS ENSEMBLE,
-        # triés du fond vers l'avant, avec l'écriture de profondeur coupée. On vérifie donc la propriété
-        # et non plus une ligne de code — et la propriété est maintenant plus forte : un seul appel de
-        # dessin, donc un ordre de mélange correct même ENTRE deux lobes de couleurs différentes.
-        self.assertIn("glDepthMask(False)", src)
-        self.assertIn("_depth_order", src)
-        self.assertIn("_arrange", src)
+        # LE MÉCANISME A CHANGÉ UNE DERNIÈRE FOIS, et pour de bon : l'ordre de mélange n'est plus
+        # approché par un tri, il n'existe plus comme problème. Pré-passe de profondeur : on dessine
+        # tout SANS COULEUR en écrivant la profondeur, puis on redessine avec la couleur, test « égal ou
+        # plus proche » et sans écriture. Seul le fragment le plus proche de chaque pixel repasse, et il
+        # est mélangé UNE FOIS. On vérifie la propriété, pas la mise en page du code.
         self.assertNotIn("glDrawElements", src, "le tampon d'indices est refusé par PySide6")
-        # Le tri a lieu dans `_arrange`, AVANT les appels de dessin : à l'arrêt, l'ordre ne change pas
-        # et rien ne repart sur la carte. On vérifie donc l'enchaînement — ordre calculé, puis les deux
-        # appels de dessin — et non plus un voisinage de lignes.
-        i = src.index("plan = _arrange(")
-        self.assertIn("_depth_order", src[src.index("def _arrange("):],
-                      "il faut trier du fond vers l'avant")
-        self.assertIn("glDepthMask(False)", src[i:], "les translucides se dessinent après le tri")
-        # Un seul appel de dessin par paquet : la découpe avant/arrière a été mesurée MOINS fidèle
-        # qu'un simple dessin dans l'ordre, pour deux fois plus d'appels — et chaque appel traverse
-        # Python, ce qui se voyait à l'écran.
         from lilian.ui import gl_lobes
+        import inspect
+        corps = inspect.getsource(gl_lobes.render)
+        # Passe 1 : couleur coupée, profondeur écrite.
+        i1 = corps.index("glColorMask(False, False, False, False)")
+        # Passe 2 : couleur rendue, profondeur en lecture seule, test « égal ou plus proche » (GL_LEQUAL).
+        i2 = corps.index("glColorMask(True, True, True, True)")
+        self.assertLess(i1, i2, "la profondeur seule doit précéder la couleur")
+        self.assertIn("0x0203", corps[i2:], "la seconde passe doit tester en GL_LEQUAL")
+        self.assertIn("glDepthMask(False)", corps[i2:], "la seconde passe ne doit pas écrire la profondeur")
+        self.assertEqual(corps.count("glDrawArrays"), 2,
+                         "deux appels de dessin par image, quel que soit le nombre de lobes")
         self.assertNotIn("discard", gl_lobes.FRAG, "la découpe par face a été retirée")
-        self.assertIn("f.glDepthMask(True)", src[i:], "l'écriture doit être rendue telle qu'on l'a trouvée")
-        # Un seul appel de dessin pour tout ce qui est translucide : c'est cela qui corrige le lobe bleu
-        # placé devant un lobe rouge et pourtant caché par lui.
-        from lilian.ui import gl_lobes
         self.assertIn("attribute highp vec4 col", gl_lobes.VERT,
                       "la couleur doit être un attribut de sommet, sinon chaque lobe exige son appel")
 

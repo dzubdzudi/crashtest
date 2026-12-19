@@ -95,8 +95,19 @@ class _Cache:
         self.n_tris = 0
         self.opaque = None         # indices des triangles opaques (dessinés à part, sans tri)
         self.occ_prog = None       # nuanceur des occulteurs (profondeur des atomes)
+        #: Jeux de tampons déjà envoyés, par identité de maillage : la version allégée des rotations
+        #: et la surface complète cohabitent, au lieu de se chasser l'une l'autre à chaque geste.
+        self.slots = {}
 
     def release(self):
+        for jeu in list(self.slots.values()):
+            for b in jeu[:3]:
+                try:
+                    if b is not None:
+                        b.destroy()
+                except Exception:
+                    pass
+        self.slots = {}
         for b in (self.vbo_pos, self.vbo_nor, self.vbo_col, self.ibo,
                   self.occ_pos, self.occ_cor, self.occ_rad):
             try:
@@ -420,10 +431,22 @@ def render(meshes: List[dict], mvp: np.ndarray, normal_mat: np.ndarray, w: int, 
         _set(prog, "light", QVector3D(float(lv[0]), float(lv[1]), float(lv[2])))
         _set(prog, "shade", QVector3D(float(ambient), float(diffuse), 0.0))
 
-        # ---- géométrie : envoyée une fois, gardée tant qu'elle ne change pas
+        # ---- géométrie : envoyée une fois par maillage, et GARDÉE POUR PLUSIEURS MAILLAGES.
+        #
+        # Un seul emplacement obligeait à tout renvoyer à chaque bascule entre la version allégée des
+        # rotations et la surface complète, c'est-à-dire deux fois par geste. Mesuré chez l'utilisateur :
+        # 103,6 ms d'envoi contre 0,9 ms de dessin. Deux emplacements suffisent à couvrir ce va-et-vient ;
+        # au-delà, on repart du premier.
         key = _mesh_key(meshes)
         if key != c.key:
-            _upload(c, meshes, prog, QOpenGLBuffer)
+            garde = c.slots.get(key)
+            if garde is not None:
+                (c.vbo_pos, c.vbo_nor, c.vbo_col, c.n_tris, c.ranges, c.hold) = garde
+            else:
+                _upload(c, meshes, prog, QOpenGLBuffer)
+                if len(c.slots) >= 3:
+                    c.slots.clear()
+                c.slots[key] = (c.vbo_pos, c.vbo_nor, c.vbo_col, c.n_tris, c.ranges, c.hold)
             c.key = key
 
         t_dessin0 = time.perf_counter()
@@ -455,20 +478,31 @@ def render(meshes: List[dict], mvp: np.ndarray, normal_mat: np.ndarray, w: int, 
                 # Sans occulteurs on retrouve exactement le comportement précédent : l'orbitale
                 # s'affiche, simplement posée par-dessus. Mieux vaut cela que pas d'orbitale du tout.
                 pass
-        # ---- un seul envoi : opaques d'abord, puis translucides du fond vers l'avant
-        plan = _arrange(c, mvp)
-        f.glDepthMask(True)              # les opaques cachent bien ce qui passe derrière eux
-        for first, count in plan["opaque"]:
-            f.glDrawArrays(0x0004, int(first), int(count))
-        if plan["blend"]:
-            f.glDepthMask(False)         # un translucide ne doit pas masquer celui qui est derrière
-            # UN SEUL APPEL PAR PAQUET. La découpe avant/arrière a été essayée et mesurée : à nombre
-            # de paquets égal elle est un peu MOINS fidèle qu'un simple dessin dans l'ordre (1,53 %
-            # d'écart contre 0,84 % sur une orbitale repliée), pour deux fois plus d'appels. Chaque
-            # appel traverse Python, et c'est ce coût-là qui se voyait à l'écran.
-            for first, count in plan["blend"]:
-                f.glDrawArrays(0x0004, int(first), int(count))
-        f.glDepthMask(True)              # on rend l'écriture de profondeur telle qu'on l'a trouvée
+        # ---- PRÉ-PASSE DE PROFONDEUR, puis une seule passe de couleur.
+        #
+        # L'ordre de mélange cesse d'exister comme problème, au lieu d'être approché. Première passe :
+        # on dessine toutes les surfaces SANS COULEUR, en écrivant la profondeur ; il ne reste dans le
+        # tampon que la surface la plus proche de chaque pixel, et celles qu'un atome cache sont déjà
+        # écartées. Seconde passe : on redessine avec la couleur, test « égal ou plus proche » et sans
+        # écriture ; seul le fragment le plus proche repasse, et il est mélangé UNE FOIS.
+        #
+        # Conséquences : plus de tri, plus de paquets, plus de double mélange, et deux appels de dessin
+        # par image au lieu de plusieurs centaines. Chaque pixel montre le lobe le plus proche, la
+        # molécule peinte dessous restant visible au travers — c'est le comportement attendu, et celui
+        # de la version mobile.
+        n_sommets = int(c.n_tris) * 3
+        f.glDepthMask(True)
+        f.glDepthFunc(0x0201)                               # GL_LESS
+        f.glColorMask(False, False, False, False)
+        f.glDisable(0x0BE2)                                 # mélange inutile en profondeur seule
+        f.glDrawArrays(0x0004, 0, n_sommets)
+        f.glColorMask(True, True, True, True)
+        f.glEnable(0x0BE2)
+        f.glDepthMask(False)
+        f.glDepthFunc(0x0203)                               # GL_LEQUAL
+        f.glDrawArrays(0x0004, 0, n_sommets)
+        f.glDepthMask(True)
+        f.glDepthFunc(0x0201)
 
         t_dessin = time.perf_counter()
         img = c.fbo.toImage()
@@ -626,31 +660,16 @@ def _upload(c, meshes, prog, QOpenGLBuffer):
         # pas convexe : il se recouvre lui-même.
         # Gardé AVEC le maillage : passer de la version allégée des rotations à la surface complète
         # et revenir ne doit pas refaire ce travail à chaque fois.
-        # Mémorisé par l'IDENTITÉ DU TABLEAU et non par le dictionnaire qui l'accompagne : celui-ci
-        # est reconstruit à chaque image, si bien que le cache ne servait jamais.
-        src_tr = ms["tris"]
-        cle_tr = (id(src_tr), np.asarray(src_tr).shape)
-        lab = _CHUNK_CACHE.get(cle_tr)
-        if lab is None or len(lab) != len(tr) // 3:
-            lab = _chunks(tr)
-            if len(_CHUNK_CACHE) > 16:
-                _CHUNK_CACHE.clear()
-                _CHUNK_HOLD.clear()
-            # La référence au tableau d'origine est gardée AVEC l'étiquetage : sans elle, le tableau
-            # pourrait être libéré et un autre naître à la même adresse, qui passerait pour lui.
-            _CHUNK_CACHE[cle_tr] = lab
-            _CHUNK_HOLD[cle_tr] = src_tr
-        for c_id in np.unique(lab):
-            sel = np.repeat(lab == c_id, 3)
-            sous = np.ascontiguousarray(tr[sel])
-            pos.append(sous)
-            nor.append(np.ascontiguousarray(no[sel]))
-            col.append(rgba[sel])
-            k = len(sous) // 3
-            if a >= 1.0:
-                opaque.append(np.arange(n, n + k, dtype=np.uint32))
-            ranges.append((n * 3, len(sous), a >= 1.0, sous.mean(axis=0)))
-            n += k
+        # UN SEUL BLOC PAR SURFACE. Le découpage en paquets servait à ordonner le mélange ; la
+        # pré-passe de profondeur rend cet ordre sans objet, et le découpage avec lui.
+        pos.append(tr)
+        nor.append(no)
+        col.append(rgba)
+        k = len(tr) // 3
+        if a >= 1.0:
+            opaque.append(np.arange(n, n + k, dtype=np.uint32))
+        ranges.append((n * 3, len(tr), a >= 1.0, tr.mean(axis=0)))
+        n += k
     c.release()
     if not pos:
         c.n_tris = 0

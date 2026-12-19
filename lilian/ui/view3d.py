@@ -513,7 +513,15 @@ class View3D(QWidget):
         # pixels, pas le nombre de triangles. Aux trois quarts, c'est 44 % de pixels en moins pour une
         # image qu'on ne regarde pas fixement — c'est déjà pour cela qu'un maillage allégé est utilisé
         # au même moment. À l'arrêt, pleine résolution.
-        ech = 0.75 if self._interacting else 1.0
+        # SURÉCHANTILLONNAGE À L'ARRÊT. Ce qu'on voit encore « en triangles » sur le CONTOUR d'un lobe
+        # n'est pas un défaut d'éclairage — les normales viennent du gradient et sont continues, c'est
+        # mesuré — mais la silhouette elle-même : une surface faite de triangles a un contour en ligne
+        # brisée, et le lissage de bord de la carte ne travaille que sur quatre échantillons par pixel.
+        # On dessine donc l'image fixe une fois et demie plus grande dans chaque direction, puis on la
+        # réduit : chaque pixel final est la moyenne de plus de deux pixels, et le contour devient net.
+        # Pendant qu'on tourne, l'inverse : plus petit, car un contour parfait ne se voit pas sur une
+        # image qui bouge, alors qu'une saccade se voit.
+        ech = 0.75 if self._interacting else 1.5
         rw, rh = max(2, int(w * ech)), max(2, int(h * ech))
         occ = self._atom_occluders(w, h, z0, z1)
         if occ is not None and len(occ) and ech != 1.0:

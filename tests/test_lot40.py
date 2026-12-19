@@ -82,12 +82,12 @@ class LaCarteFaitLaProjection(unittest.TestCase):
 
         from lilian.ui import gl_lobes
         src = inspect.getsource(gl_lobes.render)
-        i = src.index('for first, count in plan["blend"]')
-        bloc = src[i:i + 300]
-        self.assertNotIn("for sens", bloc, "deux passes par paquet doublaient les appels")
-        tr = (np.random.default_rng(3).normal(size=(180000, 3)) * 4.0).astype(np.float32)
-        self.assertLessEqual(len(np.unique(gl_lobes._chunks(tr))), 60,
-                             "60 000 triangles ne doivent pas donner des centaines d'appels")
+        # Le compte est tombé à DEUX, et ne dépend plus du tout du nombre de lobes ni de triangles :
+        # la pré-passe de profondeur a remplacé le tri par paquets, qui n'avait de raison d'être que
+        # pour ordonner le mélange.
+        self.assertEqual(src.count("glDrawArrays"), 2,
+                         "deux appels par image : profondeur seule, puis couleur")
+        self.assertNotIn("for first, count in plan", src, "plus aucune boucle de dessin")
 
 
 class ChargesDuLigand(unittest.TestCase):
