@@ -361,7 +361,10 @@ varying highp vec3 vcen;
 varying highp float vrm;
 void main() {
     if (dot(vc, vc) > 1.0) discard;     // le carré ramené à un disque
-    gl_FragColor = vec4(0.0, 0.0, 0.0, 0.0);
+    // Les deux varyings sont employés, multipliés par zéro : sans cela le compilateur les supprime,
+    // l'attribut qui les alimente perd sa position, et on se retrouve à décrire à la carte un tableau
+    // qui ne va nulle part.
+    gl_FragColor = vec4(0.0, 0.0, 0.0, 0.0) + vec4(vcen * 0.0, vrm * 0.0);
 }
 """
 
@@ -628,6 +631,13 @@ def _draw_occluders(c, ctx, f, occ, M, QOpenGLBuffer, QOpenGLShader, QOpenGLShad
         buf.bind()
         buf.allocate(data.tobytes(), int(data.nbytes))
         a = _loc(pr, name)
+        if a is None or int(a) < 0:
+            # ATTRIBUT OPTIMISÉ HORS DU PROGRAMME. Le nuanceur de repli n'emploie pas le rayon en
+            # ångströms : le compilateur le supprime, et la position devient -1. Qt la transmet telle
+            # quelle à la carte, où elle ne désigne rien — certains pilotes écrivent alors dans
+            # l'attribut 0, c'est-à-dire la position, et il sort une géométrie parasite en forme de
+            # quadrilatère. On ne touche pas à ce qui n'existe pas.
+            continue
         pr.enableAttributeArray(a)
         pr.setAttributeBuffer(a, 0x1406, 0, size, 0)
         attrs.append(a)

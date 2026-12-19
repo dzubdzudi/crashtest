@@ -222,9 +222,11 @@ class LaVue3dEtLaGalerie(unittest.TestCase):
         grosses = [a for a in m.atoms if a.r3 == R_RESIDU]
         self.assertEqual(len(grosses), 2)
         self.assertGreater(R_RESIDU, 3 * R_CP, "la pastille doit se distinguer d'un point critique")
-        # Chaque pastille est reliée aux atomes de SON résidu.
-        k = m.atoms.index(grosses[0])
-        self.assertEqual(sum(1 for b in m.bonds if k in (b.a, b.b)), 2)
+        # UN SEUL trait par pastille, et non un par atome du résidu : relié à chacun, cela faisait un
+        # éventail au milieu de la molécule, et l'on ne voyait plus que lui.
+        for g in grosses:
+            k = m.atoms.index(g)
+            self.assertEqual(sum(1 for b in m.bonds if k in (b.a, b.b)), 1)
 
     def test_l_absence_d_hydrogenes_du_site_est_expliquee(self):
         from lilian.ui.qtaim3d import hydrogenes_du_site

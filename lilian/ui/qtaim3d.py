@@ -24,7 +24,8 @@ from typing import Dict, List, Optional
 import numpy as np
 from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import (QCheckBox, QDialog, QHBoxLayout, QLabel, QMessageBox, QPushButton,
+from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QDialog, QHBoxLayout, QHeaderView,
+                               QLabel, QMessageBox, QPushButton, QTableWidget, QTableWidgetItem,
                                QVBoxLayout, QWidget)
 
 from lilian.chem.molecule import Atom, Bond, Molecule
@@ -103,9 +104,11 @@ def molecule_du_graphe(job: Dict, montre: Dict) -> Molecule:
     # Les points critiques.
     cps = job.get("cps") or []
     pos_cp = {}
+    numeros = []
     for n, cp in enumerate(cps):
         if not montre.get(cp.kind, True):
             continue
+        numeros.append((n + 1, np.asarray(cp.pos, float), CP_COLORS.get(cp.kind, (120, 120, 120))))
         p = np.asarray(cp.pos, float)
         a = Atom(el="He", x=float(p[0]), y=float(p[1]), z=float(p[2]))
         a.col3 = CP_COLORS.get(cp.kind, (120, 120, 120))
@@ -127,19 +130,28 @@ def molecule_du_graphe(job: Dict, montre: Dict) -> Molecule:
     # d'eux : on sait alors de quel acide aminé on parle sans suivre les traits un par un. Son nom est
     # écrit par-dessus la vue, dans la fenêtre, et non dans le moteur 3D.
     m.residus = []
+    m.numeros = numeros
     if montre.get("residus", True) and montre.get("site", True):
         for nom, membres in residus_du_site(cl).items():
             membres = [i for i in membres if i in index]
             if not membres:
                 continue
             c = P[membres].mean(axis=0)
+            # DÉCALÉE HORS DU RÉSIDU, et reliée par UN SEUL TRAIT. Posée au barycentre et reliée à
+            # chacun de ses atomes, elle faisait un éventail de traits au milieu de la molécule : on
+            # ne voyait plus que lui. On l'écarte le long de la direction qui s'éloigne le plus du
+            # reste de la région QM, et on ne garde qu'un trait, vers l'atome dont elle est la plus
+            # proche. La pastille devient une étiquette posée à côté, ce qu'elle est.
+            vers = c - P.mean(axis=0)
+            n = float(np.linalg.norm(vers))
+            c = c + (vers / n) * 1.9 if n > 1e-6 else c
             a = Atom(el="He", x=float(c[0]), y=float(c[1]), z=float(c[2]))
             a.col3 = (70, 150, 90)
             a.r3 = R_RESIDU
             k = len(m.atoms)
             m.atoms.append(a)
-            for i in membres:
-                m.bonds.append(Bond(a=k, b=index[i], order=1))
+            proche = min(membres, key=lambda i: float(np.linalg.norm(P[i] - c)))
+            m.bonds.append(Bond(a=k, b=index[proche], order=1))
             m.residus.append((nom, c))
     return m
 
@@ -215,37 +227,66 @@ class Etiquettes(QWidget):
     def __init__(self, vue, parent):
         super().__init__(parent)
         self.vue = vue
-        self.points = []
+        self.points = []          # [(texte, xyz)] : noms de résidus
+        self.numeros = []         # [(numéro, xyz, couleur)] : points critiques
         self.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+        self.setAttribute(Qt.WA_TranslucentBackground, True)
         self.setAttribute(Qt.WA_NoSystemBackground, True)
 
+    def _ecran(self, xyz):
+        """Projette avec LA caméra de la vue. `project` attend le CENTRE de la zone, pas sa taille :
+        lui passer la largeur et la hauteur plaçait tout au double de la bonne distance, donc hors du
+        cadre, et aucune étiquette n'apparaissait."""
+        s, _z, _k = self.vue.cam.project(np.asarray(xyz, float).reshape(-1, 3),
+                                         self.vue.width() / 2.0, self.vue.height() / 2.0)
+        return s
+
     def paintEvent(self, _e):
-        if not self.points:
+        if not self.points and not self.numeros:
             return
         from PySide6.QtGui import QFont, QPainter, QPen
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing, True)
-        f = QFont()
-        f.setPointSizeF(10.0)
-        f.setBold(True)
-        p.setFont(f)
-        fm = p.fontMetrics()
-        for nom, centre in self.points:
+        if self.numeros:
+            f = QFont()
+            f.setPointSizeF(8.0)
+            f.setBold(True)
+            p.setFont(f)
             try:
-                s = self.vue.cam.project(np.asarray([centre], float), self.vue.width(),
-                                         self.vue.height())[0]
+                s = self._ecran([x for _n, x, _c in self.numeros])
             except Exception:
-                continue
-            x, y = float(s[0]), float(s[1])
-            if not (0 <= x <= self.width() and 0 <= y <= self.height()):
-                continue
-            w = fm.horizontalAdvance(nom) + 10
-            boite = QRectF(x - w / 2.0, y - 9, w, 18)
-            p.setPen(Qt.NoPen)
-            p.setBrush(QColor(255, 255, 255, 215))
-            p.drawRoundedRect(boite, 5, 5)
-            p.setPen(QPen(QColor(24, 78, 46)))
-            p.drawText(boite, Qt.AlignCenter, nom)
+                s = []
+            for (num, _x, col), pt in zip(self.numeros, s):
+                x, y = float(pt[0]), float(pt[1])
+                if not (0 <= x <= self.width() and 0 <= y <= self.height()):
+                    continue
+                boite = QRectF(x + 5, y - 15, 26, 13)
+                p.setPen(Qt.NoPen)
+                p.setBrush(QColor(255, 255, 255, 205))
+                p.drawRoundedRect(boite, 3, 3)
+                p.setPen(QPen(QColor(*col).darker(160)))
+                p.drawText(boite, Qt.AlignCenter, str(num))
+        if self.points:
+            f = QFont()
+            f.setPointSizeF(10.0)
+            f.setBold(True)
+            p.setFont(f)
+            fm = p.fontMetrics()
+            try:
+                s = self._ecran([x for _n, x in self.points])
+            except Exception:
+                s = []
+            for (nom, _x), pt in zip(self.points, s):
+                x, y = float(pt[0]), float(pt[1])
+                if not (0 <= x <= self.width() and 0 <= y <= self.height()):
+                    continue
+                w = fm.horizontalAdvance(nom) + 12
+                boite = QRectF(x - w / 2.0, y - 9, w, 18)
+                p.setPen(Qt.NoPen)
+                p.setBrush(QColor(248, 255, 248, 232))
+                p.drawRoundedRect(boite, 5, 5)
+                p.setPen(QPen(QColor(20, 70, 42)))
+                p.drawText(boite, Qt.AlignCenter, nom)
         p.end()
 
 
@@ -259,6 +300,7 @@ class Graphe3D(QDialog):
         self.dossier = Path(dossier)
         self.job = charger_job(dossier)
         self.plan = None
+        self._vu_une_fois = False
         lay = QHBoxLayout(self)
         gauche = QVBoxLayout()
         gauche.addWidget(QLabel("<b>Ce que la vue montre</b>"))
@@ -280,13 +322,26 @@ class Graphe3D(QDialog):
         gauche.addSpacing(10)
         for cle, nom in (("ligand", "Ligand"), ("site", "Atomes du site"),
                          ("hydrogenes", "Hydrogènes"), ("squelette", "Liaisons internes"),
-                         ("contacts", "Contacts ligand–site")):
+                         ("contacts", "Contacts ligand–site"), ("residus", "Pastilles de résidu"),
+                         ("numeros", "Numéros des points critiques")):
             cb = QCheckBox(nom)
-            cb.setChecked(True)
+            # Les numéros sont décochés au départ : il y en a autant que de points critiques, et sur
+            # une région QM un peu grande ils couvrent la vue. On les allume pour lire le tableau.
+            cb.setChecked(cle != "numeros")
             cb.toggled.connect(self._refaire)
             self.cases[cle] = cb
             gauche.addWidget(cb)
-        gauche.addStretch(1)
+        # TABLEAU DES POINTS CRITIQUES. Le numéro écrit dans la vue ne vaut que s'il renvoie quelque
+        # part : c'est ici. Cliquer une ligne ne change pas la vue — on lit, on compare, on revient.
+        self.table = QTableWidget(0, 5)
+        self.table.setHorizontalHeaderLabels(["n°", "type", "ρ", "∇²ρ", "E (kcal/mol)"])
+        self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.table.verticalHeader().setVisible(False)
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
+        self.table.setMinimumHeight(220)
+        gauche.addWidget(QLabel("<b>Points critiques affichés</b>"))
+        gauche.addWidget(self.table, 1)
         self.b_angle = QPushButton("Refaire la figure 2D sous cet angle")
         self.b_angle.setStyleSheet("QPushButton{background:#1f7a3f;color:white;font-weight:600;"
                                    "padding:7px;border-radius:5px}")
@@ -327,6 +382,27 @@ class Graphe3D(QDialog):
     def _montre(self) -> Dict:
         return {k: cb.isChecked() for k, cb in self.cases.items()}
 
+    def _remplir_table(self, m):
+        """Les grandeurs de chaque point critique affiché, dans l'ordre de leurs numéros.
+
+        L'énergie suit Espinosa : E ≈ ½·V, en kcal/mol. Elle n'a de sens que pour un contact non
+        liant — c'est pour cela qu'on la laisse vide ailleurs plutôt que d'écrire un nombre qui
+        n'en a pas.
+        """
+        nums = list(getattr(m, "numeros", []) or [])
+        cps = self.job.get("cps") or []
+        liants = {int(c["cp"]) for c in (self.job.get("iface") or [])}
+        self.table.setRowCount(len(nums))
+        for ligne, (num, _xyz, _col) in enumerate(nums):
+            cp = cps[num - 1]
+            e = ""
+            if (num - 1) in liants:
+                e = "%.2f" % (0.5 * float(cp.v_pot) * 627.5094740631)
+            for col, txt in enumerate((str(num), cp.kind, "%.4f" % cp.rho, "%+.4f" % cp.lap, e)):
+                it = QTableWidgetItem(txt)
+                it.setTextAlignment(Qt.AlignCenter)
+                self.table.setItem(ligne, col, it)
+
     def _refaire(self, *_a):
         if self.job is None:
             return
@@ -335,7 +411,25 @@ class Graphe3D(QDialog):
         except Exception as e:
             self.etat.setText("Reconstruction impossible : %s" % e)
             return
+        # LA VUE NE DOIT PAS BOUGER quand on coche une case. `set_molecule` recadre, ce qui est juste
+        # quand la molécule change — mais ici elle ne change pas, on ne fait qu'en montrer une part
+        # différente, et perdre son angle à chaque clic rend le réglage inutilisable.
+        cam = self.vue.cam
+        garde = (np.array(cam.rot, copy=True) if hasattr(cam, "rot") else None,
+                 float(cam.zoom), tuple(cam.pan), np.array(cam.center, copy=True), float(cam.persp))
         self.vue.set_molecule(m)
+        if self._vu_une_fois:
+            try:
+                if garde[0] is not None:
+                    cam.rot = garde[0]
+                cam.zoom, cam.pan = garde[1], list(garde[2])
+                cam.center, cam.persp = garde[3], garde[4]
+            except Exception:
+                pass
+        self._vu_une_fois = True
+        self._remplir_table(m)
+        self.etiquettes.numeros = list(getattr(m, "numeros", []) or []) \
+            if self.cases["numeros"].isChecked() else []
         self.etiquettes.points = list(getattr(m, "residus", []) or [])
         self.etiquettes.update()
         site_h, cap = hydrogenes_du_site(self.job["cluster"])

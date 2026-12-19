@@ -445,10 +445,23 @@ class QtaimMmWindow(QMainWindow):
             "nettement — le temps d'un calcul croît bien plus vite que le nombre d'atomes — et il faut "
             "surveiller le compte annoncé par le test ci-dessous."))
         rf.addRow("Rayon autour du ligand", self.sp_radius)
+        self.sp_ph = QDoubleSpinBox()
+        self.sp_ph.setRange(0.0, 14.0)
+        self.sp_ph.setSingleStep(0.5)
+        self.sp_ph.setDecimals(1)
+        self.sp_ph.setValue(7.4)
+        self.sp_ph.setToolTip(
+            "pH auquel le récepteur est protoné avant toute chose.\n\n"
+            "Une structure cristallographique ne contient presque jamais d'hydrogènes : les rayons X ne\n"
+            "les voient pas. PDBFixer les ajoute, et l'état des chaînes acides et basiques — aspartate,\n"
+            "glutamate, histidine, lysine — dépend du pH choisi.\n\n"
+            "La région quantique est découpée dans ce récepteur protoné. En QTAIM, cela décide de\n"
+            "l'existence même des liaisons hydrogène du site.")
         self.sp_cores = QSpinBox()
         self.sp_cores.setRange(0, 256)
         self.sp_cores.setValue(0)
         self.sp_cores.setSpecialValueText("automatique")
+        rf.addRow("pH de protonation", self.sp_ph)
         rf.addRow("Cœurs de calcul", self.sp_cores)
         self.sp_dpi = QSpinBox()
         self.sp_dpi.setRange(96, 1200)
@@ -1190,6 +1203,7 @@ class QtaimMmWindow(QMainWindow):
         s.mm_forcefield = self.cb_ff.currentData(Qt.UserRole) or "amber14-all.xml"
         s.qm_radius = float(self.sp_radius.value())
         s.qm_mode = self.cb_qmmode.currentData() or "adaptative"
+        s.ph = float(self.sp_ph.value())
         s.n_threads = int(self.sp_cores.value())
         s.fig_dpi = int(self.sp_dpi.value())
         s.whole_sidechains = self.chk_side.isChecked()
@@ -1310,7 +1324,11 @@ class QtaimMmWindow(QMainWindow):
         work.mkdir(parents=True, exist_ok=True)
         sdf = _write_sdf(mol["mol"], xyz, work / "ligand_input.sdf")
         opts = {"center": list(s.center), "box": float(s.box), "exhaustiveness": s.exhaustiveness,
-                "n_poses": s.n_poses, "keep_cofactors": bool(s.keep)}
+                "n_poses": s.n_poses, "keep_cofactors": bool(s.keep),
+                # Le pH décide de l'état de protonation des chaînes acides et basiques, donc des
+                # hydrogènes que PDBFixer ajoute — et c'est dans CE récepteur-là que la région QM est
+                # ensuite découpée. En QTAIM, un site sans hydrogènes n'a pas de liaisons hydrogène.
+                "ph": float(getattr(s, "ph", 7.4))}
         job = D.build_job("simple", [s.pdb], sdf, opts, engine=s.engine)
         # Le journal du moteur doit REMONTER. Il était jeté (`lambda m: None`) : quand le docking
         # échouait — moteur absent, récepteur illisible, boîte vide — la campagne se terminait en une
@@ -1667,6 +1685,13 @@ class Gallery(QWidget):
         self.zone_img.setWidgetResizable(True)
         self.zone_img.setAlignment(Qt.AlignCenter)
         self.zone_img.setStyleSheet("border:none;background:#0e1016;")
+        # LA MOLETTE DOIT ARRIVER ICI. Posée sur la galerie, elle était mangée par la zone défilante,
+        # qui s'en sert pour faire défiler : le zoom ne se déclenchait jamais. Et le recadrage doit
+        # être refait quand la zone change de taille, sinon l'image garde celle qu'elle avait au
+        # moment où la fenêtre n'était pas encore affichée — d'où une figure minuscule au milieu d'un
+        # grand rectangle sombre.
+        self.zone_img.viewport().installEventFilter(self)
+        self.zone_img.installEventFilter(self)
         droite.addWidget(self.zone_img, 1)
         self.caption = _note("")
         droite.addWidget(self.caption)
@@ -1733,6 +1758,21 @@ class Gallery(QWidget):
             self.view.resize(self.view.pixmap().size())
         self.caption.setText("%s%s" % (self._courant,
                                        "" if abs(z - 1.0) < 1e-3 else "   —   zoom ×%.1f" % z))
+
+    def eventFilter(self, obj, ev):
+        from PySide6.QtCore import QEvent
+        if obj in (self.zone_img, self.zone_img.viewport()):
+            if ev.type() == QEvent.Wheel:
+                self.wheelEvent(ev)
+                return True
+            if ev.type() == QEvent.Resize and self._courant:
+                self._montrer()
+        return super().eventFilter(obj, ev)
+
+    def showEvent(self, ev):
+        super().showEvent(ev)
+        if self._courant:
+            self._montrer()
 
     def wheelEvent(self, ev):
         """Molette : zoom sur la figure. Ctrl n'est pas exigé — dans un panneau qui ne montre qu'une
