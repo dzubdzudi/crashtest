@@ -187,6 +187,18 @@ class MdWindow(QDialog):
 
         jb = QGroupBox("Journal du moteur")
         jv = QVBoxLayout(jb)
+        barre = QHBoxLayout()
+        barre.setContentsMargins(0, 0, 0, 2)
+        barre.addWidget(QLabel("<b>Journal du moteur</b>"))
+        barre.addStretch(1)
+        self.b_copier = QPushButton("Copier le journal")
+        self.b_copier.setToolTip("Copie tout le journal, pour le coller dans un rapport ou un message.")
+        self.b_copier.clicked.connect(self._copier_journal)
+        barre.addWidget(self.b_copier)
+        self.b_enreg = QPushButton("Enregistrer…")
+        self.b_enreg.clicked.connect(self._enregistrer_journal)
+        barre.addWidget(self.b_enreg)
+        jv.addLayout(barre)
         self.console = QPlainTextEdit()
         self.console.setReadOnly(True)
         self.console.setMinimumHeight(150)
@@ -511,7 +523,7 @@ class MdWindow(QDialog):
                 lines.append("%-20s %s" % ("import " + nom, "ok" if not err else "ÉCHEC : " + err[:70]))
         except Exception as e:
             lines.append("essais d'import impossibles : %s" % e)
-        self.console.appendPlainText("\n--- environnement ---\n" + "\n".join(lines))
+        self.on_log("\n--- environnement ---\n" + "\n".join(lines))
         manquants = [n for n in ("openmm", "pdbfixer") if not st.get(n)]
         if not st.get("lxml"):
             manquants.append("lxml (nécessaire au ligand)")
@@ -689,11 +701,35 @@ class MdWindow(QDialog):
         self._refresh_buttons()
         label = next(l for k, l, _d in mdrun.STAGES if k == stage)
         self.state.setText("%s en cours…" % label)
-        self.console.appendPlainText("\n=== %s ===" % label)
+        self.on_log("\n=== %s ===" % label)
         self._timer.start(1000)
         self.runner(s, stage, self.on_log, self.on_progress, self.on_done)
 
+    def _copier_journal(self):
+        """Tout le journal dans le presse-papiers.
+
+        Un diagnostic de quinze lignes se recopie mal à la main, et c'est précisément celui-là qu'on
+        veut coller dans un message quand on demande de l'aide.
+        """
+        from PySide6.QtWidgets import QApplication
+        QApplication.clipboard().setText(self.console.toPlainText())
+        self.state.setText("journal copié dans le presse-papiers")
+
+    def _enregistrer_journal(self):
+        chemin, _f = QFileDialog.getSaveFileName(self, "Enregistrer le journal", "journal_md.txt",
+                                                 "Texte (*.txt)")
+        if not chemin:
+            return
+        try:
+            Path(chemin).write_text(self.console.toPlainText(), encoding="utf-8")
+            self.state.setText("journal enregistré : %s" % chemin)
+        except Exception as e:
+            self.state.setText("journal non enregistré : %s" % e)
+
     def on_log(self, line: str):
+        # TOUT passe par ici, y compris les échecs : c'est cette méthode qui ramène la vue sur la
+        # dernière ligne. Le message d'échec s'ajoutait directement à la console et ne faisait donc
+        # pas défiler ; comme c'est de loin le plus long, il restait sous le bord inférieur.
         self.console.appendPlainText(str(line))
         sb = self.console.verticalScrollBar()
         sb.setValue(sb.maximum())
@@ -726,7 +762,7 @@ class MdWindow(QDialog):
             self.state.setText("Échec de « %s » : %s"
                                % (next(l for k, l, _d in mdrun.STAGES if k == stage),
                                   mdrun.explain(str(res["error"]))[:300]))
-            self.console.appendPlainText("ÉCHEC : %s" % res["error"])
+            self.on_log("ÉCHEC : %s" % res["error"])
         else:
             if stage not in self.done_stages:
                 self.done_stages.append(stage)
@@ -742,15 +778,15 @@ class MdWindow(QDialog):
             # production si personne ne l'a écrit noir sur blanc.
             bilan = _summary(stage, res)
             self.state.setText("%s terminée en %s.%s" % (label, _hms(dt), "  " + bilan if bilan else ""))
-            self.console.appendPlainText("=== %s terminée en %s ===" % (label, _hms(dt)))
+            self.on_log("=== %s terminée en %s ===" % (label, _hms(dt)))
             if bilan:
-                self.console.appendPlainText(bilan)
+                self.on_log(bilan)
             self.progress.setValue(1000)
         self.eta.setText("")
         self._refresh_buttons()
 
     def _stop(self):
-        self.console.appendPlainText("arrêt demandé…")
+        self.on_log("arrêt demandé…")
         self.b_stop.setEnabled(False)
 
 

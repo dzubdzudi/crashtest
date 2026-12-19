@@ -1633,6 +1633,10 @@ class Gallery(QWidget):
         self.b_save = QPushButton("Enregistrer cette figure…")
         self.b_save.clicked.connect(self._enregistrer)
         gauche.addWidget(self.b_save)
+        self.b_zoom = QPushButton("Recadrer la figure (zoom ×1)")
+        self.b_zoom.setToolTip("La molette grossit la figure ; ce bouton revient au cadrage complet.")
+        self.b_zoom.clicked.connect(self._zoom_reset)
+        gauche.addWidget(self.b_zoom)
         self.b_3d = QPushButton("Vue 3D du graphe QTAIM…")
         self.b_3d.setToolTip(
             "Le même graphe, en trois dimensions, qu'on tourne à la souris.\n"
@@ -1656,11 +1660,19 @@ class Gallery(QWidget):
         self.view.setMinimumSize(420, 320)
         self.view.setStyleSheet("background:#0e1016;border:1px solid #2b3040;border-radius:6px;"
                                 "color:#8E97A8;")
-        droite.addWidget(self.view, 1)
+        # Dans une zone défilante : une figure grossie doit pouvoir être parcourue, sinon le zoom ne
+        # sert qu'à cacher ce qu'on voulait voir.
+        self.zone_img = QScrollArea()
+        self.zone_img.setWidget(self.view)
+        self.zone_img.setWidgetResizable(True)
+        self.zone_img.setAlignment(Qt.AlignCenter)
+        self.zone_img.setStyleSheet("border:none;background:#0e1016;")
+        droite.addWidget(self.zone_img, 1)
         self.caption = _note("")
         droite.addWidget(self.caption)
         lay.addLayout(droite, 6)
         self._courant = ""
+        self._zoom = 1.0
 
     def charger(self, rows, failed=()):
         """Remplit la galerie depuis les lignes du tableau final."""
@@ -1694,14 +1706,47 @@ class Gallery(QWidget):
         it = self.list_figs.currentItem()
         if it is None:
             return
-        self._courant = it.data(Qt.UserRole) or ""
+        nouveau = it.data(Qt.UserRole) or ""
+        if nouveau != self._courant:
+            self._zoom = 1.0                 # on change de figure : on repart cadré
+        self._courant = nouveau
         pm = QPixmap(self._courant)
         if pm.isNull():
             self.view.setText("Image illisible : %s" % self._courant)
             return
-        self.view.setPixmap(pm.scaled(self.view.width() - 8, self.view.height() - 8,
-                                      Qt.KeepAspectRatio, Qt.SmoothTransformation))
-        self.caption.setText(self._courant)
+        # ZOOM. Une figure rendue à 600 points par pouce fait plusieurs milliers de pixels de côté ;
+        # réduite à la taille du panneau, elle devient un timbre-poste où l'on ne lit plus les
+        # étiquettes. On garde le cadrage automatique comme point de départ, et la molette grossit
+        # à partir de là — sans jamais dépasser la résolution réelle de l'image, au-delà de quoi on
+        # n'agrandirait que des pixels.
+        vp = self.zone_img.viewport()
+        base = pm.scaled(max(16, vp.width() - 8), max(16, vp.height() - 8),
+                         Qt.KeepAspectRatio, Qt.SmoothTransformation)
+        z = float(getattr(self, "_zoom", 1.0))
+        if abs(z - 1.0) < 1e-3:
+            self.zone_img.setWidgetResizable(True)
+            self.view.setPixmap(base)
+        else:
+            w = min(int(base.width() * z), pm.width())
+            self.zone_img.setWidgetResizable(False)
+            self.view.setPixmap(pm.scaledToWidth(max(16, w), Qt.SmoothTransformation))
+            self.view.resize(self.view.pixmap().size())
+        self.caption.setText("%s%s" % (self._courant,
+                                       "" if abs(z - 1.0) < 1e-3 else "   —   zoom ×%.1f" % z))
+
+    def wheelEvent(self, ev):
+        """Molette : zoom sur la figure. Ctrl n'est pas exigé — dans un panneau qui ne montre qu'une
+        image, la molette ne peut raisonnablement servir à rien d'autre."""
+        d = ev.angleDelta().y()
+        if not d:
+            return super().wheelEvent(ev)
+        self._zoom = max(1.0, min(8.0, float(getattr(self, "_zoom", 1.0)) * (1.15 if d > 0 else 1 / 1.15)))
+        self._montrer()
+        ev.accept()
+
+    def _zoom_reset(self):
+        self._zoom = 1.0
+        self._montrer()
 
     def resizeEvent(self, ev):
         super().resizeEvent(ev)

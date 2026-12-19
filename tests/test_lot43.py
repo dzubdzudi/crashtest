@@ -246,7 +246,7 @@ class LesFiguresSontProduitesParGroupes(unittest.TestCase):
 
         from lilian.dock import qtaimmm_run as R
         src = inspect.getsource(R.Campaign._figures)
-        self.assertIn("for nom_groupe, noms in GROUPES", src)
+        self.assertIn("in enumerate(GROUPES)", src)
         self.assertIn('"figures_job_%s.pkl" % nom_groupe', src, "un fichier par groupe")
         self.assertIn("continue", src, "la chute d'un groupe ne doit pas sortir de la boucle")
 
@@ -259,6 +259,10 @@ class LesFiguresSontProduitesParGroupes(unittest.TestCase):
 
 class LaVue3dDuGraphe(unittest.TestCase):
     """« ce serait possible une vue 3D du graphe QTAIM ? » — oui, sans toucher au moteur 3D."""
+
+    def _tout(self):
+        return {k: True for k in ("bcp", "rcp", "ccp", "ncp", "ligand", "site", "hydrogenes",
+                                  "squelette", "contacts", "residus")}
 
     def _job(self):
         class CP:
@@ -276,19 +280,21 @@ class LaVue3dDuGraphe(unittest.TestCase):
     def test_les_points_critiques_sont_des_atomes_fictifs_colores(self):
         from lilian.dock.qtaimmm_figs import CP_COLORS
         from lilian.ui.qtaim3d import molecule_du_graphe
-        tout = {k: True for k in ("bcp", "rcp", "ccp", "ncp", "ligand", "site", "hydrogenes",
-                                  "squelette", "contacts")}
+        tout = dict(self._tout(), residus=False)
         m = molecule_du_graphe(self._job(), tout)
         fictifs = [a for a in m.atoms if a.el == "He"]
         self.assertEqual(len(fictifs), 3, "un pseudo-atome par point critique montré")
         self.assertIn(tuple(CP_COLORS["bcp"]), [tuple(a.col3) for a in fictifs])
+        # Trois fois plus petits qu'un noyau : un point critique n'est pas un atome.
+        from lilian.ui.qtaim3d import R_CP
+        self.assertTrue(all(abs(a.r3 - R_CP) < 1e-9 for a in fictifs))
+        self.assertLess(R_CP, 0.2)
         self.assertFalse(m.auto_h, "surtout pas de complétion automatique des hydrogènes ici")
 
     def test_chaque_case_retranche_ce_qu_elle_doit(self):
         from lilian.ui.qtaim3d import molecule_du_graphe
         job = self._job()
-        tout = {k: True for k in ("bcp", "rcp", "ccp", "ncp", "ligand", "site", "hydrogenes",
-                                  "squelette", "contacts")}
+        tout = dict(self._tout(), residus=False)
         base = len(molecule_du_graphe(job, tout).atoms)
         for cle, perdus in (("rcp", 1), ("ccp", 1), ("hydrogenes", 1), ("site", 2)):
             o = dict(tout)
@@ -298,9 +304,7 @@ class LaVue3dDuGraphe(unittest.TestCase):
 
     def test_le_contact_passe_par_son_point_critique(self):
         from lilian.ui.qtaim3d import molecule_du_graphe
-        tout = {k: True for k in ("bcp", "rcp", "ccp", "ncp", "ligand", "site", "hydrogenes",
-                                  "squelette", "contacts")}
-        m = molecule_du_graphe(self._job(), tout)
+        m = molecule_du_graphe(self._job(), dict(self._tout(), residus=False))
         he = {i for i, a in enumerate(m.atoms) if a.el == "He"}
         par_cp = [b for b in m.bonds if b.a in he or b.b in he]
         self.assertEqual(len(par_cp), 2, "le contact se dessine en deux segments, via son point")

@@ -125,7 +125,10 @@ class GrillePlafonnee(unittest.TestCase):
         from lilian.dock import qtaimmm_figs as F
         src = inspect.getsource(F.density_grid)
         self.assertIn("BUDGET", src)
-        self.assertIn("BLOC", src, "la densité doit être évaluée par tranches")
+        # La tranche s'appelle désormais `bloc` et sa taille suit la base, non un nombre de points.
+        self.assertIn("for k in range(0, len(plan), bloc)", src,
+                      "la densité doit être évaluée par tranches")
+        self.assertIn("96e6 / (nao * 8.0)", src, "et la tranche doit être taillée sur la mémoire")
         # Le plafond doit mordre pour un agrégat large et ne rien changer pour un petit.
         for etendue, doit_changer in ((12.0, False), (36.0, True)):
             n = int(etendue / 0.18) + 1

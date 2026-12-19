@@ -1385,7 +1385,18 @@ class CalcPanel(QWidget):
                                     "(0,002 est l'usage).")
             return
         v = self.get_view()
-        v.set_meshes(meshes)
+        # La MÊME surface sur une grille deux fois plus lâche, affichée pendant les rotations. Sans
+        # elle, l'ESP se redessinait en entier à chaque image — c'est ce qui le tenait à cinq images
+        # par seconde, alors que les orbitales, qui ont cette version depuis longtemps, sont fluides.
+        try:
+            rapide, _lo2, _hi2 = surfaces.esp_meshes(
+                rho, pot, meta["origin"], meta["step"], iso=float(self.esp_iso.value()),
+                palette=self.esp_palette.currentData(), bands=int(self.esp_bands.value()),
+                vmin=lo, vmax=hi, alpha=int(self.esp_alpha.value()),
+                pot_origin=meta.get("pot_origin"), pot_step=meta.get("pot_step"), coarse=2)
+        except Exception:
+            rapide = []
+        v.set_meshes(meshes, rapide)
         v.set_esp_scale({"vmin": lo, "vmax": hi, "palette": self.esp_palette.currentData(),
                          "unit": "kcal/mol"})
         # la valeur écrite aux deux extrêmes : c'est la première chose qu'on cherche sur une carte ESP
@@ -1446,7 +1457,13 @@ class CalcPanel(QWidget):
         if not meshes:
             QMessageBox.information(self, "Fukui", "Aucun lobe à cette isovaleur : essaie plus petit.")
             return
-        self.get_view().set_meshes(meshes)
+        try:
+            rapide = surfaces.fukui_meshes(arr, g["origin"], g["step"],
+                                           iso=float(self.fk_iso.value()),
+                                           alpha=int(self.fk_alpha.value()), coarse=2)
+        except Exception:
+            rapide = []
+        self.get_view().set_meshes(meshes, rapide)
         self._fukui_shown = True
         ip = g.get("ip")
         ea = g.get("ea")

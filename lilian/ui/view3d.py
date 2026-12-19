@@ -514,7 +514,7 @@ class View3D(QWidget):
             m0 = self.mol
             if m0 is not None and m0.atoms:
                 p0 = np.asarray(m0.coords(), float)
-                r0 = np.array([[self._ball_r(a.el)] for a in m0.atoms], float)
+                r0 = np.array([[self._ball_r(a.el, a)] for a in m0.atoms], float)
                 boites = np.vstack([p0 - r0, p0 + r0])
         except Exception:
             boites = None
@@ -642,7 +642,7 @@ class View3D(QWidget):
             # Le rayon à l'écran est celui qu'emploie le dessin des boules, converti en pixels par le
             # même facteur que la caméra — le facteur de perspective `K` compris, sinon l'occulteur ne
             # collerait plus à la boule dès qu'on s'approche.
-            rad = np.array([self._ball_r(a.el) for a in m.atoms], float) * float(self.cam.zoom) * K
+            rad = np.array([self._ball_r(a.el, a) for a in m.atoms], float) * float(self.cam.zoom) * K
             keep = np.array([self._vis(i) for i in range(len(m.atoms))], bool) & np.isfinite(Z)
             if not keep.any():
                 return None
@@ -655,7 +655,7 @@ class View3D(QWidget):
             # Cinquième colonne : le MÊME rayon, non converti. Le nuanceur en a besoin dans le repère
             # de la molécule pour placer la surface de la sphère ; le rayon en pixels, lui, ne sert
             # qu'à dilater le carré qui porte le disque.
-            out[:, 4] = np.array([self._ball_r(a.el) for a in m.atoms], np.float32)[keep]
+            out[:, 4] = np.array([self._ball_r(a.el, a) for a in m.atoms], np.float32)[keep]
             return out
         except Exception:
             # Un occulteur manquant ne doit jamais empêcher l'orbitale de s'afficher : au pire on
@@ -1208,8 +1208,17 @@ class View3D(QWidget):
     def _vis(self, i) -> bool:
         return self.show_h or self.mol.atoms[i].el != "H"
 
-    def _ball_r(self, el: str) -> float:
-        """Rayon (Å) de la sphère de l'atome selon le style."""
+    def _ball_r(self, el: str, atome=None) -> float:
+        """Rayon (Å) de la sphère de l'atome selon le style.
+
+        `atome` est facultatif : s'il porte un rayon imposé (`r3`), c'est lui qui vaut, quel que soit le
+        style. Sert aux objets qui ne sont pas des atomes mais qu'on représente comme tels — un point
+        critique, qui doit rester discret, ou une pastille de résidu, qu'on veut au contraire bien
+        visible. Sans cet attribut, le comportement est exactement celui d'avant.
+        """
+        r = getattr(atome, "r3", None) if atome is not None else None
+        if r:
+            return float(r)
         if self.style == "spheres":
             return E.vdw(el) * 0.8
         if self.style == "sticks":
@@ -1321,8 +1330,8 @@ class View3D(QWidget):
                 u = d / L
                 mid = (A + B) / 2
                 # chaque extrémité part de la SURFACE de sa sphère : plus de bâton qui traverse l'atome
-                sa = A + u * min(self._ball_r(m.atoms[b.a].el) * 0.92, L * 0.45)
-                sb = B - u * min(self._ball_r(m.atoms[b.b].el) * 0.92, L * 0.45)
+                sa = A + u * min(self._ball_r(m.atoms[b.a].el, m.atoms[b.a]) * 0.92, L * 0.45)
+                sb = B - u * min(self._ball_r(m.atoms[b.b].el, m.atoms[b.b]) * 0.92, L * 0.45)
                 red = b.a in m.flag_atoms and b.b in m.flag_atoms           # PAINS : liaison en rouge
                 # On compare les COULEURS, pas les éléments : deux carbones peuvent désormais être peints
                 # différemment (coloration d'une sélection), et la liaison doit alors être coupée en deux.
@@ -1340,7 +1349,7 @@ class View3D(QWidget):
         for i, a in enumerate(m.atoms):
             if not self._vis(i):
                 continue
-            r = self._ball_r(a.el) * zoom * float(K[i])
+            r = self._ball_r(a.el, a) * zoom * float(K[i])
             items.append((float(Z[i]), "atom", (i, S[i], r, a.el)))
         items.sort(key=lambda t: t[0])
         # halo de sélection : dessiné DERRIÈRE tout, pour que l'atome reste bien visible dedans
@@ -1348,7 +1357,7 @@ class View3D(QWidget):
         p.setBrush(QColor(255, 210, 40, 130))
         for i in self.selected:
             if i < len(S) and self._vis(i):
-                r = max(self._ball_r(m.atoms[i].el) * zoom * float(K[i]), 6) + 8
+                r = max(self._ball_r(m.atoms[i].el, m.atoms[i]) * zoom * float(K[i]), 6) + 8
                 p.drawEllipse(QPointF(*S[i]), r, r)
         for _, kind, d in items:
             if kind == "bond":
@@ -1360,7 +1369,7 @@ class View3D(QWidget):
         p.setPen(QPen(QColor(255, 215, 0), 2))
         for i in self.selected:
             if i < len(S) and self._vis(i):
-                r = max(self._ball_r(m.atoms[i].el) * zoom * float(K[i]), 6) + 4
+                r = max(self._ball_r(m.atoms[i].el, m.atoms[i]) * zoom * float(K[i]), 6) + 4
                 p.drawEllipse(QPointF(*S[i]), r, r)
         if self.tool == "measure" and (self.measure_ids or getattr(self, "measure_ids2", None)):
             # DEUX séries de mesure : la première en bleu, la seconde en rouge. Un scan à deux coordonnées
@@ -1374,7 +1383,7 @@ class View3D(QWidget):
                 p.setPen(QPen(ring, 2.4))
                 for i in ids:                            # atomes mesurés cerclés, comme sur mobile
                     if i < len(S) and self._vis(i):
-                        r = max(self._ball_r(m.atoms[i].el) * zoom * float(K[i]), 6) + 5
+                        r = max(self._ball_r(m.atoms[i].el, m.atoms[i]) * zoom * float(K[i]), 6) + 5
                         p.drawEllipse(QPointF(*S[i]), r, r)
                 p.setPen(QPen(line, 2))
                 pts = [QPointF(*S[i]) for i in ids if i < len(S)]
@@ -1392,14 +1401,14 @@ class View3D(QWidget):
             p.setFont(QFont(self.font().family(), 9, QFont.Bold))
             for i, a in enumerate(m.atoms):
                 if self._vis(i):
-                    r = self._ball_r(a.el) * zoom * float(K[i])
+                    r = self._ball_r(a.el, a) * zoom * float(K[i])
                     p.setPen(QColor(90, 150, 255) if qv[i] > 0 else QColor(255, 110, 110))
                     p.drawText(QPointF(S[i][0] + r * 0.6, S[i][1] + r + 11), f"{qv[i]:+.2f}")
         default_note = QColor(10, 10, 10) if light else QColor(250, 250, 160)
         p.setFont(QFont(self.font().family(), 9, QFont.Bold))
         for i, a in enumerate(m.atoms):
             if a.note and self._vis(i):
-                r = self._ball_r(a.el) * zoom * float(K[i])
+                r = self._ball_r(a.el, a) * zoom * float(K[i])
                 p.setPen(QColor(*a.note_color) if a.note_color else default_note)
                 p.drawText(QPointF(S[i][0] + r + 3, S[i][1] - r - 2), a.note)
 

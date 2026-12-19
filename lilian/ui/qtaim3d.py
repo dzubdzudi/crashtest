@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Dict, List, Optional
 
 import numpy as np
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (QCheckBox, QDialog, QHBoxLayout, QLabel, QMessageBox, QPushButton,
                                QVBoxLayout, QWidget)
@@ -38,9 +38,14 @@ FAMILLES = [
     ("ncp", "Points de noyau (3,−3)", "sur un noyau"),
 ]
 
-#: Rayon du pseudo-atome qui porte un point critique, en ångströms. Nettement plus petit qu'un noyau :
-#: un point critique n'est pas un atome, et la figure ne doit pas laisser croire le contraire.
-R_CP = 0.14
+#: Rayon du pseudo-atome qui porte un point critique, en ångströms. Trois fois plus petit qu'un noyau :
+#: un point critique n'est pas un atome, et la vue ne doit pas laisser croire le contraire. Il n'était
+#: pas appliqué du tout, et les points sortaient à la taille d'un hélium.
+R_CP = 0.11
+
+#: Rayon de la pastille qui porte le nom d'un résidu. Grosse exprès : c'est un repère, pas un atome, et
+#: on doit la reconnaître comme telle au premier coup d'œil.
+R_RESIDU = 0.95
 
 
 def charger_job(dossier) -> Optional[Dict]:
@@ -104,6 +109,7 @@ def molecule_du_graphe(job: Dict, montre: Dict) -> Molecule:
         p = np.asarray(cp.pos, float)
         a = Atom(el="He", x=float(p[0]), y=float(p[1]), z=float(p[2]))
         a.col3 = CP_COLORS.get(cp.kind, (120, 120, 120))
+        a.r3 = R_CP
         pos_cp[n] = len(m.atoms)
         m.atoms.append(a)
     # Les contacts ligand–site, en passant par leur point critique quand il est montré.
@@ -117,7 +123,71 @@ def molecule_du_graphe(job: Dict, montre: Dict) -> Molecule:
                 m.bonds.append(Bond(a=pos_cp[n], b=index[b], order=1))
             else:
                 m.bonds.append(Bond(a=index[a], b=index[b], order=1))
+    # PASTILLES DE RÉSIDU. Une grosse boule verte au milieu des atomes d'un résidu, reliée à chacun
+    # d'eux : on sait alors de quel acide aminé on parle sans suivre les traits un par un. Son nom est
+    # écrit par-dessus la vue, dans la fenêtre, et non dans le moteur 3D.
+    m.residus = []
+    if montre.get("residus", True) and montre.get("site", True):
+        for nom, membres in residus_du_site(cl).items():
+            membres = [i for i in membres if i in index]
+            if not membres:
+                continue
+            c = P[membres].mean(axis=0)
+            a = Atom(el="He", x=float(c[0]), y=float(c[1]), z=float(c[2]))
+            a.col3 = (70, 150, 90)
+            a.r3 = R_RESIDU
+            k = len(m.atoms)
+            m.atoms.append(a)
+            for i in membres:
+                m.bonds.append(Bond(a=k, b=index[i], order=1))
+            m.residus.append((nom, c))
     return m
+
+
+def residus_du_site(cl) -> Dict[str, list]:
+    """Atomes de chaque résidu, d'après les étiquettes « CA LEU346:A ».
+
+    Mêmes règles qu'en deux dimensions : seul ce qui ressemble à un nom de résidu en est un, pour que
+    les hydrogènes de rebouchage ne se retrouvent pas réunis sous un résidu nommé « de ».
+    """
+    from lilian.dock.qtaimmm_figs import _RES_RE
+    lab = list(cl.get("labels") or [])
+    lig = np.asarray(cl["is_ligand"], bool)
+    out: Dict[str, list] = {}
+    for i, l in enumerate(lab):
+        if i < len(lig) and lig[i]:
+            continue
+        mots = str(l).split()
+        if len(mots) < 2:
+            continue
+        res = mots[1].split(":")[0]
+        if not _RES_RE.match(res):
+            continue
+        out.setdefault(res, []).append(i)
+    return out
+
+
+def hydrogenes_du_site(cl) -> tuple:
+    """Combien d'hydrogènes porte le site, et combien ne sont là que pour reboucher les liaisons.
+
+    Question posée telle quelle : « je ne vois quasi aucun H d'acide aminé, c'est une question
+    d'affichage ou une absence de prise en compte ? » C'est une absence, et elle vient du fichier PDB :
+    la cristallographie aux rayons X ne voit pas les hydrogènes, et la plupart des structures n'en
+    portent aucun. Les seuls présents sont ceux que Lilian ajoute pour refermer les liaisons coupées au
+    bord de la région QM. Mieux vaut le dire que laisser croire à un défaut d'affichage.
+    """
+    els = list(cl["els"])
+    lig = np.asarray(cl["is_ligand"], bool)
+    lab = list(cl.get("labels") or [])
+    site_h = cap = 0
+    for i, e in enumerate(els):
+        if e != "H" or (i < len(lig) and lig[i]):
+            continue
+        if i < len(lab) and "rebouchage" in str(lab[i]):
+            cap += 1
+        else:
+            site_h += 1
+    return site_h, cap
 
 
 def plan_depuis_camera(cam, origine: np.ndarray) -> Dict:
@@ -131,6 +201,52 @@ def plan_depuis_camera(cam, origine: np.ndarray) -> Dict:
     M = np.asarray(cam.matrix(), float)
     return {"origin": np.asarray(origine, float), "u": M[0].copy(), "v": M[1].copy(),
             "n": M[2].copy()}
+
+
+class Etiquettes(QWidget):
+    """Les noms des résidus, peints par-dessus la vue.
+
+    Le moteur 3D ne sait pas écrire un texte quelconque à côté d'un atome, et il n'est pas question d'y
+    toucher pour cela : il marche. On superpose donc un calque transparent qui projette lui-même les
+    centres de résidus avec la caméra de la vue, et y écrit les noms. Il suit la rotation puisqu'il lit
+    la même caméra, et il ne reçoit aucun clic — tout passe à la vue, dessous.
+    """
+
+    def __init__(self, vue, parent):
+        super().__init__(parent)
+        self.vue = vue
+        self.points = []
+        self.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+        self.setAttribute(Qt.WA_NoSystemBackground, True)
+
+    def paintEvent(self, _e):
+        if not self.points:
+            return
+        from PySide6.QtGui import QFont, QPainter, QPen
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing, True)
+        f = QFont()
+        f.setPointSizeF(10.0)
+        f.setBold(True)
+        p.setFont(f)
+        fm = p.fontMetrics()
+        for nom, centre in self.points:
+            try:
+                s = self.vue.cam.project(np.asarray([centre], float), self.vue.width(),
+                                         self.vue.height())[0]
+            except Exception:
+                continue
+            x, y = float(s[0]), float(s[1])
+            if not (0 <= x <= self.width() and 0 <= y <= self.height()):
+                continue
+            w = fm.horizontalAdvance(nom) + 10
+            boite = QRectF(x - w / 2.0, y - 9, w, 18)
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(255, 255, 255, 215))
+            p.drawRoundedRect(boite, 5, 5)
+            p.setPen(QPen(QColor(24, 78, 46)))
+            p.drawText(boite, Qt.AlignCenter, nom)
+        p.end()
 
 
 class Graphe3D(QDialog):
@@ -187,12 +303,25 @@ class Graphe3D(QDialog):
         from lilian.ui.view3d import View3D
         self.vue = View3D(QColor(255, 255, 255))
         lay.addWidget(self.vue, 1)
+        self.etiquettes = Etiquettes(self.vue, self.vue)
+        self.etiquettes.setGeometry(self.vue.rect())
+        self.vue.installEventFilter(self)
         if self.job is None:
             self.etat.setText("Aucun travail de figures trouvé dans ce dossier : la région QM ne peut "
                               "pas être reconstruite.")
             self.b_angle.setEnabled(False)
         else:
             self._refaire()
+
+    def eventFilter(self, obj, ev):
+        """Le calque des noms suit la taille de la vue, et se repeint quand elle tourne."""
+        from PySide6.QtCore import QEvent
+        if obj is self.vue:
+            if ev.type() == QEvent.Resize:
+                self.etiquettes.setGeometry(self.vue.rect())
+            if ev.type() in (QEvent.Paint, QEvent.Resize):
+                self.etiquettes.update()
+        return False
 
     # ------------------------------------------------------------------ interne
     def _montre(self) -> Dict:
@@ -207,8 +336,16 @@ class Graphe3D(QDialog):
             self.etat.setText("Reconstruction impossible : %s" % e)
             return
         self.vue.set_molecule(m)
-        self.etat.setText("%d atomes affichés, %d liaisons. Tourne avec le bouton gauche, zoome à la "
-                          "molette." % (len(m.atoms), len(m.bonds)))
+        self.etiquettes.points = list(getattr(m, "residus", []) or [])
+        self.etiquettes.update()
+        site_h, cap = hydrogenes_du_site(self.job["cluster"])
+        mot = ""
+        if site_h == 0:
+            mot = ("  Le site ne porte aucun hydrogène : les structures cristallographiques n'en "
+                   "contiennent presque jamais, les rayons X ne les voyant pas. Les %d seuls présents "
+                   "ferment les liaisons coupées au bord de la région QM." % cap)
+        self.etat.setText("%d objets affichés, %d traits.%s\nTourne avec le bouton gauche, zoome à la "
+                          "molette." % (len(m.atoms), len(m.bonds), mot))
 
     def _figer_angle(self):
         """Refait la figure 2D sous l'angle courant, dans le dossier de la pose."""
