@@ -15,6 +15,8 @@ import math
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
+import re
+
 import numpy as np
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPainterPath, QPen, QPolygonF
@@ -434,6 +436,10 @@ def _covalent_pairs(P: np.ndarray, els: Sequence[str], marge: float = 0.45):
     return out
 
 
+#: Nom de résidu : des lettres puis un numéro (SER102, HIS57, ALA1).
+_RES_RE = re.compile(r"^[A-Za-z]{1,4}\d+$")
+
+
 def _residue_labels(cl: Dict, Q: np.ndarray) -> Dict[str, np.ndarray]:
     """Un nom par résidu du site (« SER102 »), placé au centre de ses atomes projetés."""
     labels = cl.get("labels") or []
@@ -446,7 +452,12 @@ def _residue_labels(cl: Dict, Q: np.ndarray) -> Dict[str, np.ndarray]:
         if len(morceaux) < 2:
             continue
         res = morceaux[1].split(":")[0]
-        if not res:
+        # UN RÉSIDU, PAS UN MOT. Les hydrogènes ajoutés pour refermer les liaisons coupées en bord de
+        # région QM portent l'étiquette « H de rebouchage » : le deuxième mot en est « de », que l'on
+        # prenait pour un nom de résidu. Quatorze de ces atomes se retrouvaient réunis sous une
+        # étiquette « de » posée au milieu du graphe, là où leur centre tombait. On exige donc la forme
+        # d'un vrai résidu — trois lettres et un numéro, comme SER102 — ce que « de » n'est pas.
+        if not _RES_RE.match(res):
             continue
         groupes.setdefault(res, []).append(Q[i][:2])
     return {k: np.mean(v, axis=0) for k, v in groupes.items() if len(v) >= 2}

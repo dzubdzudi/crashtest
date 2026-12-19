@@ -29,8 +29,35 @@ def run_payload(path: str) -> int:
     with open(path, "rb") as f:
         job = pickle.load(f)
     sortie = {"figures": {}, "echecs": []}
+
+    def rendre_compte():
+        """Écrit le compte rendu APRÈS CHAQUE FIGURE, et pas seulement à la fin.
+
+        Le fils peut tomber au niveau du système (violation d'accès, code 3221225477) : aucune
+        exception, aucun `finally`, rien. Tout ce qui était en mémoire est perdu — y compris les figures
+        déjà écrites sur le disque, que le père ne saura plus retrouver. En réécrivant le compte rendu à
+        chaque étape, une chute ne coûte que la figure en cours.
+        """
+        try:
+            with open(path + ".out", "w", encoding="utf-8") as fo:
+                json.dump(sortie, fo)
+                fo.flush()
+                os.fsync(fo.fileno())
+        except Exception:
+            pass
+
     try:
-        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        # PAS de plateforme « offscreen » sous Windows. Le greffon offscreen n'y donne pas accès à la
+        # base de polices du système : QPainter dessine alors chaque lettre en CARRÉ VIDE. C'est très
+        # exactement ce qu'on voyait sur le graphe QTAIM produit par le fils, alors que le même code
+        # donnait un texte correct dans la fenêtre. Peindre dans une QImage n'ouvre aucune fenêtre : la
+        # plateforme native convient et ne montre rien.
+        if sys.platform != "win32":
+            os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        # Plusieurs bibliothèques natives du dossier des moteurs embarquent chacune leur exécution
+        # OpenMP. Deux d'entre elles chargées dans un même processus se disputent le même espace et le
+        # font tomber sans message. Cette variable est la sortie prévue par Intel pour ce cas.
+        os.environ.setdefault("KMP_DUPLICATE_LIB_OK", "TRUE")
         from PySide6.QtGui import QGuiApplication
         if QGuiApplication.instance() is None:
             QGuiApplication(["lilian-figures"])
@@ -54,6 +81,7 @@ def run_payload(path: str) -> int:
                     sortie["figures"][nom] = got if isinstance(got, str) else got.get("path", "")
             except Exception as e:
                 sortie["echecs"].append([nom, "%s: %s" % (type(e).__name__, e)])
+            rendre_compte()
 
         j = lambda n: os.path.join(sub, n)
         essai("graphe", lambda: G.qtaim_graph(cl, cps, iface, j("graphe_qtaim.png"), scale=ech))

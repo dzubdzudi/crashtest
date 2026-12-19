@@ -345,10 +345,72 @@ def make_integrator():
     return it
 
 
+def diagnostiquer_plateformes():
+    """Dit quelles plateformes OpenMM sont chargées, et POURQUOI les autres ne le sont pas.
+
+    « There is no registered Platform called "CPU" » ne veut pas dire que la machine n'a pas de
+    processeur : cela veut dire que la bibliothèque qui porte cette plateforme n'a pas pu être chargée.
+    OpenMM garde la raison exacte de chaque échec, et c'est la seule information utile quand il ne
+    reste que « Reference » — la plateforme de référence, cent fois plus lente, écrite pour vérifier
+    les autres, et qui n'est pas prévue pour faire tourner un système solvaté.
+
+    Quand il ne reste qu'elle, la suite se passe mal : au mieux c'est interminable, au pire une
+    bibliothèque à moitié chargée emporte le processus — « violation d'accès », sans trace Python.
+    Autant le dire ici, pendant qu'il est encore temps d'arrêter.
+    """
+    noms = []
+    # On CHARGE les greffons avant de regarder ce qui est disponible. OpenMM le fait tout seul au
+    # démarrage, mais depuis un dossier dont le chemin a été figé à la compilation du paquet : celui de
+    # la machine qui l'a fabriqué. Sur un environnement téléchargé puis posé ailleurs, ce dossier
+    # n'existe pas, aucun greffon n'est chargé, et il ne reste que « Reference ». Le père nous passe le
+    # vrai chemin ; on recharge depuis là.
+    pg = os.environ.get("OPENMM_PLUGIN_DIR") or ""
+    if pg and os.path.isdir(pg):
+        try:
+            mm.Platform.loadPluginsFromDirectory(pg)
+            log("greffons OpenMM chargés depuis %s" % pg)
+        except Exception as e:
+            log("chargement des greffons depuis %s impossible : %s" % (pg, e))
+    else:
+        try:
+            d = mm.Platform.getDefaultPluginsDirectory()
+            log("dossier de greffons par défaut : %s (%s)"
+                % (d, "présent" if d and os.path.isdir(d) else "INTROUVABLE"))
+        except Exception:
+            pass
+    try:
+        for i in range(mm.Platform.getNumPlatforms()):
+            noms.append(mm.Platform.getPlatform(i).getName())
+    except Exception as e:
+        log("plateformes illisibles : %s" % e)
+        return noms
+    log("plateformes OpenMM disponibles : %s" % (", ".join(noms) or "aucune"))
+    try:
+        echecs = list(mm.Platform.getPluginLoadFailures())
+    except Exception:
+        echecs = []
+    for e in echecs[:8]:
+        log("  greffon non chargé : %s" % str(e)[:200])
+    if echecs and len(echecs) > 8:
+        log("  ... et %d autres" % (len(echecs) - 8))
+    if "CPU" not in noms:
+        log("ATTENTION : la plateforme CPU manque. Il reste %s, qui ne convient pas à un système "
+            "solvaté : c'est l'implémentation de référence, écrite pour vérifier les autres. Les "
+            "greffons ci-dessus disent ce qui a échoué — presque toujours une DLL absente ou en "
+            "conflit. Réinstaller les moteurs (DFT → Moteurs de calcul…) remet un jeu cohérent."
+            % (" et ".join(noms) or "rien"))
+    return noms
+
+
 def make_simulation(modeller, system):
     integrator = make_integrator()
     plat = None
     name = S.get("platform", "auto")
+    dispo = diagnostiquer_plateformes()
+    if (not name or name == "auto") and "CPU" in dispo:
+        # Choisie explicitement : laissée à elle-même, OpenMM prend la plus « rapide » déclarée, ce qui
+        # peut être une plateforme GPU dont le pilote est en mauvais état.
+        name = "CPU"
     if name and name != "auto":
         try:
             plat = mm.Platform.getPlatformByName(name)
@@ -357,7 +419,15 @@ def make_simulation(modeller, system):
     sim = app.Simulation(modeller.topology, system, integrator, plat) if plat else \
         app.Simulation(modeller.topology, system, integrator)
     sim.context.setPositions(modeller.positions)
-    log("plateforme : %s" % sim.context.getPlatform().getName())
+    choisie = sim.context.getPlatform().getName()
+    log("plateforme : %s" % choisie)
+    if choisie == "Reference":
+        raise RuntimeError(
+            "seule la plateforme « Reference » est disponible. C'est l'implémentation de référence "
+            "d'OpenMM, écrite pour vérifier les autres : elle est de l'ordre de cent fois plus lente et "
+            "n'est pas prévue pour un système solvaté. Les lignes « greffon non chargé » ci-dessus "
+            "disent ce qui a empêché la plateforme CPU de se charger. Réinstalle les moteurs "
+            "(DFT → Moteurs de calcul…) : cela remet un jeu de DLL cohérent.")
     return sim
 
 

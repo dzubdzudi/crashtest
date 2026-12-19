@@ -132,7 +132,14 @@ def _run_figure_process(payload: Path):
     else:
         cmd = [sys.executable, "-m", "lilian", "--figures", str(payload)]
     env = dict(os.environ)
-    env.setdefault("QT_QPA_PLATFORM", "offscreen")
+    # Sous Windows, surtout pas « offscreen » : ce greffon Qt n'y voit aucune police du système et
+    # écrit chaque lettre en carré vide. On laissait ici la variable au fils, qui ne pouvait donc rien
+    # y faire. Peindre dans une image n'ouvre aucune fenêtre, la plateforme native convient.
+    if sys.platform == "win32":
+        env.pop("QT_QPA_PLATFORM", None)
+    else:
+        env.setdefault("QT_QPA_PLATFORM", "offscreen")
+    env.setdefault("KMP_DUPLICATE_LIB_OK", "TRUE")   # plusieurs exécutions OpenMP dans un même processus
     try:
         r = subprocess.run(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                            timeout=3600, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
@@ -141,6 +148,8 @@ def _run_figure_process(payload: Path):
         return -1, None
     except Exception:
         return -2, None
+    # Le compte rendu est réécrit par le fils après CHAQUE figure : même tombé, il a laissé la liste
+    # de ce qu'il avait déjà produit. On le lit donc quel que soit le code de sortie.
     out = Path(str(payload) + ".out")
     if not out.exists():
         return code, None
@@ -570,7 +579,17 @@ class Campaign:
         for nom, err in sortie.get("echecs", []):
             self.failed_figures.append((nom, err))
             self.log("figure « %s » non produite : %s" % (nom, str(err)[:160]))
-        return {k: v for k, v in (sortie.get("figures") or {}).items() if v}
+        faites = {k: v for k, v in (sortie.get("figures") or {}).items() if v}
+        if code != 0:
+            # Tombé en cours de route, mais le compte rendu réécrit à chaque figure dit ce qui a été
+            # sauvé. On garde ces figures-là au lieu de tout jeter.
+            from lilian.md.run import exit_reason
+            raison = exit_reason(code) or ""
+            self.failed_figures.append(("*", "processus des figures arrêté (code %s) après %d figure(s)."
+                                        % (code, len(faites))))
+            self.log("le processus des figures s'est arrêté (code %s)%s ; %d figure(s) déjà produite(s) "
+                     "sont conservées. La campagne continue." % (code, raison, len(faites)))
+        return faites
 
     def _radar(self, out_dir: Path) -> str:
         """Un radar par campagne, bâti sur la MEILLEURE pose de chaque molécule.

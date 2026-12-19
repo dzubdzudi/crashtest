@@ -211,12 +211,58 @@ def child_env(extra: Optional[Dict[str, str]] = None) -> Dict[str, str]:
     dirs.extend(found_lib_dirs())
     env["PATH"] = os.pathsep.join(str(d) for d in dirs if d.exists()) + os.pathsep + env.get("PATH", "")
     env.setdefault("OMP_STACKSIZE", "256M")
+    # DEUX EXÉCUTIONS OpenMP DANS UN MÊME PROCESSUS. Le dossier des moteurs réunit des paquets compilés
+    # par des chaînes différentes : OpenMM, PySCF et numpy/MKL apportent chacun la sienne. Quand deux
+    # d'entre elles se chargent ensemble, Intel coupe le processus — sans message Python, sans trace :
+    # sous Windows, le code 3221225477, « violation d'accès ». C'est la signature qu'on a vue à la fois
+    # sur la dynamique moléculaire et sur les figures QTAIM, deux travaux qui n'ont rien en commun sauf
+    # ce dossier. Cette variable est la sortie officielle prévue par Intel pour ce cas précis.
+    env.setdefault("KMP_DUPLICATE_LIB_OK", "TRUE")
+    # Une seule exécution choisit le nombre de fils ; sans cela chaque bibliothèque en lance autant que
+    # de cœurs, et elles se marchent dessus.
+    env.setdefault("KMP_INIT_AT_FORK", "FALSE")
+    # OÙ OPENMM DOIT CHERCHER SES GREFFONS. Les plateformes de calcul (CPU, OpenCL, CUDA) ne sont pas
+    # dans la bibliothèque principale : ce sont des greffons chargés au démarrage, depuis un dossier
+    # dont le chemin est FIGÉ À LA COMPILATION du paquet. Ce chemin est celui de la machine qui a
+    # fabriqué le paquet ; sur un environnement téléchargé puis posé ailleurs, il ne désigne rien.
+    # OpenMM ne charge alors aucun greffon et il ne reste que « Reference », d'où le message « There is
+    # no registered Platform called "CPU" » — qui ne parle pas du processeur, mais d'un dossier
+    # introuvable. On lui donne donc le bon chemin.
+    pg = openmm_plugin_dir()
+    if pg is not None:
+        env["OPENMM_PLUGIN_DIR"] = str(pg)
     env["CONDA_PREFIX"] = str(e)
     env["CONDA_DLL_SEARCH_MODIFICATION_ENABLE"] = "1"          # Python conda/Windows : recherche des DLL via PATH
     env["LILIAN_DLLS"] = os.pathsep.join(str(d) for d in dirs if d.exists())
     if extra:
         env.update(extra)
     return env
+
+
+def openmm_plugin_dir() -> Optional[Path]:
+    """Dossier des greffons d'OpenMM dans l'environnement embarqué, ou None.
+
+    Les dispositions diffèrent selon l'origine du paquet : conda-forge pose les greffons sous
+    `Library/lib/plugins` sur Windows et `lib/plugins` ailleurs, un wheel les met dans le dossier du
+    paquet lui-même. On regarde les emplacements connus, puis on cherche.
+    """
+    e = env_dir()
+    cands = [e / "Library" / "lib" / "plugins", e / "lib" / "plugins",
+             e / "Library" / "plugins", e / "plugins"]
+    for d in cands:
+        try:
+            if d.is_dir() and any(d.iterdir()):
+                return d
+        except Exception:
+            pass
+    for base in (e / "Lib" / "site-packages" / "openmm", e / "lib" / "site-packages" / "openmm"):
+        d = base / "plugins"
+        try:
+            if d.is_dir() and any(d.iterdir()):
+                return d
+        except Exception:
+            pass
+    return None
 
 
 _LIB_DIRS: Optional[List[Path]] = None

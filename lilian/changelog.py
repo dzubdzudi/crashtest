@@ -115,6 +115,54 @@ INSPIRED: List[Tuple[str, str]] = [
 # ----------------------------------------------------------------------------- journal des versions
 CHANGELOG: List[Release] = [
     Release(
+        "0.34.0", "2026-12-19", "Orbitales : plus de tri, plus de triangles. Deux arrêts brutaux corrigés",
+        added=[
+            "<b>Pré-passe de profondeur pour les surfaces translucides.</b> L'ordre dans lequel les "
+            "lobes se mélangent ne cherche plus à être approché : il n'existe plus comme problème. On "
+            "dessine d'abord toutes les surfaces sans couleur, en écrivant la profondeur ; il ne reste "
+            "dans le tampon que la surface la plus proche de chaque pixel. On redessine ensuite avec la "
+            "couleur, en ne laissant repasser que cette surface-là, mélangée une seule fois. Plus de "
+            "tri, plus de découpage en paquets, plus de double mélange : <b>deux appels de dessin par "
+            "image</b> au lieu de plusieurs centaines, quel que soit le nombre de lobes.",
+            "<b>La géométrie n'est envoyée qu'une fois par maillage.</b> Elle était renvoyée à chaque "
+            "bascule entre la version allégée des rotations et la surface complète, c'est-à-dire deux "
+            "fois par geste : 103,6 ms d'envoi pour 0,9 ms de dessin. Les deux maillages cohabitent "
+            "maintenant sur la carte.",
+            "<b>Contour suréchantillonné à l'arrêt.</b> Les « triangles » qu'on voyait encore sur le "
+            "bord d'un lobe ne venaient pas de l'éclairage — les normales sont prises sur le gradient "
+            "et mesurées continues — mais de la silhouette elle-même, qui est une ligne brisée. L'image "
+            "fixe est dessinée une fois et demie plus grande puis réduite : contour mesuré cinq fois "
+            "plus lisse. Pendant qu'on tourne, l'inverse, la fluidité primant.",
+            "<b>La plateforme CPU d'OpenMM est retrouvée.</b> « There is no registered Platform called "
+            "\"CPU\" » ne parle pas du processeur : les plateformes de calcul sont des greffons chargés "
+            "depuis un dossier dont le chemin est figé à la compilation du paquet — celui de la machine "
+            "qui l'a fabriqué. Sur un environnement téléchargé puis posé ailleurs, ce dossier n'existe "
+            "pas et il ne reste que « Reference », cent fois plus lente et pas prévue pour un système "
+            "solvaté. Lilian cherche le vrai dossier et le lui donne.",
+            "<b>Le journal de la MD dit maintenant quelles plateformes sont chargées et pourquoi les "
+            "autres ne le sont pas</b>, et refuse de lancer un système solvaté sur « Reference » plutôt "
+            "que de laisser tourner des heures pour rien.",
+        ],
+        fixed=[
+            "<b>Arrêts brutaux (code 3221225477) de la dynamique moléculaire et des figures QTAIM.</b> "
+            "Deux travaux sans rien de commun sauf le dossier des moteurs, qui réunit des paquets "
+            "compilés par des chaînes différentes : OpenMM, PySCF et numpy apportent chacun son "
+            "exécution OpenMP, et deux d'entre elles chargées ensemble font tomber le processus sans "
+            "message ni trace Python. La garde prévue pour ce cas est désormais posée sur tous les "
+            "processus lancés par Lilian.",
+            "<b>Textes en carrés vides sur les figures QTAIM.</b> Le processus des figures tournait "
+            "sous la plateforme Qt « offscreen », qui sous Windows ne voit aucune police du système. "
+            "Peindre dans une image n'ouvre aucune fenêtre : la plateforme native convient.",
+            "<b>Les figures déjà produites ne sont plus perdues</b> si le processus tombe en route : le "
+            "compte rendu est réécrit sur le disque après chaque figure, et le père garde ce qui a été "
+            "fait au lieu de tout jeter.",
+            "<b>Étiquette « de » posée au milieu du graphe QTAIM.</b> Les hydrogènes ajoutés pour "
+            "refermer les liaisons coupées en bord de région QM portent l'étiquette « H de rebouchage » ; "
+            "le deuxième mot en était pris pour un nom de résidu, et les quatorze se retrouvaient "
+            "réunis sous une étiquette « de ».",
+        ],
+    ),
+    Release(
         "0.33.0", "2026-12-19", "Mélange alpha corrigé, figures hors processus, lxml embarqué",
         added=[
             "<b>Les figures sont produites dans un processus à part.</b> C'est l'étape qui alloue le "
