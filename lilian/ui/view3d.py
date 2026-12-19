@@ -507,7 +507,18 @@ class View3D(QWidget):
                            "alpha": int(round(int(ms.get("alpha", 245)) * self.mesh_opacity / 100.0))})
         if not meshes:
             return None
-        mvp, z0, z1 = self._gpu_matrix(meshes, w, h)
+        # Les coins des boules, pour que la plage de profondeur les contienne : c'est la surface de la
+        # sphère, et non son centre, qui doit tenir dans la boîte.
+        boites = None
+        try:
+            m0 = self.mol
+            if m0 is not None and m0.atoms:
+                p0 = np.asarray(m0.coords(), float)
+                r0 = np.array([[self._ball_r(a.el)] for a in m0.atoms], float)
+                boites = np.vstack([p0 - r0, p0 + r0])
+        except Exception:
+            boites = None
+        mvp, z0, z1 = self._gpu_matrix(meshes, w, h, extra=boites)
         # PENDANT UNE ROTATION, ON REND PLUS PETIT. La relecture de l'image oblige la carte à terminer
         # tout son travail puis à redescendre l'image vers le processeur : son coût suit le nombre de
         # pixels, pas le nombre de triangles. Aux trois quarts, c'est 44 % de pixels en moins pour une
@@ -542,7 +553,7 @@ class View3D(QWidget):
                   file=_sys.stderr)
         return img
 
-    def _gpu_matrix(self, meshes, w, h):
+    def _gpu_matrix(self, meshes, w, h, extra=None):
         """Matrice qui mène du repère de la molécule aux coordonnées de projection, et l'étendue en z.
 
         Elle refait exactement ce que calculait `Camera.project`, perspective comprise, mais une fois
@@ -557,6 +568,15 @@ class View3D(QWidget):
                                 for m in meshes])
         hi = np.maximum.reduce([np.asarray(m["tris"], np.float32).reshape(-1, 3).max(axis=0)
                                 for m in meshes])
+        # LES ATOMES COMPTENT DANS LA PLAGE DE PROFONDEUR. Elle était tirée des seuls lobes : un atome
+        # placé plus près de l'œil que le lobe le plus proche tombait DEVANT le plan avant et se
+        # faisait découper — son occulteur n'écrivait donc aucune profondeur, et le lobe derrière lui
+        # se dessinait par-dessus. L'atome paraissait transparent, et d'autant plus sûrement qu'il
+        # était loin devant. On élargit la boîte pour les contenir, rayon compris.
+        if extra is not None and len(extra):
+            e = np.asarray(extra, float)
+            lo = np.minimum(lo, e.min(axis=0))
+            hi = np.maximum(hi, e.max(axis=0))
         coins = np.array([[x, y, z] for x in (lo[0], hi[0]) for y in (lo[1], hi[1])
                           for z in (lo[2], hi[2])], float)
         pz = ((coins - c) @ M.T)[:, 2]
@@ -605,9 +625,13 @@ class View3D(QWidget):
         profondeur commune : un atome situé DEVANT un lobe se retrouvait donc recouvert par lui. Le
         chemin logiciel n'a pas ce défaut, puisqu'il partage un seul tampon de profondeur.
 
-        On redonne cette profondeur en dessinant d'abord les atomes dans le tampon de la carte, sans
-        écrire la moindre couleur. Un disque suffit : à l'échelle d'une boule de modèle, la différence
-        avec une sphère est d'un ou deux pixels sur la silhouette, pour une fraction du coût.
+        ET UNE SPHÈRE, PAS UN DISQUE. On avait d'abord écrit un disque plat, à la profondeur du centre
+        de l'atome, en pensant que l'écart ne se verrait que sur la silhouette. C'était faux : tout
+        lobe passant dans la moitié AVANT de la boule est plus proche que ce disque, franchit donc le
+        test et se dessine par-dessus. L'atome paraissait transparent, l'orbitale semblant le
+        traverser alors qu'elle passait dans son épaisseur — plusieurs dixièmes d'ångström pour un
+        carbone. On renvoie donc aussi le rayon en ångströms, avec quoi le nuanceur reconstruit la
+        profondeur de la surface.
         """
         try:
             m = self.mol
@@ -622,12 +646,16 @@ class View3D(QWidget):
             keep = np.array([self._vis(i) for i in range(len(m.atoms))], bool) & np.isfinite(Z)
             if not keep.any():
                 return None
-            out = np.zeros((int(keep.sum()), 4), np.float32)
+            out = np.zeros((int(keep.sum()), 5), np.float32)
             # Le CENTRE est donné dans le repère de la molécule, comme la surface : la carte applique
             # la même matrice aux deux, donc leurs profondeurs sont comparables. Seul le rayon reste en
             # pixels, puisque c'est en pixels qu'un disque est dilaté à l'écran.
             out[:, :3] = np.asarray(xyz, np.float32)[keep]
             out[:, 3] = np.maximum(rad[keep], 1.0)
+            # Cinquième colonne : le MÊME rayon, non converti. Le nuanceur en a besoin dans le repère
+            # de la molécule pour placer la surface de la sphère ; le rayon en pixels, lui, ne sert
+            # qu'à dilater le carré qui porte le disque.
+            out[:, 4] = np.array([self._ball_r(a.el) for a in m.atoms], np.float32)[keep]
             return out
         except Exception:
             # Un occulteur manquant ne doit jamais empêcher l'orbitale de s'afficher : au pire on

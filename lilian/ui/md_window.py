@@ -214,6 +214,15 @@ class MdWindow(QDialog):
             self.seed.setValue(2026)
             self.restraint = _dsp(0.0, 100000.0, 1000.0, " kJ/mol/nm²")
             self.hmr = QCheckBox("HMR (masse des H = 3 u) — pris en compte à la Préparation")
+            self.doux = QCheckBox("Démarrage progressif (chauffage par paliers, soluté retenu)")
+            self.doux.setChecked(True)
+            self.doux.setToolTip(
+                "Une structure qui sort de minimisation est immobile. Lui donner d'un coup les vitesses\n"
+                "de 300 K suffit souvent à faire diverger la production : une chaîne un peu tendue, un\n"
+                "angle du ligand mal paramétré, et un atome part à l'autre bout de la boîte.\n\n"
+                "Avec cette option, la température monte en six paliers pendant que les atomes lourds du\n"
+                "soluté sont tenus par un ressort qu'on desserre à chaque palier : le solvant s'organise\n"
+                "autour, et plus rien n'est tendu quand on relâche. Coûte une douzaine de picosecondes."),
             self.platform = QComboBox()
             self.platform.addItems(["auto", "CUDA", "OpenCL", "CPU"])
             self.threads = QSpinBox()
@@ -222,10 +231,12 @@ class MdWindow(QDialog):
                       ("Friction Langevin", self.friction, "Graine aléatoire", self.seed),
                       ("Contraintes de position", self.restraint, None, None),
                       (None, self.hmr, None, None),
+                      (None, self.doux, None, None),
                       ("Plateforme de calcul", self.platform, "Cœurs CPU (0 = auto)", self.threads)])
             for wdg in (self.temp, self.dt, self.friction, self.restraint, self.platform, self.threads):
                 _on_change(wdg, self._settings_changed)
             self.hmr.toggled.connect(lambda *_a: self._settings_changed())
+            self.doux.toggled.connect(lambda *_a: self._settings_changed())
         elif key == "prep":
             self.lig_choice = QComboBox()
             self.lig_choice.addItem("Automatique", "")
@@ -549,6 +560,7 @@ class MdWindow(QDialog):
         s.friction = float(self.friction.value())
         s.nonbonded_cutoff = float(self.cutoff.value())
         s.hydrogen_mass_repartition = bool(self.hmr.isChecked())
+        s.soft_start = bool(self.doux.isChecked())
         s.minimize_steps = int(self.min_steps.value())
         s.nvt_ps = float(self.nvt_ps.value())
         s.npt_ps = float(self.npt_ps.value())

@@ -93,7 +93,12 @@ class FiguresLisibles(unittest.TestCase):
             F.qtaim_graph(self._cluster(), [], [], p, scale=ech)
             im = QImage(p)
             self.assertEqual(round(im.dotsPerMeterX() * 0.0254), dpi)
-            self.assertEqual(im.width(), int(860 * ech))
+            # La bande de légende, désormais HORS du cadre, s'ajoute à la largeur du dessin.
+            self.assertEqual(im.width(), int((860 + 300) * ech))
+            sans = os.path.join(d, "nu%d.png" % dpi)
+            F.qtaim_graph(self._cluster(), [], [], sans, scale=ech, opts={"legende": False})
+            self.assertEqual(QImage(sans).width(), int(860 * ech),
+                             "sans légende, la bande ne doit pas être réservée")
 
     def test_les_residus_sont_nommes_sur_le_graphe(self):
         from lilian.dock.qtaimmm_figs import _residue_labels

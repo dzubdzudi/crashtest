@@ -232,7 +232,9 @@ class LesFiguresSurviventAUnArretBrutal(unittest.TestCase):
         i = src.index("code, sortie = _run_figure_process(payload)")
         bloc = src[i:i + 2500]
         self.assertIn("if code != 0", bloc, "tombé en route, le fils a quand même laissé des figures")
-        self.assertIn("sont conservées", bloc)
+        # Ce qu'il avait écrit est repris avant d'examiner le code de sortie : l'ordre compte.
+        self.assertLess(bloc.index("faites.update"), bloc.index("if code != 0"))
+        self.assertIn("Les autres figures sont", bloc)
 
     def test_pas_de_plateforme_offscreen_sous_windows(self):
         """Le greffon offscreen de Qt n'y voit AUCUNE police : chaque lettre devient un carré vide."""

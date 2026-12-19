@@ -116,7 +116,9 @@ class FiguresHorsProcessus(unittest.TestCase):
 
         from lilian.dock import qtaimmm_run as R
         src = inspect.getsource(R.Campaign._figures)
-        self.assertIn("La campagne continue", src)
+        # La promesse est devenue plus forte : ce ne sont plus seulement les AUTRES POSES qui
+        # continuent, mais les autres FIGURES de la même pose, puisque chaque groupe a son processus.
+        self.assertIn("Les autres figures sont", src)
         self.assertIn("exit_reason", src, "un code de sortie Windows doit être traduit")
         self.assertNotIn("qtaimmm_figs", src, "plus aucun dessin dans le processus principal")
 

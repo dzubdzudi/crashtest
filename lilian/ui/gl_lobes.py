@@ -95,6 +95,8 @@ class _Cache:
         self.n_tris = 0
         self.opaque = None         # indices des triangles opaques (dessinés à part, sans tri)
         self.occ_prog = None       # nuanceur des occulteurs (profondeur des atomes)
+        self.occ_radm = None       # rayons en ångströms, pour la profondeur sphérique
+        self.occ_sphere = False    # vrai si la carte accepte d'écrire la profondeur par fragment
         #: Jeux de tampons déjà envoyés, par identité de maillage : la version allégée des rotations
         #: et la surface complète cohabitent, au lieu de se chasser l'une l'autre à chaque geste.
         self.slots = {}
@@ -109,7 +111,7 @@ class _Cache:
                     pass
         self.slots = {}
         for b in (self.vbo_pos, self.vbo_nor, self.vbo_col, self.ibo,
-                  self.occ_pos, self.occ_cor, self.occ_rad):
+                  self.occ_pos, self.occ_cor, self.occ_rad, self.occ_radm):
             try:
                 if b is not None:
                     b.destroy()
@@ -307,20 +309,56 @@ OCC_VERT = """
 attribute highp vec3 pos;
 attribute highp vec2 corner;
 attribute highp float rad;
+attribute highp float radm;     // le même rayon, mais en ångströms
 uniform highp mat4 mvp;
 uniform highp vec3 vp;          // x = largeur, y = hauteur, en pixels
 varying highp vec2 vc;
+varying highp vec3 vcen;        // centre de l'atome, dans le repère de la molécule
+varying highp float vrm;        // rayon de l'atome, dans le même repère
 void main() {
     highp vec4 q = mvp * vec4(pos, 1.0);
     vc = corner;
+    vcen = pos;
+    vrm = radm;
     // Un pixel vaut 2/largeur en coordonnées normalisées, donc 2*w/largeur en coordonnées de projection.
     q.xy += corner * rad * q.w * vec2(2.0 / vp.x, 2.0 / vp.y);
     gl_Position = q;
 }
 """
 
+#: Occulteur SPHÉRIQUE. Le disque plat était posé à la profondeur du CENTRE de l'atome : tout lobe
+#: passant dans la moitié AVANT de la boule était plus proche que ce disque, franchissait le test et
+#: se dessinait par-dessus. L'atome paraissait alors transparent, l'orbitale semblant le traverser,
+#: alors qu'elle passait simplement dans l'épaisseur de la boule — épaisseur qui, pour un carbone,
+#: vaut plusieurs dixièmes d'ångström, pas « un ou deux pixels ».
+#:
+#: On écrit donc la profondeur de la SURFACE de la sphère, atteinte à la distance r·√(1−d²) du centre
+#: vers l'observateur. Le point est reconstruit dans le repère de la molécule puis projeté par la même
+#: matrice que les lobes : les deux profondeurs restent comparables par construction. Le décalage
+#: latéral du point de la sphère est négligé — perpendiculaire au regard, il ne change la profondeur
+#: qu'au second ordre, par la perspective.
+OCC_FRAG_SPHERE = """
+varying highp vec2 vc;
+varying highp vec3 vcen;
+varying highp float vrm;
+uniform highp mat4 mvp;
+uniform highp vec3 eye;         // vers l'observateur, dans le repère de la molécule
+void main() {
+    highp float d2 = dot(vc, vc);
+    if (d2 > 1.0) discard;                  // le carré ramené à un disque
+    highp vec3 p = vcen + eye * vrm * sqrt(1.0 - d2);
+    highp vec4 q = mvp * vec4(p, 1.0);
+    gl_FragDepth = (q.z / q.w) * 0.5 + 0.5;
+    gl_FragColor = vec4(0.0, 0.0, 0.0, 0.0);
+}
+"""
+
+#: Repli : le disque plat d'avant. `gl_FragDepth` n'existe pas partout (il demande une extension sur
+#: les cartes qui ne parlent qu'OpenGL ES). Mieux vaut l'ancien défaut que pas d'orbitale du tout.
 OCC_FRAG = """
 varying highp vec2 vc;
+varying highp vec3 vcen;
+varying highp float vrm;
 void main() {
     if (dot(vc, vc) > 1.0) discard;     // le carré ramené à un disque
     gl_FragColor = vec4(0.0, 0.0, 0.0, 0.0);
@@ -463,7 +501,7 @@ def render(meshes: List[dict], mvp: np.ndarray, normal_mat: np.ndarray, w: int, 
         if occluders is not None and len(occluders):
             try:
                 _draw_occluders(c, ctx, f, occluders, M, QOpenGLBuffer, QOpenGLShader,
-                                QOpenGLShaderProgram, int(w), int(h))
+                                QOpenGLShaderProgram, int(w), int(h), mvp_np=mvp)
                 prog.bind()
                 if c.vao is not None and c.vao.isCreated():
                     c.vao.bind()
@@ -536,7 +574,7 @@ def render(meshes: List[dict], mvp: np.ndarray, normal_mat: np.ndarray, w: int, 
 
 
 def _draw_occluders(c, ctx, f, occ, M, QOpenGLBuffer, QOpenGLShader, QOpenGLShaderProgram,
-                    w: int, h: int):
+                    w: int, h: int, mvp_np=None):
     """Écrit la profondeur des atomes, sans toucher à la couleur.
 
     C'est ce qui manquait pour que la surface et la molécule partagent une profondeur. Le chemin
@@ -546,32 +584,47 @@ def _draw_occluders(c, ctx, f, occ, M, QOpenGLBuffer, QOpenGLShader, QOpenGLShad
     """
     from PySide6.QtGui import QVector3D
     if c.occ_prog is None:
-        pr = QOpenGLShaderProgram()
-        if not pr.addShaderFromSourceCode(QOpenGLShader.Vertex, OCC_VERT):
+        # On tente d'abord la sphère ; le disque plat ne sert que si la carte refuse gl_FragDepth.
+        for frag, spherique in ((OCC_FRAG_SPHERE, True), (OCC_FRAG, False)):
+            pr = QOpenGLShaderProgram()
+            if (pr.addShaderFromSourceCode(QOpenGLShader.Vertex, OCC_VERT)
+                    and pr.addShaderFromSourceCode(QOpenGLShader.Fragment, frag)
+                    and pr.link()):
+                c.occ_prog = pr
+                c.occ_sphere = spherique
+                break
+        if c.occ_prog is None:
             raise RuntimeError("nuanceur d'occulteurs : " + pr.log())
-        if not pr.addShaderFromSourceCode(QOpenGLShader.Fragment, OCC_FRAG):
-            raise RuntimeError("nuanceur d'occulteurs : " + pr.log())
-        if not pr.link():
-            raise RuntimeError("occulteurs, édition de liens : " + pr.log())
-        c.occ_prog = pr
     pr = c.occ_prog
     pr.bind()
     _set(pr, "mvp", M)
     _set(pr, "vp", QVector3D(float(max(1, w)), float(max(1, h)), 0.0))
+    if c.occ_sphere:
+        # VERS L'OBSERVATEUR, dans le repère de la molécule. La profondeur projetée croît le plus vite
+        # le long de la troisième ligne de la matrice ; l'opposé de cette direction pointe donc vers
+        # l'œil. Lu sur la matrice employée pour ce rendu-ci, il n'y a rien à tenir en accord.
+        g = np.asarray(mvp_np, float).reshape(4, 4)[2, :3]
+        n = float(np.linalg.norm(g))
+        d = (-g / n) if n > 1e-12 else np.array([0.0, 0.0, 1.0])
+        _set(pr, "eye", QVector3D(float(d[0]), float(d[1]), float(d[2])))
     o = np.asarray(occ, float)
     n = len(o)
     # Six sommets par atome : le même centre répété, un coin différent à chaque fois.
     xyz = np.ascontiguousarray(np.repeat(o[:, :3], 6, axis=0), np.float32)
     cor = np.ascontiguousarray(np.tile(_CORNERS, (n, 1)), np.float32)
     rad = np.ascontiguousarray(np.repeat(o[:, 3], 6), np.float32)
+    # Cinquième colonne : le rayon en ångströms. Absente (ancien appelant), on retombe sur zéro, ce
+    # qui redonne exactement le disque plat.
+    rm = np.ascontiguousarray(np.repeat(o[:, 4] if o.shape[1] > 4 else np.zeros(n), 6), np.float32)
     if c.occ_pos is None:
-        for name in ("occ_pos", "occ_cor", "occ_rad"):
+        for name in ("occ_pos", "occ_cor", "occ_rad", "occ_radm"):
             b = QOpenGLBuffer(QOpenGLBuffer.VertexBuffer)
             b.create()
             setattr(c, name, b)
     attrs = []
-    for name, data, size in (("pos", xyz, 3), ("corner", cor, 2), ("rad", rad, 1)):
-        buf = getattr(c, {"pos": "occ_pos", "corner": "occ_cor", "rad": "occ_rad"}[name])
+    for name, data, size in (("pos", xyz, 3), ("corner", cor, 2), ("rad", rad, 1), ("radm", rm, 1)):
+        buf = getattr(c, {"pos": "occ_pos", "corner": "occ_cor",
+                          "rad": "occ_rad", "radm": "occ_radm"}[name])
         buf.bind()
         buf.allocate(data.tobytes(), int(data.nbytes))
         a = _loc(pr, name)

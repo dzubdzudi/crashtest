@@ -21,7 +21,8 @@ from typing import Callable, Dict, List, Optional
 import numpy as np
 from PySide6.QtCore import QThread, QUrl, Qt, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QFont, QPixmap
-from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDoubleSpinBox,
+from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog,
+                               QDialogButtonBox, QDoubleSpinBox,
                                QFileDialog, QFormLayout, QPlainTextEdit,
                                QGroupBox, QHBoxLayout, QLabel, QLineEdit, QListWidget,
                                QListWidgetItem, QMainWindow, QMessageBox, QProgressBar, QPushButton,
@@ -1567,6 +1568,43 @@ class AideFigure(QDialog):
         v.addWidget(b, 0, Qt.AlignRight)
 
 
+class ReglagesGraphe(QDialog):
+    """Ce que le graphe QTAIM montre. Une case par famille.
+
+    Un graphe d'interface porte vite deux cents points critiques, dont la plupart ne disent rien du
+    contact dont on veut parler. Les masquer n'est pas cosmétique : c'est la seule façon de rendre la
+    figure lisible, et personne d'autre que le chercheur ne sait ce dont il parle.
+    """
+
+    def __init__(self, parent, opts=None):
+        super().__init__(parent)
+        self.setWindowTitle("Personnaliser le graphe QTAIM")
+        from lilian.dock.qtaimmm_figs import GRAPH_OPTIONS, CP_COLORS, options_graphe
+        self.setMinimumWidth(460)
+        lay = QVBoxLayout(self)
+        lay.addWidget(_note("Décoche ce dont tu ne parles pas : c'est ce qui rend un graphe chargé "
+                            "lisible. La légende suit et n'annonce que ce qui reste."))
+        o = options_graphe(opts)
+        self.cases = {}
+        for cle, nom, expl, kind in GRAPH_OPTIONS:
+            cb = QCheckBox(nom)
+            cb.setChecked(bool(o.get(cle, True)))
+            cb.setToolTip(expl)
+            if kind:
+                cb.setStyleSheet("QCheckBox{color:%s;font-weight:600}"
+                                 % QColor(*CP_COLORS[kind]).name())
+            lay.addWidget(cb)
+            lay.addWidget(_note("        " + expl))
+            self.cases[cle] = cb
+        b = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        b.accepted.connect(self.accept)
+        b.rejected.connect(self.reject)
+        lay.addWidget(b)
+
+    def options(self):
+        return {k: cb.isChecked() for k, cb in self.cases.items()}
+
+
 class Gallery(QWidget):
     """Les figures produites, VUES DANS LE LOGICIEL. Passer par l'explorateur devient facultatif.
 
@@ -1595,6 +1633,19 @@ class Gallery(QWidget):
         self.b_save = QPushButton("Enregistrer cette figure…")
         self.b_save.clicked.connect(self._enregistrer)
         gauche.addWidget(self.b_save)
+        self.b_3d = QPushButton("Vue 3D du graphe QTAIM…")
+        self.b_3d.setToolTip(
+            "Le même graphe, en trois dimensions, qu'on tourne à la souris.\n"
+            "Un graphe projeté superpose des atomes, et le plan calculé automatiquement est le moins\n"
+            "mauvais en moyenne — pas forcément celui qui montre le contact dont tu veux parler.\n"
+            "Tourne jusqu'à l'angle qui dit quelque chose, puis refais la figure 2D sous cet angle.")
+        self.b_3d.clicked.connect(self._vue3d)
+        gauche.addWidget(self.b_3d)
+        self.b_opts = QPushButton("Personnaliser cette figure…")
+        self.b_opts.setToolTip("Choisir les familles de points critiques et les éléments affichés, "
+                               "puis refaire la figure.")
+        self.b_opts.clicked.connect(self._personnaliser)
+        gauche.addWidget(self.b_opts)
         self.b_folder = QPushButton("Ouvrir le dossier de la pose")
         self.b_folder.clicked.connect(self._ouvrir_dossier)
         gauche.addWidget(self.b_folder)
@@ -1665,6 +1716,55 @@ class Gallery(QWidget):
         figs = self.rows[i].get("figures") or {}
         noms = [k for k, pth in figs.items() if pth and Path(pth).exists()]
         return noms[j] if j < len(noms) else ""
+
+    def _dossier_courant(self):
+        i = self.list_poses.currentRow()
+        if not (0 <= i < len(self.rows)):
+            return None
+        d = self.rows[i].get("folder")
+        if d and Path(d).exists():
+            return Path(d)
+        # Repli : le dossier de la figure affichée. Une campagne rouverte n'a pas toujours gardé
+        # le chemin d'origine, mais les images, elles, sont bien là.
+        if self._courant:
+            return Path(self._courant).parent
+        return None
+
+    def _vue3d(self):
+        d = self._dossier_courant()
+        if d is None:
+            QMessageBox.information(self, "Vue 3D", "Aucune pose sélectionnée.")
+            return
+        from lilian.ui.qtaim3d import Graphe3D, charger_job
+        if charger_job(d) is None:
+            QMessageBox.information(
+                self, "Vue 3D",
+                "Le dossier de cette pose ne contient pas le travail de figures (figures_job_*.pkl), "
+                "qui porte la région QM et ses points critiques. Une pose calculée avant cette version "
+                "ne l'a pas ; relance la pose pour en disposer.")
+            return
+        Graphe3D(self, d).exec()
+        self._montrer()                      # la figure a pu être refaite sous un autre angle
+
+    def _personnaliser(self):
+        d = self._dossier_courant()
+        if d is None:
+            return
+        from lilian.ui.qtaim3d import charger_job, refaire_graphe
+        job = charger_job(d)
+        if job is None:
+            QMessageBox.information(self, "Figure", "Le travail de figures de cette pose est absent.")
+            return
+        dlg = ReglagesGraphe(self, job.get("opts"))
+        if not dlg.exec():
+            return
+        opts = dlg.options()
+        try:
+            refaire_graphe(d, opts=opts)
+        except Exception as e:
+            QMessageBox.warning(self, "Figure", "La figure n'a pas pu être refaite :\n%s" % e)
+            return
+        self._montrer()
 
     def _aide(self):
         cle = self._cle_courante()
