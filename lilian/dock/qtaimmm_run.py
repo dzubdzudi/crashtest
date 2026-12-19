@@ -477,15 +477,26 @@ class Campaign:
                              "affinite": (-score if score == score else float("nan")),
                              "boltzmann": float(p.get("boltzmann", float("nan")))})
                 continue
+            # L'AVANCEMENT DOIT BOUGER DANS UNE POSE, et pas seulement d'une pose à l'autre. Avec une
+            # seule molécule, un seul conformère et une seule pose — le cas le plus courant quand on
+            # essaie quelque chose — toutes ces fractions valaient zéro : la barre restait à 0 %
+            # pendant plusieurs minutes, puis tout disparaissait d'un coup. On passe donc à l'étape
+            # suivante une fraction qui avance À L'INTÉRIEUR de la pose.
+            base = n / max(1, len(kept))
+            part = 1.0 / max(1, len(kept))
             tick("%s — pose %d/%d : région QM et densité" % (m["name"], n + 1, len(kept)),
-                 n / max(1, len(kept)))
-            row = self._one_pose(m, p, p.get("els") or els, folder, n)
+                 base + 0.05 * part)
+            row = self._one_pose(m, p, p.get("els") or els, folder, n,
+                                 etape=lambda f, txt, b=base, q=part:
+                                 tick("%s — pose %d/%d : %s" % (m["name"], n + 1, len(kept), txt),
+                                      b + q * min(0.98, f)))
             if row:
                 rows.append(row)
         self.details[m["name"]] = rows
         self.rows.extend(rows)
 
-    def _one_pose(self, m: Dict, pose: Dict, els: Sequence[str], folder: Path, n: int) -> Optional[Dict]:
+    def _one_pose(self, m: Dict, pose: Dict, els: Sequence[str], folder: Path, n: int,
+                  etape: Optional[Callable[[float, str], None]] = None) -> Optional[Dict]:
         xyz = np.asarray(pose["xyz"], float)
         info = Q.qm_region(self.rec, xyz, self.s.qm_radius, self.s.whole_sidechains,
                            list(self.s.qm_components) + list(self.forced_keys))
@@ -495,6 +506,8 @@ class Campaign:
         sub.mkdir(parents=True, exist_ok=True)
         (sub / "agregat.xyz").write_text(cluster_xyz(cl), encoding="utf-8")
         (sub / "complexe_qm.pdb").write_text(cluster_pdb(cl), encoding="utf-8")
+        avance = etape or (lambda _f, _t: None)
+        avance(0.10, "point simple quantique (%d atomes)" % len(cl["els"]))
         # CHRONOMÉTRÉ, étape par étape. « Cinq minutes pour du CO2 » ne se discute pas tant qu'on ne
         # sait pas où elles passent : l'agrégat quantique n'est pas le ligand, il contient aussi les
         # acides aminés retenus et leurs hydrogènes de rebouchage, et la recherche des points critiques
@@ -513,6 +526,7 @@ class Campaign:
             self.log("fichier d'orbitales illisible (%s pose %d)" % (m["name"], n + 1))
             return None
         t_qm = time.time() - t_dep
+        avance(0.45, "recherche des points critiques")
         bonds = qtaim.bonds_from_geometry(md, cl["els"])
         res = qtaim.find(md, bonds, (), log=self.log)
         t_top = time.time() - t_dep - t_qm
@@ -535,10 +549,12 @@ class Campaign:
                     "folder": str(sub), "contacts": iface, "cluster": cl})
         _write_contacts(sub / "contacts.csv", iface)
         if self.figures:
-            row["figures"] = self._figures(sub, md, cl, res["cps"], iface)
+            avance(0.70, "figures")
+            row["figures"] = self._figures(sub, md, cl, res["cps"], iface, avance=avance)
         return row
 
-    def _figures(self, sub: Path, md, cl: Dict, cps: Sequence, iface: Sequence[Dict]) -> Dict[str, str]:
+    def _figures(self, sub: Path, md, cl: Dict, cps: Sequence, iface: Sequence[Dict],
+                 avance: Optional[Callable[[float, str], None]] = None) -> Dict[str, str]:
         """Les figures d'une pose, produites DANS UN PROCESSUS À PART.
 
         Une erreur sur l'une ne doit pas faire perdre les autres ni la ligne du tableau — c'était déjà
@@ -565,7 +581,10 @@ class Campaign:
                 "plane": getattr(self.s, "graph_plane", None)}
         voulues = None if self.want_figures is None else set(self.want_figures)
         faites, perdus = {}, []
-        for nom_groupe, noms in GROUPES:
+        pas = 0.30 / max(1, len(GROUPES))
+        for ng, (nom_groupe, noms) in enumerate(GROUPES):
+            if avance:
+                avance(0.70 + ng * pas, "figures — %s" % nom_groupe)
             want = [n for n in noms if voulues is None or n in voulues]
             if not want:
                 continue

@@ -168,6 +168,23 @@ BOHR = 0.52917721092
 HARTREE_KCAL = 627.5094740631
 
 
+_T0 = [None, None]
+
+
+def etape(nom):
+    """Chronomètre l'étape précédente et annonce la suivante.
+
+    Sans cela, un calcul de six minutes ne dit pas si le temps est passé dans l'optimisation, dans le
+    hessien, dans l'ESP ou dans les ions de Fukui — et c'est pourtant la seule information qui permette
+    de décider quoi retirer.
+    """
+    import time as _t
+    maintenant = _t.time()
+    if _T0[0] is not None and _T0[1]:
+        say("  … %s : %.1f s" % (_T0[1], maintenant - _T0[0]))
+    _T0[0], _T0[1] = maintenant, nom
+
+
 def say(msg):
     print(msg, flush=True)
 
@@ -282,10 +299,32 @@ def cube_grid(mol, n_target, margin=3.0):
     return pts, [float(x) for x in lo], h, dims
 
 
-def density_on(mol, dm, coords, chunk=40000):
+def bloc_points(nao, octets_par_point, budget_mo=256.0, mini=32, maxi=200000):
+    """Combien de points traiter d'un coup pour que le bloc tienne dans `budget_mo`.
+
+    POURQUOI PAS UN NOMBRE FIXE. On découpait par 2 000 points, ce qui va très bien tant que la base
+    reste petite : le tableau intermédiaire vaut npoints × nao² × 8 octets, soit 20 Mo en STO-3G. Avec
+    une base de qualité triple-zêta sur la même molécule, nao passe de 35 à plus de 300, le même bloc
+    réclame 1,6 Go d'un seul tenant, et l'allocation est refusée :
+
+        malloc(1600136696) failed in CVHFallocate_JKArray
+
+    Le nombre de points n'est pas la bonne unité ; la mémoire l'est. On taille donc le bloc sur elle,
+    et le calcul passe quelle que soit la base — plus lentement, avec plus de blocs, mais il passe.
+    """
+    par_point = max(1.0, float(octets_par_point))
+    n = int(budget_mo * 1e6 / par_point)
+    return max(int(mini), min(int(maxi), n))
+
+
+def density_on(mol, dm, coords, chunk=None):
     """Densité électronique aux points donnés (bohr), par morceaux pour borner la mémoire."""
     from pyscf import dft
     out = np.empty(len(coords))
+    if chunk is None:
+        # nao valeurs par point, plus la densité elle-même : bien moins lourd que l'ESP, mais une base
+        # de qualité triple-zêta sur une grille de deux millions de points en fait quand même beaucoup.
+        chunk = bloc_points(mol.nao, mol.nao * 8.0 * 2.0, maxi=200000)
     for k in range(0, len(coords), chunk):
         sl = coords[k:k + chunk]
         ao = dft.numint.eval_ao(mol, sl)
@@ -293,7 +332,7 @@ def density_on(mol, dm, coords, chunk=40000):
     return out
 
 
-def esp_on(mol, dm, coords, chunk=2000):
+def esp_on(mol, dm, coords, chunk=None):
     """Potentiel électrostatique moléculaire aux points donnés (bohr), en unités atomiques.
 
     V(r) = Σ_A Z_A/|r−R_A| − ∫ ρ(r')/|r−r'| d³r'. La partie électronique passe par les intégrales à trois
@@ -304,6 +343,9 @@ def esp_on(mol, dm, coords, chunk=2000):
     out = np.zeros(len(coords))
     charges = mol.atom_charges()
     rA = mol.atom_coords()
+    if chunk is None:
+        # nao² valeurs par point de grille, en double précision.
+        chunk = bloc_points(mol.nao, mol.nao * mol.nao * 8.0, maxi=4096)
     for k in range(0, len(coords), chunk):
         sl = coords[k:k + chunk]
         d = np.linalg.norm(sl[:, None, :] - rA[None, :, :], axis=2)
@@ -668,6 +710,7 @@ try:
     if (task in ("opt", "optfreq", "nmr_opt", "esp_opt", "fukui_opt", "optts", "optts_freq")
             or (want0 & {"opt", "optts"})):
         job["transition"] = (task in ("optts", "optts_freq")) or ("optts" in want0)
+        etape("optimisation de la géométrie")
         progress(0, 2, "optimisation de la géométrie…")
         coords, e_opt, conv = optimize(coords, job)
         res["geometry"] = np.asarray(coords).tolist()
@@ -677,6 +720,7 @@ try:
 
     mol = build_mol(coords, job)
     mf = make_mf(mol, job)
+    etape("calcul électronique")
     progress(1, 2, "calcul électronique…")
     e_tot, e_disp = energy_of(mf, mol, job)
     res["energy"] = e_tot
@@ -696,6 +740,13 @@ try:
         return (name in want) or (task in tasks)
 
     if asked("freq", ("freq", "optfreq", "optts_freq")):
+        # On dit POURQUOI on les calcule : voir un spectre infrarouge apparaître sans l'avoir demandé
+        # fait légitimement douter de ce que le logiciel est en train de faire.
+        if want & {"esp", "fukui"} and task in ("optfreq", "optts_freq"):
+            say("les fréquences sont calculées parce que la tâche choisie est « %s » ; ni l'ESP ni les "
+                "fonctions de Fukui n'en ont besoin — une tâche « Optimisation » seule suffirait et "
+                "ferait l'économie du hessien, de loin la partie la plus chère de ce calcul." % task)
+        etape("fréquences harmoniques")
         progress(1, 2, "fréquences harmoniques…")
         res.update(frequencies(mf, mol, job))
         # Vérification de la NATURE du point trouvé. C'est la seule chose qui distingue un état de
@@ -715,6 +766,7 @@ try:
         progress(1, 2, "écrans RMN (GIAO)…")
         res["shieldings"], res["nmr_gas_operators"] = nmr_shieldings(mf, mol, job)
     if asked("esp", ("esp", "esp_opt")):
+        etape("potentiel électrostatique")
         # CARTE ESP. On calcule la densité ET le potentiel électrostatique sur la MÊME grille, puis on les
         # écrit en binaire à côté du résultat : l'interface en tire la surface d'isodensité et y interpole
         # le potentiel. Passer ces tableaux par le fichier JSON serait absurde — plusieurs mégaoctets de
@@ -745,6 +797,7 @@ try:
                       "pot_min": float(esp.min()), "pot_max": float(esp.max())}
 
     if asked("fukui", ("fukui", "fukui_opt")):
+        etape("fonctions de Fukui")
         # FONCTIONS DE FUKUI, à partir de trois calculs sur la MÊME géométrie et la MÊME grille :
         #   f⁻ = ρ(N) − ρ(N−1)  : où la molécule donne un électron — sites d'attaque électrophile
         #   f⁺ = ρ(N+1) − ρ(N)  : où elle en accepte un — sites d'attaque nucléophile
@@ -754,13 +807,31 @@ try:
         n = int(job.get("fukui_grid", 56))
         pts, orig, h, dims = cube_grid(mol, n)
 
-        def _dm_for(dcharge, dmult):
+        def _dm_for(dcharge, dmult, depart=None):
             sub = dict(job)
             sub["charge"] = int(job["charge"]) + dcharge
             sub["mult"] = max(1, int(job["mult"]) + dmult)
             m2 = build_mol(coords, sub)
             mf2 = make_mf(m2, sub)
-            mf2.kernel()
+            # ON PART DE LA DENSITÉ DU NEUTRE. Un ion ne diffère du neutre que d'un électron sur des
+            # dizaines : repartir de la superposition d'atomes refait un chemin déjà parcouru. Le point
+            # fixe est le même, donc le résultat aussi. Mesuré sur cyclopentane/STO-3G : aucun gain
+            # visible, le temps passant ailleurs. Gardé parce que l'écart se creuse avec la taille du
+            # système, où la SCF finit par dominer — mais ce n'est pas ce qui explique les minutes d'un
+            # petit calcul, et il serait malhonnête de le laisser croire.
+            g0 = None
+            if depart is not None:
+                try:
+                    d = np.asarray(depart, float)
+                    # Une fonction à couches ouvertes attend une densité par spin.
+                    g0 = np.array([d / 2.0, d / 2.0]) if getattr(mf2, "unrestricted", None) or \
+                        sub["mult"] > 1 else d
+                except Exception:
+                    g0 = None
+            try:
+                mf2.kernel(dm0=g0) if g0 is not None else mf2.kernel()
+            except Exception:
+                mf2.kernel()
             d = mf2.make_rdm1()
             if getattr(d, "ndim", 2) == 3:
                 d = d[0] + d[1]
@@ -772,10 +843,10 @@ try:
             dm0 = dm0[0] + dm0[1]
         r0 = density_on(mol, dm0, pts)
         progress(2, 3, "cation (N−1 électrons)…")
-        mc, dmc, e_cat = _dm_for(+1, +1)
+        mc, dmc, e_cat = _dm_for(+1, +1, depart=dm0)
         rc = density_on(mc, dmc, pts)
         progress(3, 3, "anion (N+1 électrons)…")
-        ma, dma, e_an = _dm_for(-1, +1)
+        ma, dma, e_an = _dm_for(-1, +1, depart=dm0)
         ra = density_on(ma, dma, pts)
         np.save("fukui_plus.npy", (ra - r0).reshape(dims).astype(np.float32))
         np.save("fukui_minus.npy", (r0 - rc).reshape(dims).astype(np.float32))
@@ -927,6 +998,7 @@ try:
         except Exception as e:
             res["molden_error"] = str(e)
         res["energy"] = pts[-1]["E"] if pts else None
+    etape(None)
     res["ok"] = True
 except Exception:
     res["error"] = traceback.format_exc()
@@ -974,6 +1046,17 @@ def explain_failure(lines, code: int, job: dict) -> str:
             except (ValueError, IndexError):
                 pass
             break
+    if "cvhfallocate" in low or ("malloc" in low and "failed" in low and "jkarray" in low):
+        # Celle-là a une cause PRÉCISE, et il serait malhonnête de la ranger avec les manques de
+        # mémoire ordinaires : le bloc d'intégrales était taillé en NOMBRE DE POINTS et non en
+        # mémoire, si bien qu'une grande base le faisait enfler sans limite. Corrigé depuis ; le
+        # message reste pour les calculs relancés depuis un dossier plus ancien.
+        return ("Mémoire insuffisante pendant les intégrales sur grille%s. Cette version taille les "
+                "blocs sur la mémoire et non sur le nombre de points, ce qui supprime la cause : si "
+                "le message revient, c'est qu'il reste vraiment trop peu de place. Réduis le nombre "
+                "de fils de calcul dans « Extras », prends une base plus petite, ou ferme les autres "
+                "applications. Pour un scan, un niveau semi-empirique (GFN2-xTB) fait le même travail "
+                "sans ce coût." % nao_hint)
     if "malloc" in low and "failed" in low:
         return ("Mémoire insuffisante%s. Le système a refusé une allocation et le calcul s'est arrêté. "
                 "Trois parades, de la plus simple à la plus radicale : réduire le nombre de fils de "

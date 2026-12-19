@@ -193,23 +193,73 @@ def _make_cp(pos, rho, H, gn) -> CP:
 
 # ----------------------------------------------------------------------- recherche
 def bond_seed(md: MolDen, a: np.ndarray, b: np.ndarray, n: int = 41) -> np.ndarray:
-    """Point de départ d'un point de liaison : le MINIMUM DE DENSITÉ le long du segment.
+    """Point de départ d'un point de liaison : le minimum de densité INTÉRIEUR au segment.
 
-    Le milieu du segment, employé jusqu'ici, n'est le bon départ que pour une liaison entre deux atomes
-    identiques. Dans une liaison O–H, le point critique se trouve à 0,25 Å de l'hydrogène, soit à près de
-    0,3 Å du milieu — et du mauvais côté : au milieu, le gradient de densité descend vers l'oxygène. La
-    recherche de Newton y glissait jusqu'au noyau, rendait le point de l'oxygène au lieu du point de
-    liaison, et celui-ci était ensuite écarté comme doublon. Résultat : AUCUN point critique sur les O–H
-    d'un sucre, signalé comme une géométrie à réoptimiser alors que la géométrie était bonne.
+    Le milieu du segment n'est le bon départ que pour une liaison entre deux atomes identiques. Dans une
+    liaison O–H, le point critique se trouve à 0,25 Å de l'hydrogène, soit à près de 0,3 Å du milieu — et
+    du mauvais côté : au milieu, le gradient descend vers l'oxygène. Newton y glissait jusqu'au noyau,
+    rendait le point de l'oxygène au lieu du point de liaison, et celui-ci était écarté comme doublon.
 
-    Le minimum de densité sur l'axe internucléaire est, lui, à 0,005 Å du point critique pour toutes les
-    liaisons usuelles — vérifié sur un pentose, liaison par liaison. Il coûte quelques dizaines
-    d'évaluations de densité.
+    INTÉRIEUR, et non le plus bas du segment : c'est là que la première version se trompait, et elle se
+    trompait précisément là où ce logiciel travaille le plus. Elle prenait le minimum global sur
+    [0,08 ; 0,92], ce qui suppose que la densité CROÎT en s'approchant des noyaux. C'est vrai d'une
+    densité tous électrons. Ce ne l'est pas d'une densité de valence — celle que rend xtb, qui ne porte
+    pas d'électrons de cœur : mesuré sur une liaison C–C de l'agrégat de l'utilisateur, ρ vaut 0,345 au
+    maximum vers t = 0,20, redescend à 0,235 au milieu, et retombe à 0,017 SUR le noyau. Le minimum
+    global du segment était donc au bord, la graine atterrissait sur un atome, Newton convergeait vers
+    le point nucléaire, et le point de liaison disparaissait comme doublon.
+
+    Conséquence observée : sur un cyclopentane, deux liaisons C–C sur cinq avaient un point critique et
+    aucune liaison C–H n'en avait. Le graphe moléculaire était faux, et le compte de Poincaré–Hopf le
+    disait — sans que personne ne le lise.
+
+    On ne retient donc que les minima LOCAUX situés dans la partie centrale du segment, à l'écart des
+    creux nucléaires. S'il y en a plusieurs, le plus bas ; s'il n'y en a aucun, le milieu, qui est le
+    départ le moins mauvais.
     """
     ts = np.linspace(0.08, 0.92, n)
-    pts = np.asarray(a, float)[None, :] + ts[:, None] * (np.asarray(b, float) - np.asarray(a, float))[None, :]
+    ab = np.asarray(b, float) - np.asarray(a, float)
+    pts = np.asarray(a, float)[None, :] + ts[:, None] * ab[None, :]
     rho = density(md, pts)
-    return pts[int(np.argmin(rho))]
+    central = (ts >= 0.15) & (ts <= 0.85)
+    creux = [k for k in range(1, n - 1)
+             if central[k] and rho[k] <= rho[k - 1] and rho[k] <= rho[k + 1]]
+    if creux:
+        return pts[min(creux, key=lambda k: rho[k])]
+    return np.asarray(a, float) + 0.5 * ab
+
+
+#: Numéro atomique des éléments courants, pour compter les électrons attendus.
+_Z = {"H": 1, "He": 2, "Li": 3, "Be": 4, "B": 5, "C": 6, "N": 7, "O": 8, "F": 9, "Ne": 10,
+      "Na": 11, "Mg": 12, "Al": 13, "Si": 14, "P": 15, "S": 16, "Cl": 17, "Ar": 18, "K": 19,
+      "Ca": 20, "Fe": 26, "Cu": 29, "Zn": 30, "Br": 35, "Se": 34, "I": 53}
+
+
+def densite_de_valence(md: MolDen) -> bool:
+    """La densité du fichier porte-t-elle les électrons de cœur, ou seulement ceux de valence ?
+
+    La question n'est pas académique : TOUTE la topologie de Bader en dépend. Avec une densité tous
+    électrons, ρ est maximale sur chaque noyau, et le théorème de Poincaré–Hopf donne n − b + r − c = 1.
+    Avec une densité de valence — celle de xtb, et celle de tout calcul à pseudo-potentiel — il n'y a
+    plus de pic au noyau du tout : mesuré sur l'agrégat de l'utilisateur, ρ vaut 0,017 SUR un carbone
+    contre 0,345 à 0,3 Å de là. Les points de noyau n'existent donc pas, la somme alternée ne vaut plus
+    1, et l'annoncer en échec revient à accuser le calcul d'une faute qui n'est pas la sienne.
+
+    Ce qui RESTE vrai : les points de liaison, leur densité, leur laplacien et les énergies qu'on en
+    tire. Ils vivent dans la région de valence, la seule que ces méthodes décrivent — et la seule qui
+    nous intéresse pour une interaction ligand–protéine.
+
+    Le test est exact et ne coûte rien : on compare le nombre d'électrons du fichier à la somme des
+    numéros atomiques.
+    """
+    try:
+        n_el = float(sum(o.occ for o in md.orbs))
+        z = float(sum(_Z.get(str(e).strip().capitalize(), 0) for e in (md.els or [])))
+    except Exception:
+        return False
+    if z <= 0 or n_el <= 0:
+        return False
+    return n_el < 0.9 * z
 
 
 def _seeds(atoms: np.ndarray, bonds: Sequence[Tuple[int, int]], rings: Sequence[Sequence[int]],
@@ -287,8 +337,18 @@ def find(md: MolDen, bonds: Sequence[Tuple[int, int]] = (), rings: Sequence[Sequ
     bonds = [(i, j) for i, j in bonds if 0 <= i < n and 0 <= j < n and i != j]
     rings = [[k for k in r if 0 <= k < n] for r in rings]
     rings = [r for r in rings if len(r) >= 3]
+    valence = densite_de_valence(md)
+    if valence and log:
+        log("QTAIM : densité de VALENCE (sans électrons de cœur). Sur une telle densité le noyau n'est "
+            "pas un maximum — mesuré : ρ = 0,017 sur un carbone contre 0,345 à 0,3 Å. Les points de "
+            "noyau et de cage n'y ont donc pas de sens et ne sont pas rendus ; les points de LIAISON, "
+            "eux, restent valides, et ce sont eux qui portent l'interaction.")
     cps: List[CP] = []
     for kind, start, which in _seeds(atoms, bonds, rings, md):
+        if valence and kind == "ncp":
+            # Une graine posée sur un noyau converge alors vers un CREUX de densité, que la
+            # classification range en « point de cage » : soixante-seize faux points, un par atome.
+            continue
         r = _refine(md, start)
         if r is None:
             continue
@@ -311,6 +371,12 @@ def find(md: MolDen, bonds: Sequence[Tuple[int, int]] = (), rings: Sequence[Sequ
             continue
         cp.atoms = list(which) if cp.kind in ("ncp", "bcp", "rcp") else []
         cps.append(cp)
+    valence = densite_de_valence(md)
+    if valence and log:
+        log("QTAIM : densité de VALENCE (sans électrons de cœur). Les points de noyau et de cage n'ont "
+            "pas de sens pour une telle densité, et le balayage qui les cherche ne rend que du bruit : "
+            "il est désactivé. Les points de liaison, eux, restent valides — ils vivent justement dans "
+            "la région que ces méthodes décrivent.")
     if scan:
         # Filet : un balayage grossier rattrape les points critiques qu'aucune graine chimique n'annonce
         # (liaisons hydrogène, contacts non liants, cycles non perçus par la table des liaisons).
@@ -332,6 +398,12 @@ def find(md: MolDen, bonds: Sequence[Tuple[int, int]] = (), rings: Sequence[Sequ
                 continue
             if not (mn - 0.5 <= cp.pos).all() or not (cp.pos <= mx + 0.5).all():
                 continue
+            if valence and cp.kind != "bcp":
+                # Sur une densité de valence, le balayage ne rend hors des liaisons que du bruit : des
+                # creux nucléaires pris pour des cages. On ne garde que ce qu'il sait trouver de juste,
+                # et c'est précisément ce pour quoi il existe — les contacts non liants, qu'aucune
+                # liaison chimique n'annonce.
+                continue
             cps.append(cp)
     cps = _dedup(cps)
     # rattacher chaque point de liaison aux deux noyaux les plus proches, pour pouvoir le nommer
@@ -345,6 +417,11 @@ def find(md: MolDen, bonds: Sequence[Tuple[int, int]] = (), rings: Sequence[Sequ
     counts = {k: sum(1 for c in cps if c.kind == k) for k in KINDS}
     ph = counts["ncp"] - counts["bcp"] + counts["rcp"] - counts["ccp"]
     note = ""
+    if valence:
+        # On ne juge pas une densité de valence avec un théorème écrit pour une densité complète.
+        note = ("Densité de valence (sans électrons de cœur, comme celle de xtb) : la somme de "
+                "Poincaré–Hopf ne s'applique pas, faute de points de noyau, et ils ne sont pas rendus. "
+                "Les points de liaison et les grandeurs qu'on en tire restent valides. ")
     # Quelles liaisons attendues n'ont pas donné de point ? Un compte seul (« 6 points de liaison ») ne
     # permet pas de savoir s'il en manque un ni lequel ; le nom du manquant oriente tout de suite vers la
     # géométrie fautive, qui est presque toujours la cause.
@@ -359,11 +436,13 @@ def find(md: MolDen, bonds: Sequence[Tuple[int, int]] = (), rings: Sequence[Sequ
         note = ("%d liaison(s) de la géométrie sans point critique : %s. Il peut s'agir d'une liaison "
                 "déduite à tort de la seule distance, ou d'une géométrie à réoptimiser."
                 % (len(missing), ", ".join("%s—%s" % (_nm(i), _nm(j)) for i, j in missing)))
-    if ph != 1:
+    if ph != 1 and not valence:
         note = (note + "  " if note else "") + ("La relation de Poincaré–Hopf donne %d au lieu de 1 : la recherche a probablement manqué "
                 "un point critique, ou en a retenu un de trop. Les valeurs ci-dessous restent justes point "
                 "par point, mais la liste n'est pas forcément complète." % ph)
-    return {"cps": cps, "counts": counts, "poincare": ph, "poincare_ok": ph == 1, "note": note,
+    return {"cps": cps, "counts": counts, "poincare": ph,
+            # Une densité de valence n'a pas à satisfaire la somme : on ne la déclare pas en faute.
+            "poincare_ok": True if valence else (ph == 1), "valence_only": bool(valence), "note": note,
             "missing": missing, "expected_bonds": len(bonds),
             "n_atoms": len(atoms), "els": list(md.els or [])}
 

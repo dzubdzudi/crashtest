@@ -149,14 +149,25 @@ def esp_meshes(rho: np.ndarray, pot: np.ndarray, origin: Sequence[float], step: 
                iso: float = DEFAULT_ISO, palette: str = DEFAULT_PALETTE, bands: int = 48,
                vmin: Optional[float] = None, vmax: Optional[float] = None,
                alpha: int = 255, pot_origin: Optional[Sequence[float]] = None,
-               pot_step: Optional[float] = None) -> Tuple[List[dict], float, float]:
+               pot_step: Optional[float] = None, coarse: int = 1) -> Tuple[List[dict], float, float]:
     """Surface d'isodensité peinte selon le potentiel électrostatique.
 
     Renvoie (maillages, vmin, vmax) en kcal/mol. Les bornes sont calculées sur la surface elle-même, et
     non sur toute la grille : près d'un noyau le potentiel diverge en 1/r, et prendre le maximum de la
     grille écraserait toute la carte dans une seule couleur.
     """
-    tris, nors = isosurface(np.asarray(rho, float), np.asarray(origin, float), float(step), float(iso), 1.0)
+    # SURFACE ALLÉGÉE pour les rotations. `coarse=2` ne prend qu'un point de grille sur deux dans
+    # chaque direction : quatre fois moins de triangles pour une surface au contour un peu bosselé, que
+    # personne ne lit sur une image qui bouge. L'indice 0 est conservé, donc l'origine ne change pas et
+    # seul le pas double. C'est ce qui manquait à l'ESP : les orbitales avaient leur version lâche
+    # depuis longtemps, l'ESP non, et il se dessinait donc en entier à chaque image.
+    rho_a = np.asarray(rho, float)
+    pas = float(step)
+    k = max(1, int(coarse))
+    if k > 1:
+        rho_a = rho_a[::k, ::k, ::k]
+        pas = pas * k
+    tris, nors = isosurface(rho_a, np.asarray(origin, float), pas, float(iso), 1.0)
     if not len(tris):
         return [], 0.0, 0.0
     # Le potentiel peut vivre sur une grille plus grossière que la densité : c'est le but, puisque c'est
@@ -180,7 +191,7 @@ def esp_meshes(rho: np.ndarray, pot: np.ndarray, origin: Sequence[float], step: 
 
 
 def fukui_meshes(f: np.ndarray, origin: Sequence[float], step: float, iso: float = 0.01,
-                 alpha: int = 235) -> List[dict]:
+                 alpha: int = 235, coarse: int = 1) -> List[dict]:
     """Lobes d'une fonction de Fukui : vert là où elle est positive, rouge foncé là où elle est négative.
 
     Une fonction de Fukui change de signe : les régions positives sont celles où la densité augmente
@@ -189,9 +200,14 @@ def fukui_meshes(f: np.ndarray, origin: Sequence[float], step: float, iso: float
     """
     a = np.asarray(f, float)
     o = np.asarray(origin, float)
+    pas = float(step)
+    k = max(1, int(coarse))
+    if k > 1:                       # même allègement que pour l'ESP, pour les rotations
+        a = a[::k, ::k, ::k]
+        pas = pas * k
     out = []
     for sign, color in ((+1.0, (46, 158, 69)), (-1.0, (150, 24, 24))):
-        tris, nors = isosurface(a, o, float(step), float(iso), sign)
+        tris, nors = isosurface(a, o, pas, float(iso), sign)
         if len(tris):
             out.append({"tris": tris, "normals": nors, "color": color, "alpha": int(alpha),
                         "sign": sign})

@@ -30,6 +30,7 @@ class Atom:
     note: str = ""                 # texte affiché à côté de l'atome (charges, déplacements RMN…)
     note_color: Optional[tuple] = None   # couleur de la note (confiance RMN…)
     col3: Optional[tuple] = None   # couleur 3D imposée à CET atome (None = couleur de l'élément)
+    r3: Optional[float] = None     # rayon 3D imposé en Å (None = celui du style)
     extra_h: int = 0               # hydrogènes AJOUTÉS EXPRÈS au-delà de la valence usuelle
 
     def pos3(self):

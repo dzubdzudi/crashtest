@@ -91,6 +91,39 @@ def contact_plane(cl: Dict, contact: Dict, cps: Sequence) -> Dict:
     return {"origin": o, "u": u, "v": v, "n": np.cross(u, v), "pair": (a, b)}
 
 
+def cadre_ligand(cl: Dict, plane: Dict, marge: float = 3.0, mini: float = 4.5,
+                 maxi: float = 9.0) -> Dict:
+    """Recentre et élargit le plan pour que le LIGAND ENTIER y tienne.
+
+    POURQUOI. Le plan était celui du contact, centré sur son milieu et large de 3,2 Å : on y voyait
+    les deux atomes du contact et un ou deux voisins, c'est-à-dire trois ronds dans un dégradé. Sans
+    le reste du ligand, rien ne dit de quelle partie de la molécule on parle, et la carte ne se lit
+    pas — fût-elle juste.
+
+    On garde l'ORIENTATION du plan, qui vient du contact et qui est ce qui donne son sens à la carte :
+    le contact y est contenu, donc son point critique aussi. On ne change que le cadrage — centre et
+    demi-largeurs — pour couvrir le ligand et le contact, avec une marge. Le plafond évite qu'un grand
+    ligand ne dilue la carte au point qu'on n'y distingue plus rien.
+    """
+    P = np.asarray(cl["xyz"], float)
+    lig = np.asarray(cl["is_ligand"], bool)
+    sel = P[lig] if lig.any() else P
+    q = _project(plane, sel)
+    if q.size == 0:
+        return {"plane": plane, "half_u": mini, "half_v": mini * 0.8}
+    cu = 0.5 * (float(q[:, 0].min()) + float(q[:, 0].max()))
+    cv = 0.5 * (float(q[:, 1].min()) + float(q[:, 1].max()))
+    hu = 0.5 * (float(q[:, 0].max()) - float(q[:, 0].min())) + marge
+    hv = 0.5 * (float(q[:, 1].max()) - float(q[:, 1].min())) + marge
+    hu = max(mini, min(maxi, hu))
+    hv = max(mini * 0.8, min(maxi, hv))
+    u = np.asarray(plane["u"], float)
+    v = np.asarray(plane["v"], float)
+    neuf = dict(plane)
+    neuf["origin"] = np.asarray(plane["origin"], float) + cu * u + cv * v
+    return {"plane": neuf, "half_u": float(hu), "half_v": float(hv)}
+
+
 def plane_grid(plane: Dict, half_u: float = 3.2, half_v: float = 2.6, n: int = 240):
     """Grille régulière dans le plan ; renvoie (points 3D, forme, étendues)."""
     su = np.linspace(-half_u, half_u, n)
@@ -256,30 +289,65 @@ def _frame(p: QPainter, rect: QRectF, extent, title: str, sub: str = "") -> None
 
 
 def _atoms_on_plane(p: QPainter, cl: Dict, plane: Dict, rect: QRectF, extent, tol: float = 0.45):
-    """Atomes proches du plan, étiquetés. Au-delà de `tol` un atome n'est pas dans la coupe : le dessiner
-    laisserait croire que sa densité est celle qu'on voit, alors qu'on regarde à côté de lui."""
+    """Atomes de la coupe, et le SQUELETTE du ligand projeté derrière eux.
+
+    Le dessin ne montrait que les atomes à moins d'un demi-ångström du plan : trois ou quatre ronds
+    dans un dégradé, dont rien ne disait à quelle molécule ils appartenaient. On ajoute donc, en trait
+    pâle, la projection du ligand entier — c'est un repère, pas une mesure, et il est dessiné assez
+    discrètement pour qu'on ne le confonde pas avec la densité.
+
+    Les atomes gardent leur règle : pleins dans la coupe, estompés au-delà, avec leur distance au plan
+    écrite à côté. Un atome hors du plan ne porte pas la densité qu'on voit sous lui, et le laisser
+    croire serait faux ; le faire disparaître l'était tout autant, puisqu'on perdait la molécule.
+    """
     P = _project(plane, np.asarray(cl["xyz"], float))
+    lig = np.asarray(cl["is_ligand"], bool)
     sx = rect.width() / (extent[1] - extent[0])
     sy = rect.height() / (extent[3] - extent[2])
-    p.setFont(_font(11, True))
-    for k, q in enumerate(P):
-        if abs(q[2]) > tol or not (extent[0] <= q[0] <= extent[1] and extent[2] <= q[1] <= extent[3]):
+
+    def ecran(q):
+        return QPointF(rect.left() + (q[0] - extent[0]) * sx, rect.bottom() - (q[1] - extent[2]) * sy)
+
+    dedans = [k for k, q in enumerate(P)
+              if extent[0] <= q[0] <= extent[1] and extent[2] <= q[1] <= extent[3]]
+    # Le squelette, d'abord, pour qu'il passe sous tout le reste.
+    p.setBrush(Qt.NoBrush)
+    for a, b in _covalent_pairs(np.asarray(cl["xyz"], float), cl["els"]):
+        if a not in dedans or b not in dedans:
             continue
-        x = rect.left() + (q[0] - extent[0]) * sx
-        y = rect.bottom() - (q[1] - extent[2]) * sy
+        if not (lig[a] and lig[b]):
+            continue
+        p.setPen(QPen(QColor(60, 66, 80, 90), 2.0))
+        p.drawLine(ecran(P[a]), ecran(P[b]))
+    p.setFont(_font(11, True))
+    for k in dedans:
+        q = P[k]
+        hors = abs(float(q[2]))
+        if hors > 2.2:
+            continue                      # trop loin : même en repère, cela n'aiderait plus
+        proche = hors <= tol
+        pt = ecran(q)
         el = cl["els"][k]
         col = QColor(*EL_COLORS.get(el, (150, 150, 150)))
-        p.setPen(QPen(INK, 1.0))
-        p.setBrush(col)
+        if not proche:
+            col.setAlpha(70)
         r = 7.0 if el != "H" else 5.0
-        p.drawEllipse(QPointF(x, y), r, r)
-        p.setPen(QPen(INK if el == "H" else QColor(255, 255, 255)))
-        p.drawText(QRectF(x - 14, y - 8, 28, 16), Qt.AlignCenter, el)
+        p.setPen(QPen(INK if proche else QColor(90, 96, 110, 90), 1.0))
+        p.setBrush(col)
+        p.drawEllipse(pt, r, r)
+        p.setPen(QPen((INK if el == "H" else QColor(255, 255, 255)) if proche
+                      else QColor(90, 96, 110, 120)))
+        p.drawText(QRectF(pt.x() - 14, pt.y() - 8, 28, 16), Qt.AlignCenter, el)
+        if not proche:
+            p.setFont(_font(8))
+            p.setPen(QPen(QColor(120, 126, 140, 170)))
+            p.drawText(QRectF(pt.x() - 22, pt.y() + 5, 44, 12), Qt.AlignCenter, "%.1f Å" % hors)
+            p.setFont(_font(11, True))
     p.setBrush(Qt.NoBrush)
 
 
 def density_map(md, cl: Dict, plane: Dict, fields: Dict, path: str, scale: float = 1.0,
-                title: str = "Densité électronique") -> str:
+                title: str = "Densité électronique", sous: str = "") -> str:
     """Carte de ρ dans le plan du contact, avec les niveaux usuels en pointillés."""
     img, p = _canvas(760, 560, scale)
     rect = QRectF(70, 70, 620, 420)
@@ -289,14 +357,16 @@ def density_map(md, cl: Dict, plane: Dict, fields: Dict, path: str, scale: float
               QColor(40, 44, 54, 150), 0.9, dashed=True)
     _atoms_on_plane(p, cl, plane, rect, ext)
     _frame(p, rect, ext, title,
-           "échelle logarithmique ; niveaux 0,002 · 0,01 · 0,05 · 0,1 · 0,2 u.a.")
+           "échelle logarithmique ; niveaux 0,002 · 0,01 · 0,05 · 0,1 · 0,2 u.a."
+           + (" · " + sous if sous else ""))
     _legend_log(p, QRectF(70, 510, 620, 16))
     p.end()
     img.save(path)
     return path
 
 
-def laplacian_map(md, cl: Dict, plane: Dict, fields: Dict, path: str, scale: float = 1.0) -> str:
+def laplacian_map(md, cl: Dict, plane: Dict, fields: Dict, path: str, scale: float = 1.0,
+                  sous: str = "") -> str:
     """Carte de ∇²ρ. Le signe est l'information : négatif = charge concentrée (liaison covalente, paire
     libre), positif = charge déplétée (liaison H, contact ionique)."""
     img, p = _canvas(760, 560, scale)
@@ -309,7 +379,8 @@ def laplacian_map(md, cl: Dict, plane: Dict, fields: Dict, path: str, scale: flo
     _contours(p, lap, ext, rect, [0.0], QColor(20, 20, 20, 220), 1.5)
     _atoms_on_plane(p, cl, plane, rect, ext)
     _frame(p, rect, ext, "Laplacien de la densité ∇²ρ",
-           "rouge : charge concentrée (∇²ρ < 0) · bleu : déplétée (∇²ρ > 0) · niveaux ±2·10ⁿ, ±4·10ⁿ, ±8·10ⁿ")
+           "rouge : charge concentrée (∇²ρ < 0) · bleu : déplétée (∇²ρ > 0) · niveaux ±2·10ⁿ, ±4·10ⁿ, ±8·10ⁿ"
+           + (" · " + sous if sous else ""))
     _legend_div(p, QRectF(70, 510, 620, 16), lim, "u.a.")
     p.end()
     img.save(path)
@@ -883,22 +954,35 @@ def density_grid(md, cl: Dict, pad: float = 3.0, step: float = 0.18):
     # pas de 0,18 Å. Chacun demande l'évaluation de toutes les fonctions de base, et l'allocation qui
     # en résultait dépassait plusieurs gigaoctets — Windows tuait alors le processus sans un mot, en
     # pleine production de figures. On plafonne donc le nombre de points et on le dit.
-    BUDGET = 3_000_000
+    BUDGET = 1_500_000
     n = np.maximum(((hi - lo) / step).astype(int) + 1, 4)
     if int(np.prod(n.astype(float))) > BUDGET:
         facteur = (float(np.prod(n.astype(float))) / BUDGET) ** (1.0 / 3.0)
         step = step * facteur
         n = np.maximum(((hi - lo) / step).astype(int) + 1, 4)
     ax = [lo[k] + np.arange(n[k]) * step for k in range(3)]
-    X, Y, Z = np.meshgrid(ax[0], ax[1], ax[2], indexing="ij")
-    pts = np.stack([X.ravel(), Y.ravel(), Z.ravel()], axis=1)
-    # ÉVALUÉE PAR TRANCHES : même sous le plafond, demander la densité en un seul appel fait naître un
-    # tableau intermédiaire de (points × fonctions de base), qui est l'allocation qui débordait.
-    BLOC = 100_000
-    rho = np.empty(len(pts), float)
-    for i in range(0, len(pts), BLOC):
-        rho[i:i + BLOC] = qtaim.density(md, pts[i:i + BLOC])
-    return rho.reshape(X.shape), lo, step
+    # PLAN PAR PLAN, et jamais la grille entière. `meshgrid` suivi d'un empilement faisait naître
+    # quatre tableaux de la taille de la grille — trois coordonnées et la densité — soit près de cent
+    # mégaoctets à eux seuls, avant même le premier calcul. On ne matérialise plus qu'un plan.
+    #
+    # Et le bloc d'évaluation est taillé sur la MÉMOIRE, non sur un nombre de points fixe : le tableau
+    # intermédiaire vaut points × fonctions de base, et cent mille points avec une base de deux cent
+    # trente fonctions font déjà cent quatre-vingts mégaoctets d'un seul tenant. C'est la même erreur
+    # que celle qui faisait échouer PySCF, au même endroit : une taille comptée en points.
+    nao = max(1, len(getattr(md, "aos", []) or [1]))
+    bloc = int(max(2_000, min(200_000, 96e6 / (nao * 8.0))))
+    rho = np.empty((n[0], n[1], n[2]), float)
+    Y2, Z2 = np.meshgrid(ax[1], ax[2], indexing="ij")
+    plan = np.empty((n[1] * n[2], 3), float)
+    plan[:, 1] = Y2.ravel()
+    plan[:, 2] = Z2.ravel()
+    for i in range(int(n[0])):
+        plan[:, 0] = ax[0][i]
+        v = np.empty(len(plan), float)
+        for k in range(0, len(plan), bloc):
+            v[k:k + bloc] = qtaim.density(md, plan[k:k + bloc])
+        rho[i] = v.reshape(n[1], n[2])
+    return rho, lo, step
 
 
 def side_value(tris: np.ndarray, cl: Dict) -> np.ndarray:

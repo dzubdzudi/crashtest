@@ -465,6 +465,48 @@ def reporters(sim, tag, interval):
                                            potentialEnergy=True, speed=True, separator=" | "))
 
 
+def decomposer_forces(sim, pos_ok):
+    """Dit QUEL terme du champ de forces explose, et pas seulement sur quel atome.
+
+    « Une force énorme sur un oxygène de l'eau » ne désigne pas une cause : elle peut venir d'un
+    contact électrostatique, d'une liaison tendue, d'un angle impossible, ou d'une retenue de position
+    mal retirée. Ces termes vivent dans des objets distincts, et OpenMM sait donner l'énergie de
+    chacun séparément — à condition de leur avoir attribué un groupe. On le fait ici, dans le chemin
+    d'erreur uniquement : la manœuvre coûte une réinitialisation du contexte, ce qu'on ne paie pas
+    pendant un calcul qui se passe bien.
+
+    Une seule ligne de ce tableau est généralement aberrante, et c'est la réponse.
+    """
+    try:
+        systeme = sim.context.getSystem()
+        forces = [systeme.getForce(i) for i in range(systeme.getNumForces())]
+        if not forces or len(forces) > 31:
+            return ""
+        anciens = [f.getForceGroup() for f in forces]
+        for n, f in enumerate(forces):
+            f.setForceGroup(n)
+        sim.context.reinitialize(preserveState=True)
+        sim.context.setPositions(pos_ok)
+        lignes = []
+        for n, f in enumerate(forces):
+            try:
+                e = sim.context.getState(getEnergy=True, groups={n}).getPotentialEnergy().value_in_unit(
+                    unit.kilojoule_per_mole)
+            except Exception:
+                continue
+            lignes.append("    %-28s %+14.3f kJ/mol" % (type(f).__name__, e))
+        for f, ancien in zip(forces, anciens):
+            f.setForceGroup(ancien)
+        sim.context.reinitialize(preserveState=True)
+        sim.context.setPositions(pos_ok)
+        if lignes:
+            return ("\n  Énergie de chaque terme du champ de forces, au dernier pas sain :\n"
+                    + "\n".join(lignes))
+    except Exception as e:
+        return "\n  (décomposition des forces impossible : %s)" % e
+    return ""
+
+
 def expliquer_explosion(sim, pos_ok, label, done):
     """Nomme les atomes sur lesquels la force s'emballe, au lieu de rendre une trace de mille lignes.
 
@@ -482,22 +524,39 @@ def expliquer_explosion(sim, pos_ok, label, done):
         g = _np.linalg.norm(_np.asarray(f, float), axis=1)
         atomes = list(sim.topology.atoms())
         pos = _np.asarray(pos_ok.value_in_unit(unit.nanometer), float)
+        # LE VOISIN QUI COMPTE N'EST PAS LE VOISIN LIÉ. La première version donnait, pour l'oxygène
+        # d'une molécule d'eau, « voisin le plus proche H2 de la même eau à 0,957 Å » — c'est-à-dire
+        # sa propre liaison O–H, à sa longueur normale. L'information était vraie et parfaitement
+        # inutile. On écarte donc les atomes du même résidu et ceux qui lui sont liés : ce qui reste
+        # est le contact avec un AUTRE corps, le seul qui puisse faire diverger quoi que ce soit.
+        voisins = {}
+        for b1, b2 in sim.topology.bonds():
+            voisins.setdefault(int(b1.index), set()).add(int(b2.index))
+            voisins.setdefault(int(b2.index), set()).add(int(b1.index))
+        res_de = _np.array([id(a.residue) for a in atomes])
         lignes = []
         for i in _np.argsort(g)[::-1][:5]:
             i = int(i)
             a = atomes[i]
             el = a.element.symbol if a.element is not None else "?"
-            # Le voisin le plus proche : deux atomes qui se touchent sont la cause la plus fréquente.
             d = _np.linalg.norm(pos - pos[i], axis=1)
             d[i] = 1e9
+            d[res_de == res_de[i]] = 1e9              # même molécule : sans intérêt
+            for j in voisins.get(i, ()):              # et ses liaisons, au cas où le résidu diffère
+                d[j] = 1e9
             j = int(_np.argmin(d))
+            if d[j] > 1e8:
+                lignes.append("    %s (%s) de %s%s — force %.3g kJ/mol/nm, aucun voisin extérieur"
+                              % (a.name, el, a.residue.name, a.residue.id, g[i]))
+                continue
             b = atomes[j]
-            lignes.append("    %s (%s) de %s%s — force %.3g kJ/mol/nm, voisin le plus proche %s de "
-                          "%s%s à %.3f Å"
+            lignes.append("    %s (%s) de %s%s — force %.3g kJ/mol/nm ; atome EXTÉRIEUR le plus proche : "
+                          "%s de %s%s à %.3f Å"
                           % (a.name, el, a.residue.name, a.residue.id, g[i], b.name,
                              b.residue.name, b.residue.id, d[j] * 10.0))
         if lignes:
             detail = "\n  Atomes les plus sollicités au dernier pas sain :\n" + "\n".join(lignes)
+        detail += decomposer_forces(sim, pos_ok)
     except Exception as e:
         detail = "\n  (les forces du dernier état sain n'ont pas pu être relues : %s)" % e
     return ("la simulation a divergé pendant « %s », au pas %d : une coordonnée est devenue NaN.%s\n"
@@ -528,6 +587,24 @@ def run_steps(sim, n, label, chunks=50):
             pos_ok = sim.context.getState(getPositions=True).getPositions(asNumpy=True)
         except Exception:
             surveille = False
+    if surveille and pos_ok is not None:
+        # L'ÉTAT DE DÉPART ÉTAIT-IL DÉJÀ MAUVAIS ? Question décisive et pourtant jamais posée. Une
+        # étape qui diverge « au pas 0 » n'a rien cassé : elle a hérité. Le dire change complètement
+        # ce qu'il faut corriger — refaire l'étape précédente, plutôt que toucher à celle-ci.
+        try:
+            import numpy as _np2
+            fo = sim.context.getState(getForces=True).getForces(asNumpy=True).value_in_unit(
+                unit.kilojoule_per_mole / unit.nanometer)
+            fmax = float(_np2.linalg.norm(_np2.asarray(fo, float), axis=1).max())
+            if fmax > 1e5:
+                log("ATTENTION avant « %s » : l'état de départ porte déjà une force de %.3g kJ/mol/nm "
+                    "(un système sain reste sous 1e4). Ce n'est donc pas cette étape qui a cassé "
+                    "quelque chose, c'est ce qu'elle a reçu." % (label, fmax))
+                log(decomposer_forces(sim, pos_ok).replace("\n  ", "\n"))
+            else:
+                log("état de départ de « %s » : force maximale %.3g kJ/mol/nm" % (label, fmax))
+        except Exception:
+            pass
     while done < n:
         k = min(step, n - done)
         try:

@@ -115,6 +115,58 @@ INSPIRED: List[Tuple[str, str]] = [
 # ----------------------------------------------------------------------------- journal des versions
 CHANGELOG: List[Release] = [
     Release(
+        "0.36.0", "2026-12-19", "Le graphe moléculaire était incomplet · PySCF tenait en mémoire",
+        added=[
+            "<b>Pastilles de résidu dans la vue 3D</b> : une grosse boule verte au centre de chaque "
+            "acide aminé, reliée à ses atomes, avec son nom et son numéro écrits par-dessus. Les "
+            "points critiques, eux, sont trois fois plus petits — un point critique n'est pas un atome.",
+            "<b>Zoom à la molette sur les figures</b> de la galerie, avec défilement. Une figure rendue "
+            "à 600 points par pouce devenait un timbre-poste une fois ramenée à la taille du panneau.",
+            "<b>Cartes de densité et de laplacien recentrées sur le ligand entier</b>, plus larges, avec "
+            "le squelette projeté en trait pâle, la distance au plan écrite sur les atomes qui n'y sont "
+            "pas, et le contact qui définit le plan nommé dans le sous-titre.",
+            "<b>Le temps de chaque étape d'un calcul PySCF est écrit dans le journal.</b> Mesuré sur "
+            "cyclopentane : optimisation 20 s, hessien 19 s, ESP 15 s, fonctions de Fukui 0,4 s — ce "
+            "n'est pas Fukui qui coûte les minutes, et il fallait pouvoir le constater. Lilian dit "
+            "aussi pourquoi un spectre infrarouge apparaît quand on ne l'a pas demandé.",
+            "<b>Le journal de la dynamique moléculaire se copie et s'enregistre</b> d'un bouton, et "
+            "l'échec fait désormais défiler la console jusqu'à lui.",
+            "<b>L'avancement bouge à l'intérieur d'une pose</b> du docking QTAIM/MM — région QM, point "
+            "simple, points critiques, puis chaque groupe de figures. Avec une seule molécule et une "
+            "seule pose, la barre restait à 0 % pendant plusieurs minutes, puis tout disparaissait.",
+        ],
+        fixed=[
+            "<b>Le graphe moléculaire était incomplet, et c'est le défaut le plus grave de cette "
+            "version.</b> Sur un cyclopentane, deux liaisons C–C sur cinq portaient un point critique "
+            "et aucune liaison C–H n'en portait. La graine d'un point de liaison était prise au minimum "
+            "de densité du segment, ce qui suppose que ρ croît en s'approchant des noyaux : vrai d'une "
+            "densité tous électrons, faux d'une densité de valence comme celle de xtb, où ρ vaut 0,017 "
+            "sur un carbone contre 0,345 à 0,3 Å de là. La graine atterrissait donc sur un atome et le "
+            "point de liaison disparaissait comme doublon. On ne retient plus que les minima intérieurs "
+            "au segment : sur l'agrégat de l'utilisateur, les liaisons sans point critique passent de "
+            "40 à 2.",
+            "<b>Les points de noyau et de cage ne sont plus inventés sur une densité de valence</b>, où "
+            "ils n'ont pas de sens, et la somme de Poincaré–Hopf n'est plus annoncée en échec pour une "
+            "densité à laquelle le théorème ne s'applique pas. Les points de liaison et leurs grandeurs "
+            "restent calculés et valides.",
+            "<b>malloc(1600136696) failed in CVHFallocate_JKArray.</b> Le bloc d'intégrales sur grille "
+            "était taillé en nombre de points, alors que sa taille vaut points × nao². Avec une base de "
+            "qualité triple-zêta, 2 000 points réclamaient 1 598 Mo d'un seul tenant — l'allocation "
+            "refusée, au mégaoctet près. Les blocs sont désormais taillés sur la mémoire.",
+            "<b>La grille de densité des figures ne se matérialise plus en entier</b> et son bloc "
+            "d'évaluation suit la base : 55 Mo au lieu de 239 Mo sur la région QM de l'utilisateur. "
+            "C'était la même erreur que ci-dessus, au même endroit.",
+            "<b>L'ESP et les fonctions de Fukui ont enfin leur surface allégée pour les rotations</b>, "
+            "comme les orbitales depuis longtemps : quatre fois moins de triangles pendant qu'on tourne, "
+            "la surface fine revenant dès que la main s'arrête.",
+            "<b>Le diagnostic d'une dynamique qui diverge nomme un voisin utile.</b> Il désignait, pour "
+            "un oxygène de l'eau, sa propre liaison O–H à sa longueur normale : vrai et sans intérêt. "
+            "Les atomes du même résidu et les atomes liés sont écartés, l'énergie de chaque terme du "
+            "champ de forces est donnée, et Lilian dit si l'état de départ était DÉJÀ mauvais — une "
+            "étape qui diverge au pas 0 n'a rien cassé, elle a hérité.",
+        ],
+    ),
+    Release(
         "0.35.0", "2026-12-19", "Occlusion des orbitales, MD qui dit qui a lâché, graphe QTAIM en 3D",
         added=[
             "<b>Vue 3D du graphe QTAIM.</b> La région QM, ses noyaux, ses points critiques et ses "

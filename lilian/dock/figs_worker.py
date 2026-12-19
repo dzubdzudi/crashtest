@@ -103,11 +103,28 @@ def run_payload(path: str) -> int:
                                                    glb=j("surface_densite.glb"), scale=ech))
         if iface:
             plane = G.contact_plane(cl, iface[0], cps)
-            fields = G.plane_fields(md, plane)
+            # Le cadrage, lui, suit le LIGAND : l'orientation vient du contact, l'étendue de la
+            # molécule. Trois ronds dans un dégradé ne se lisent pas, même quand ils sont justes.
+            cadre = G.cadre_ligand(cl, plane)
+            plane = cadre["plane"]
+            # Quel contact définit ce plan : sans cette phrase, la carte est une belle image dont on
+            # ne sait pas ce qu'elle coupe.
+            c0 = iface[0]
+            lab = cl.get("labels") or []
+            def _nom(i):
+                i = int(i)
+                if i < len(lab) and lab[i]:
+                    return str(lab[i]).replace(":", " ")
+                return "%s%d" % (cl["els"][i], i + 1)
+            sous = "plan contenant le contact %s ⋯ %s et son point critique" % (_nom(c0["i_lig"]),
+                                                                                _nom(c0["i_rec"]))
+            # La résolution suit la taille, pour garder un pas comparable d'une pose à l'autre.
+            nres = int(max(200, min(340, 240 * cadre["half_u"] / 3.2)))
+            fields = G.plane_fields(md, plane, half_u=cadre["half_u"], half_v=cadre["half_v"], n=nres)
             essai("densite", lambda: G.density_map(md, cl, plane, fields, j("carte_densite.png"),
-                                                   scale=ech))
+                                                   scale=ech, sous=sous))
             essai("laplacien", lambda: G.laplacian_map(md, cl, plane, fields,
-                                                       j("carte_laplacien.png"), scale=ech))
+                                                       j("carte_laplacien.png"), scale=ech, sous=sous))
             essai("deformation", lambda: G.deformation_map(md, cl, plane, fields,
                                                            j("carte_deformation.png"),
                                                            basis=job.get("basis", "6-31G*"), scale=ech))
