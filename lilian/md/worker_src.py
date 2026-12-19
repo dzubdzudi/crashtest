@@ -419,6 +419,10 @@ def make_simulation(modeller, system):
     sim = app.Simulation(modeller.topology, system, integrator, plat) if plat else \
         app.Simulation(modeller.topology, system, integrator)
     sim.context.setPositions(modeller.positions)
+    try:
+        sim.context.computeVirtualSites()
+    except Exception:
+        pass
     choisie = sim.context.getPlatform().getName()
     log("plateforme : %s" % choisie)
     if choisie == "Reference":
@@ -507,6 +511,51 @@ def decomposer_forces(sim, pos_ok):
     return ""
 
 
+def etat_du_systeme(sim):
+    """Tout ce qu'il faut savoir du système pour comprendre une divergence, en quelques lignes.
+
+    La boîte, la coupure, le pas de temps, les contraintes, la plateforme. Aucune de ces valeurs n'est
+    coûteuse à lire, et chacune a déjà été, à elle seule, la cause d'une simulation qui part en NaN :
+    une boîte plus petite que deux fois la coupure fait voir à chaque atome plusieurs images de son
+    voisin ; un pas de 2 fs sans contrainte sur les liaisons avec l'hydrogène dépasse la période de
+    vibration O–H. On les écrit donc toutes, plutôt que d'en deviner une.
+    """
+    lignes = []
+    try:
+        s = sim.context.getSystem()
+        a, b, c = sim.context.getState().getPeriodicBoxVectors()
+        cote = [float(a[0].value_in_unit(unit.nanometer)),
+                float(b[1].value_in_unit(unit.nanometer)),
+                float(c[2].value_in_unit(unit.nanometer))]
+        lignes.append("    boîte : %.3f × %.3f × %.3f nm" % tuple(cote))
+        coupure = None
+        for i in range(s.getNumForces()):
+            f = s.getForce(i)
+            if hasattr(f, "getCutoffDistance"):
+                try:
+                    coupure = float(f.getCutoffDistance().value_in_unit(unit.nanometer))
+                except Exception:
+                    pass
+        if coupure:
+            lignes.append("    coupure des interactions non liées : %.3f nm" % coupure)
+            if min(cote) < 2.0 * coupure:
+                lignes.append("    ATTENTION : le plus petit côté de la boîte est INFÉRIEUR à deux "
+                              "fois la coupure. Chaque atome voit alors plusieurs images du même "
+                              "voisin, et les forces n'ont plus de sens.")
+        lignes.append("    contraintes : %d ; particules : %d ; sites virtuels : %d"
+                      % (s.getNumConstraints(), s.getNumParticles(),
+                         sum(1 for i in range(s.getNumParticles()) if s.isVirtualSite(i))))
+        try:
+            lignes.append("    pas de temps : %.3f fs" % float(
+                sim.integrator.getStepSize().value_in_unit(unit.femtosecond)))
+        except Exception:
+            pass
+        lignes.append("    plateforme : %s" % sim.context.getPlatform().getName())
+    except Exception as e:
+        lignes.append("    (état du système illisible : %s)" % e)
+    return "\n  État du système :\n" + "\n".join(lignes)
+
+
 def expliquer_explosion(sim, pos_ok, label, done):
     """Nomme les atomes sur lesquels la force s'emballe, au lieu de rendre une trace de mille lignes.
 
@@ -519,6 +568,12 @@ def expliquer_explosion(sim, pos_ok, label, done):
     detail = ""
     try:
         sim.context.setPositions(pos_ok)
+        # Les sites virtuels ne sont pas replacés par setPositions : sans cela on lirait les forces
+        # d'un système dont les charges portées par ces sites sont restées où elles étaient.
+        try:
+            sim.context.computeVirtualSites()
+        except Exception:
+            pass
         f = sim.context.getState(getForces=True).getForces(asNumpy=True).value_in_unit(
             unit.kilojoule_per_mole / unit.nanometer)
         g = _np.linalg.norm(_np.asarray(f, float), axis=1)
@@ -559,6 +614,17 @@ def expliquer_explosion(sim, pos_ok, label, done):
         detail += decomposer_forces(sim, pos_ok)
     except Exception as e:
         detail = "\n  (les forces du dernier état sain n'ont pas pu être relues : %s)" % e
+    detail += etat_du_systeme(sim)
+    # ÉCRIT SUR LE DISQUE, et pas seulement montré. Le diagnostic fait maintenant une trentaine de
+    # lignes : dans une console, on en perd toujours une partie, et c'est justement celle qu'on
+    # cherchait. Le fichier, lui, se joint tel quel à un message.
+    try:
+        with open("diagnostic_divergence.txt", "w", encoding="utf-8") as f:
+            f.write("Divergence pendant « %s », au pas %d.\n%s\n" % (label, done, detail))
+        detail += "\n  Ce diagnostic est aussi écrit dans « diagnostic_divergence.txt », au même "\
+                  "endroit que le reste du calcul."
+    except Exception:
+        pass
     return ("la simulation a divergé pendant « %s », au pas %d : une coordonnée est devenue NaN.%s\n"
             "  Quand une force atteint quelques millions de kJ/mol/nm, c'est presque toujours l'une de "
             "ces trois causes, dans cet ordre : deux atomes superposés (regarde la distance au voisin "

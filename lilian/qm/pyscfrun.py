@@ -1098,9 +1098,36 @@ def run(workdir: Path, job: dict, log: Callable[[str], None], cancel: Optional[C
         rf.unlink()
     env = manager.child_env({"OMP_NUM_THREADS": str(job["threads"]), "PYSCF_MAX_MEMORY": str(int(job["memory_gb"]) * 1000),
                              "PYSCF_TMPDIR": str(workdir)})
-    code = manager.run_stream([str(py), "worker.py"], log, cwd=str(workdir), env=env, cancel=cancel, holder=holder)
+    # LE JOURNAL EST GARDÉ, toujours, et pas seulement montré. « Voir le journal » suppose que la
+    # fenêtre est encore ouverte et qu'on a pensé à faire défiler : à la première erreur un peu longue,
+    # tout est perdu. On écrit donc chaque ligne dans un fichier au fur et à mesure, et on en donne le
+    # chemin en cas d'échec — c'est ce fichier qu'on peut joindre à un message pour demander de l'aide.
+    jl = workdir / "journal_pyscf.txt"
+    lignes = []
+
+    def garder(ligne):
+        lignes.append(str(ligne))
+        try:
+            with open(jl, "a", encoding="utf-8") as f:
+                f.write(str(ligne) + "\n")
+        except Exception:
+            pass
+        log(ligne)
+
+    try:
+        jl.write_text("", encoding="utf-8")
+        jl_txt = "\n".join("%s = %r" % (k, v) for k, v in sorted(job.items()) if k != "coords")
+        with open(jl, "a", encoding="utf-8") as f:
+            f.write("--- réglages du calcul ---\n%s\n--- journal du moteur ---\n" % jl_txt)
+    except Exception:
+        pass
+    code = manager.run_stream([str(py), "worker.py"], garder, cwd=str(workdir), env=env, cancel=cancel,
+                              holder=holder)
     if not rf.exists():
-        return {"ok": False, "error": f"PySCF n'a rien produit (code {code}). Voir le journal."}
+        raison = explain_failure(lignes, code, job)
+        return {"ok": False,
+                "error": "PySCF n'a rien produit (code %s).\n%s\n\nJournal complet, réglages compris, "
+                         "dans :\n%s" % (code, raison, jl)}
     try:
         return json.loads(rf.read_text(encoding="utf-8"))
     except Exception as e:

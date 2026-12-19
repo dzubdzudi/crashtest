@@ -72,6 +72,11 @@ class Settings:
     box: float = 22.0
     exhaustiveness: int = 16
     n_poses: int = 9
+    #: pH auquel le récepteur est protoné avant tout. Un PDB cristallographique ne contient presque
+    #: jamais d'hydrogènes — les rayons X ne les voient pas — et une analyse QTAIM sans eux est
+    #: dépourvue de sens : ce sont eux qui portent les liaisons hydrogène. PDBFixer les ajoute, et
+    #: l'état de protonation des chaînes acides et basiques dépend du pH.
+    ph: float = 7.4
 
     # ---- région QM : FIGÉE pour toute la série
     qm_level: str = "gfn2"

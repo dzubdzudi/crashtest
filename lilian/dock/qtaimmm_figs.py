@@ -43,7 +43,17 @@ def _font(px: int, bold: bool = False) -> QFont:
     return f
 
 
+#: Plafond du nombre de pixels d'une figure. 60 millions font déjà 240 Mo en mémoire, auxquels
+#: s'ajoutent les copies internes de Qt et le tampon d'encodage du PNG. Au-delà, l'allocation est
+#: refusée par Windows — en silence, en emportant le processus au milieu d'une campagne. Une figure
+#: de 60 Mpx imprimée sur une page A4 dépasse déjà 900 points par pouce : le plafond ne retire rien
+#: de visible, il écarte l'absurde.
+_PIXELS_MAX = 60_000_000
+
+
 def _canvas(w: int, h: int, scale: float = 1.0) -> Tuple[QImage, QPainter]:
+    if float(w) * float(h) * scale * scale > _PIXELS_MAX:
+        scale = float(np.sqrt(_PIXELS_MAX / (float(w) * float(h))))
     img = QImage(int(w * scale), int(h * scale), QImage.Format_RGB32)
     # La RÉSOLUTION est inscrite dans le fichier : sans elle, un PNG de 5000 pixels de large est tout
     # de même importé à 96 dpi par un traitement de texte, qui l'étale sur un mètre. L'échelle 1
@@ -997,9 +1007,18 @@ def side_value(tris: np.ndarray, cl: Dict) -> np.ndarray:
     cen = tris.mean(axis=1)
     P = np.asarray(cl["xyz"], float)
     lig = np.asarray(cl["is_ligand"], bool)
-    d = np.linalg.norm(cen[:, None, :] - P[None, :, :], axis=2)
-    dl = d[:, lig].min(axis=1) if lig.any() else np.full(len(cen), np.inf)
-    dr = d[:, ~lig].min(axis=1) if (~lig).any() else np.full(len(cen), np.inf)
+    # PAR TRANCHES. La matrice triangles × atomes était formée d'un seul tenant : sur la région QM de
+    # l'utilisateur, 230 000 triangles et 76 atomes font 140 Mo, et cela croît avec les deux. C'est la
+    # même erreur qu'ailleurs — une allocation dont la taille dépend des données sans plafond — et
+    # c'est le genre d'allocation que Windows refuse en silence, en emportant le processus.
+    dl = np.empty(len(cen))
+    dr = np.empty(len(cen))
+    bloc = max(2_000, int(32e6 / max(1, len(P)) / 8))
+    for i in range(0, len(cen), bloc):
+        c = cen[i:i + bloc]
+        d = np.linalg.norm(c[:, None, :] - P[None, :, :], axis=2)
+        dl[i:i + bloc] = d[:, lig].min(axis=1) if lig.any() else np.inf
+        dr[i:i + bloc] = d[:, ~lig].min(axis=1) if (~lig).any() else np.inf
     # Différence relative : la couture tombe là où les deux fragments sont à égale distance. Le signe est
     # posé pour que le ligand sorte en teinte CHAUDE avec la palette « coolwarm » de Lilian, qui va du
     # chaud au froid — l'inverse de la convention habituelle. Le facteur 1,5 laisse à la couture une

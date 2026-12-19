@@ -115,6 +115,49 @@ INSPIRED: List[Tuple[str, str]] = [
 # ----------------------------------------------------------------------------- journal des versions
 CHANGELOG: List[Release] = [
     Release(
+        "0.37.0", "2026-12-19", "Le site est protoné · vue 3D utilisable · allocations plafonnées",
+        added=[
+            "<b>Le récepteur est protoné au pH choisi, et la région quantique est découpée dans "
+            "CE récepteur-là.</b> Elle l'était dans le fichier cristallographique brut, qui ne "
+            "contient aucun hydrogène — les rayons X ne les voient pas. Une analyse QTAIM d'une "
+            "interface sans les hydrogènes du site ne décrit pas les liaisons hydrogène, c'est-à-dire "
+            "l'essentiel de ce qu'elle mesure. Le docking protonait déjà la cible avec PDBFixer : il "
+            "suffisait de se servir de son résultat. Réglage « pH de protonation » dans les paramètres.",
+            "<b>Tableau des points critiques dans la vue 3D</b> : numéro, type, ρ, ∇²ρ et énergie "
+            "d'Espinosa, avec les numéros affichables sur la vue pour faire le lien. L'énergie reste "
+            "vide là où elle n'a pas de sens plutôt que d'afficher un nombre qui n'en a pas.",
+            "<b>Journal PySCF conservé dans un fichier</b>, réglages du calcul compris, dont le chemin "
+            "est donné en cas d'échec. « Voir le journal » supposait que la fenêtre soit encore "
+            "ouverte et qu'on ait pensé à faire défiler.",
+            "<b>Le diagnostic d'une dynamique qui diverge est écrit dans un fichier</b> et rapporte "
+            "désormais la boîte, la coupure, les contraintes, le pas de temps et la plateforme — avec "
+            "un avertissement si la boîte est plus petite que deux fois la coupure, ce qui fausse "
+            "toutes les forces.",
+        ],
+        fixed=[
+            "<b>Les noms des résidus n'apparaissaient jamais dans la vue 3D.</b> La projection était "
+            "appelée avec la largeur de la vue au lieu de son centre : tout tombait au double de la "
+            "bonne distance, donc hors du cadre.",
+            "<b>Les pastilles de résidu ne font plus un éventail de traits.</b> Reliées à chacun de "
+            "leurs atomes et posées sur le barycentre, elles masquaient le résidu qu'elles nomment. "
+            "Elles sont maintenant écartées et reliées par un seul trait.",
+            "<b>Cocher une case ne recadre plus la vue 3D.</b> On perdait son angle à chaque clic, ce "
+            "qui rendait le réglage inutilisable.",
+            "<b>La molette zoome enfin sur les figures</b> de la galerie — elle était mangée par la "
+            "zone défilante — et l'image est recadrée quand la fenêtre change de taille, au lieu de "
+            "rester minuscule au milieu d'un grand rectangle sombre.",
+            "<b>Trois allocations dont la taille suivait les données sont plafonnées</b> : le nombre "
+            "de pixels d'une figure (60 millions, soit déjà plus de 900 points par pouce sur une page "
+            "A4), le calcul du côté des triangles de la surface (140 Mo d'un seul tenant sur une "
+            "région QM ordinaire), et le journal du moteur. C'est la même faute que celle qui faisait "
+            "échouer PySCF, et c'est le genre d'allocation que Windows refuse en emportant le "
+            "processus au milieu d'une campagne.",
+            "<b>Un attribut supprimé par le compilateur de nuanceurs recevait quand même un tableau</b>, "
+            "à la position -1. Certains pilotes écrivent alors dans l'attribut 0, c'est-à-dire la "
+            "position : une géométrie parasite en forme de quadrilatère apparaissait sur la surface.",
+        ],
+    ),
+    Release(
         "0.36.0", "2026-12-19", "Le graphe moléculaire était incomplet · PySCF tenait en mémoire",
         added=[
             "<b>Pastilles de résidu dans la vue 3D</b> : une grosse boule verte au centre de chaque "

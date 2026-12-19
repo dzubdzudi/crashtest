@@ -350,6 +350,7 @@ class Campaign:
         self.rec = list(rec_atoms)
         self.mols = list(molecules)
         self.dock = dock
+        self._recepteur_protone = False
         self.single_point = single_point
         self.log = log
         self.progress = progress
@@ -451,6 +452,7 @@ class Campaign:
             for p in got:
                 p.setdefault("conformer", k + 1)
             poses.extend(got)
+            self._adopter_recepteur_protone(folder)
         if not poses:
             # Distinguer « le docking n'a rien produit » de « l'élagage a tout écarté ». Le second
             # accuse un filtre qui n'a jamais rien eu à filtrer, et l'on cherche la panne au mauvais
@@ -494,6 +496,42 @@ class Campaign:
                 rows.append(row)
         self.details[m["name"]] = rows
         self.rows.extend(rows)
+
+    def _adopter_recepteur_protone(self, folder: Path):
+        """Remplace le récepteur brut par celui que le docking a protoné.
+
+        POURQUOI CELA COMPTE. Une structure cristallographique ne porte presque jamais d'hydrogènes :
+        les rayons X ne les voient pas. La région QM taillée dans ce fichier n'en contenait donc aucun,
+        hormis ceux ajoutés pour refermer les liaisons coupées — et une analyse QTAIM privée des
+        hydrogènes du site ne décrit pas grand-chose, puisque ce sont eux qui portent les liaisons
+        hydrogène, c'est-à-dire l'essentiel de ce qu'on vient mesurer.
+
+        Le docking, lui, protone déjà la cible avec PDBFixer au pH demandé, et laisse le résultat dans
+        son dossier de travail. Il n'y a donc rien à calculer de plus : il suffit de découper la région
+        quantique dans CE fichier-là plutôt que dans le fichier d'origine. Fait une seule fois, au
+        premier docking réussi — la cible ne change pas d'une molécule à l'autre.
+        """
+        if getattr(self, "_recepteur_protone", False):
+            return
+        try:
+            cands = sorted(Path(folder).rglob("receptor_fixed.pdb"))
+            if not cands:
+                return
+            from lilian.dock import pdbio
+            atomes = pdbio.parse_pdb(cands[0].read_text(encoding="utf-8", errors="replace"))
+        except Exception as e:
+            self.log("récepteur protoné illisible (%s) : on garde le fichier d'origine." % e)
+            self._recepteur_protone = True
+            return
+        if not atomes:
+            return
+        avant = sum(1 for a in self.receptor if str(a.get("el", "")).upper() == "H")
+        apres = sum(1 for a in atomes if str(a.get("el", "")).upper() == "H")
+        self.receptor = atomes
+        self._recepteur_protone = True
+        self.log("région QM découpée dans le récepteur PROTONÉ (%d hydrogènes contre %d dans le "
+                 "fichier d'origine). Sans eux, les liaisons hydrogène du site n'existent pas pour "
+                 "l'analyse topologique." % (apres, avant))
 
     def _one_pose(self, m: Dict, pose: Dict, els: Sequence[str], folder: Path, n: int,
                   etape: Optional[Callable[[float, str], None]] = None) -> Optional[Dict]:
