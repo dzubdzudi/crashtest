@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Callable, Dict, List, Optional
 
 from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QTextCursor
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFileDialog,
                                QGridLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QMessageBox,
                                QPlainTextEdit, QProgressBar, QPushButton, QSpinBox, QSplitter,
@@ -195,6 +196,11 @@ class MdWindow(QDialog):
         self.b_copier.setToolTip("Copie tout le journal, pour le coller dans un rapport ou un message.")
         self.b_copier.clicked.connect(self._copier_journal)
         barre.addWidget(self.b_copier)
+        self.b_grand = QPushButton("Agrandir")
+        self.b_grand.setToolTip("Ouvre le journal dans une grande fenêtre, où il se lit et se "
+                                "sélectionne confortablement.")
+        self.b_grand.clicked.connect(self._agrandir_journal)
+        barre.addWidget(self.b_grand)
         self.b_enreg = QPushButton("Enregistrer…")
         self.b_enreg.clicked.connect(self._enregistrer_journal)
         barre.addWidget(self.b_enreg)
@@ -239,9 +245,17 @@ class MdWindow(QDialog):
             self.platform.addItems(["auto", "CUDA", "OpenCL", "CPU"])
             self.threads = QSpinBox()
             self.threads.setRange(0, 256)
+            # AVERTISSEMENT AVANT, pas après. Un pas de 4 fs sans alourdissement des hydrogènes ne
+            # diverge pas « parfois » : il diverge. Autant le dire au moment où on le règle, plutôt
+            # que de l'expliquer une demi-heure plus tard dans un diagnostic.
+            self.avert_dt = QLabel("")
+            self.avert_dt.setWordWrap(True)
+            self.avert_dt.setStyleSheet("color:#B3261E;font-weight:600;")
+            self.avert_dt.setVisible(False)
             _grid(f, [("Température", self.temp, "Pas de temps", self.dt),
                       ("Friction Langevin", self.friction, "Graine aléatoire", self.seed),
                       ("Contraintes de position", self.restraint, None, None),
+                      (None, self.avert_dt, None, None),
                       (None, self.hmr, None, None),
                       (None, self.doux, None, None),
                       ("Plateforme de calcul", self.platform, "Cœurs CPU (0 = auto)", self.threads)])
@@ -249,6 +263,8 @@ class MdWindow(QDialog):
                 _on_change(wdg, self._settings_changed)
             self.hmr.toggled.connect(lambda *_a: self._settings_changed())
             self.doux.toggled.connect(lambda *_a: self._settings_changed())
+            self.hmr.toggled.connect(lambda *_a: self._verifier_pas())
+            self.dt.valueChanged.connect(lambda *_a: self._verifier_pas())
         elif key == "prep":
             self.lig_choice = QComboBox()
             self.lig_choice.addItem("Automatique", "")
@@ -567,6 +583,7 @@ class MdWindow(QDialog):
         s.box_padding = float(self.pad.value())
         s.ion_concentration = float(self.salt.value())
         s.timestep_fs = float(self.dt.value())
+        self._verifier_pas()
         s.temperature = float(self.temp.value())
         s.pressure_bar = float(self.press.value())
         s.friction = float(self.friction.value())
@@ -705,6 +722,67 @@ class MdWindow(QDialog):
         self._timer.start(1000)
         self.runner(s, stage, self.on_log, self.on_progress, self.on_done)
 
+    def _agrandir_journal(self):
+        """Le journal dans une fenêtre à part, grande et redimensionnable.
+
+        La console vit au bas d'une fenêtre déjà chargée : elle y tient sur quatre lignes, et un
+        diagnostic de divergence en fait trente. Plutôt que de disputer la place au reste de
+        l'interface, on en ouvre une copie en grand, qui se lit, se sélectionne et se referme.
+        Elle suit le journal tant qu'elle est ouverte.
+        """
+        dlg = QDialog(self)
+        dlg.setWindowTitle("Journal du moteur")
+        dlg.resize(1100, 740)
+        v = QVBoxLayout(dlg)
+        vue = QPlainTextEdit()
+        vue.setReadOnly(True)
+        vue.setLineWrapMode(QPlainTextEdit.NoWrap)
+        vue.setStyleSheet("font-family:Consolas,'DejaVu Sans Mono',monospace;font-size:12px;")
+        vue.setPlainText(self.console.toPlainText())
+        vue.moveCursor(QTextCursor.End)
+        v.addWidget(vue, 1)
+        barre = QHBoxLayout()
+        barre.addStretch(1)
+        b1 = QPushButton("Copier tout")
+        b1.clicked.connect(lambda: self._copier_journal())
+        barre.addWidget(b1)
+        b2 = QPushButton("Enregistrer…")
+        b2.clicked.connect(self._enregistrer_journal)
+        barre.addWidget(b2)
+        b3 = QPushButton("Fermer")
+        b3.clicked.connect(dlg.accept)
+        barre.addWidget(b3)
+        v.addLayout(barre)
+        self._journal_grand = vue
+        try:
+            dlg.exec()
+        finally:
+            self._journal_grand = None
+
+    def _verifier_pas(self):
+        """Le pas de temps est-il compatible avec la masse donnée aux hydrogènes ?
+
+        Deux femtosecondes demandent que les liaisons avec l'hydrogène soient contraintes ; au-delà,
+        il faut leur avoir transféré de la masse. Ce n'est pas un conseil de prudence mais une
+        condition de stabilité de l'intégration : le pas doit rester bien en dessous de la période du
+        mouvement le plus rapide qui subsiste.
+        """
+        w = getattr(self, "avert_dt", None)
+        if w is None:
+            return
+        dt = float(self.dt.value())
+        hmr = bool(self.hmr.isChecked()) if hasattr(self, "hmr") else False
+        if dt > 2.5 and not hmr:
+            w.setText("⚠ %.1f fs sans répartition de masse des hydrogènes : la trajectoire divergera. "
+                      "Reviens à 2 fs, ou coche « HMR » ci-dessous ET refais la Préparation — "
+                      "l'alourdissement se décide à la construction du système." % dt)
+            w.setVisible(True)
+        elif dt > 4.5:
+            w.setText("⚠ %.1f fs est au-delà de ce que la répartition de masse permet (4 fs)." % dt)
+            w.setVisible(True)
+        else:
+            w.setVisible(False)
+
     def _copier_journal(self):
         """Tout le journal dans le presse-papiers.
 
@@ -731,6 +809,13 @@ class MdWindow(QDialog):
         # dernière ligne. Le message d'échec s'ajoutait directement à la console et ne faisait donc
         # pas défiler ; comme c'est de loin le plus long, il restait sous le bord inférieur.
         self.console.appendPlainText(str(line))
+        grand = getattr(self, "_journal_grand", None)
+        if grand is not None:
+            try:
+                grand.appendPlainText(str(line))
+                grand.moveCursor(QTextCursor.End)
+            except Exception:
+                pass
         sb = self.console.verticalScrollBar()
         sb.setValue(sb.maximum())
 

@@ -26,7 +26,8 @@ class LaRegionQmEstDecoupeeDansLeRecepteurProtone(unittest.TestCase):
         from lilian.dock import qtaimmm_run as R
         src = inspect.getsource(R.Campaign._adopter_recepteur_protone)
         self.assertIn("receptor_fixed.pdb", src, "le docking l'a déjà protoné : inutile de recommencer")
-        self.assertIn("self.receptor = atomes", src)
+        # L'attribut s'appelle `rec` : le lot 46 a corrigé le nom, écrit ici de mémoire.
+        self.assertIn("self.rec = atomes", src)
         self.assertIn("_recepteur_protone", src, "une seule fois : la cible ne change pas")
 
     def test_le_remplacement_a_lieu_apres_le_docking(self):
