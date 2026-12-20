@@ -22,7 +22,7 @@ import numpy as np
 from PySide6.QtCore import QThread, QUrl, Qt, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QFont, QPixmap
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog,
-                               QDialogButtonBox, QDoubleSpinBox,
+                               QDialogButtonBox, QDoubleSpinBox, QStackedWidget,
                                QFileDialog, QFormLayout, QPlainTextEdit,
                                QGroupBox, QHBoxLayout, QLabel, QLineEdit, QListWidget,
                                QListWidgetItem, QMainWindow, QMessageBox, QProgressBar, QPushButton,
@@ -1680,6 +1680,11 @@ class Gallery(QWidget):
                                 "color:#8E97A8;")
         # Dans une zone défilante : une figure grossie doit pouvoir être parcourue, sinon le zoom ne
         # sert qu'à cacher ce qu'on voulait voir.
+        # LE GRAPHE EN TROIS DIMENSIONS EST LA VUE PAR DÉFAUT. Une projection superpose des atomes
+        # et fige un angle ; la vue qu'on tourne montre la même chose et laisse choisir. Les images
+        # restent accessibles dans la liste, et l'on passe de l'une à l'autre d'un clic.
+        self.pile = QStackedWidget()
+        self.panneau3d = None
         self.zone_img = QScrollArea()
         self.zone_img.setWidget(self.view)
         self.zone_img.setWidgetResizable(True)
@@ -1692,7 +1697,12 @@ class Gallery(QWidget):
         # grand rectangle sombre.
         self.zone_img.viewport().installEventFilter(self)
         self.zone_img.installEventFilter(self)
-        droite.addWidget(self.zone_img, 1)
+        self.pile.addWidget(self.zone_img)
+        self.hote3d = QWidget()
+        self.hote3d.setLayout(QVBoxLayout())
+        self.hote3d.layout().setContentsMargins(0, 0, 0, 0)
+        self.pile.addWidget(self.hote3d)
+        droite.addWidget(self.pile, 1)
         self.caption = _note("")
         droite.addWidget(self.caption)
         lay.addLayout(droite, 6)
@@ -1717,6 +1727,13 @@ class Gallery(QWidget):
             return
         figs = self.rows[i].get("figures") or {}
         noms = dict((k, lab) for k, lab, _n in FIGURES)
+        # EN PREMIER, et sélectionné d'office : la vue en trois dimensions. Elle montre ce que montre
+        # le graphe projeté, sans en figer l'angle ni superposer les atomes.
+        from lilian.ui.qtaim3d import charger_job
+        d = self.rows[i].get("folder")
+        if d and charger_job(d) is not None:
+            self.list_figs.addItem("Graphe QTAIM en 3D (interactif)")
+            self.list_figs.item(0).setData(Qt.UserRole, "::3d::")
         for key, path in figs.items():
             if path and Path(path).exists():
                 self.list_figs.addItem(noms.get(key, key))
@@ -1732,6 +1749,10 @@ class Gallery(QWidget):
         if it is None:
             return
         nouveau = it.data(Qt.UserRole) or ""
+        if nouveau == "::3d::":
+            self._montrer_3d()
+            return
+        self.pile.setCurrentWidget(self.zone_img)
         if nouveau != self._courant:
             self._zoom = 1.0                 # on change de figure : on repart cadré
         self._courant = nouveau
@@ -1814,6 +1835,26 @@ class Gallery(QWidget):
         if self._courant:
             return Path(self._courant).parent
         return None
+
+    def _montrer_3d(self):
+        """Pose le panneau 3D de la pose courante dans la zone d'affichage."""
+        d = self._dossier_courant()
+        from lilian.ui.qtaim3d import Graphe3D, charger_job
+        if d is None or charger_job(d) is None:
+            self.pile.setCurrentWidget(self.zone_img)
+            self.view.setText("Cette pose n'a pas de travail de figures : relance-la pour disposer "
+                              "du graphe en trois dimensions.")
+            return
+        if self.panneau3d is not None and getattr(self.panneau3d, "dossier", None) == d:
+            self.pile.setCurrentWidget(self.hote3d)
+            return
+        if self.panneau3d is not None:
+            self.panneau3d.setParent(None)
+            self.panneau3d.deleteLater()
+        self.panneau3d = Graphe3D(self.hote3d, d)
+        self.hote3d.layout().addWidget(self.panneau3d)
+        self.pile.setCurrentWidget(self.hote3d)
+        self.caption.setText("graphe QTAIM en trois dimensions — %s" % d)
 
     def _vue3d(self):
         d = self._dossier_courant()

@@ -68,17 +68,83 @@ def charger_job(dossier) -> Optional[Dict]:
     return None
 
 
-def molecule_du_graphe(job: Dict, montre: Dict) -> Molecule:
+HARTREE_KCAL = 627.5094740631
+
+
+def atomes_du_cp(cp, P, els, n=2):
+    """Les atomes que ce point critique rattache, avec leur numéro et leur élément.
+
+    Le champ `atoms` du point les porte quand la recherche les connaît ; sinon on prend les plus
+    proches, ce qui revient au même pour un point de liaison. Sans cette colonne, le tableau donne des
+    nombres sans sujet : on sait qu'un contact vaut −0,6 kcal/mol, sans savoir entre quoi et quoi.
+    """
+    idx = [int(i) for i in (getattr(cp, "atoms", None) or []) if 0 <= int(i) < len(els)]
+    if len(idx) < n:
+        d = np.linalg.norm(P - np.asarray(cp.pos, float), axis=1)
+        idx = [int(i) for i in np.argsort(d)[:n]]
+    return idx
+
+
+def classer_cps(job):
+    """Numérote les points critiques et les trie : ceux qui touchent le ligand d'abord.
+
+    Un tableau de deux cents lignes dont les quatre qui intéressent sont au milieu est un tableau
+    qu'on ne lit pas. L'ordre : contacts ligand–site, puis points internes au ligand, puis le reste.
+    Le NUMÉRO, lui, ne bouge pas — c'est celui du calcul, et c'est lui qu'on lit dans la vue.
+    """
+    cps = job.get("cps") or []
+    cl = job["cluster"]
+    P = np.asarray(cl["xyz"], float)
+    els = list(cl["els"])
+    lig = np.asarray(cl["is_ligand"], bool)
+    interface = {int(c["cp"]): c for c in (job.get("iface") or [])}
+    out = []
+    for n, cp in enumerate(cps):
+        at = atomes_du_cp(cp, P, els)
+        cote = {bool(lig[i]) for i in at} if at else set()
+        if n in interface:
+            rang, famille = 0, "interaction"
+        elif cote == {True}:
+            rang, famille = 1, "ligand"
+        elif cote == {False}:
+            rang, famille = 3, "site"
+        else:
+            rang, famille = 2, "mixte"
+        out.append({"n": n, "cp": cp, "atomes": at, "famille": famille, "rang": rang,
+                    "iface": interface.get(n)})
+    # Trié par famille, puis par densité décroissante. `getattr` plutôt que l'attribut direct : un
+    # point critique relu d'un fichier ancien peut ne pas porter toutes les grandeurs, et l'ordre
+    # d'affichage n'est pas une raison de faire échouer la fenêtre.
+    out.sort(key=lambda d: (d["rang"], -float(getattr(d["cp"], "rho", 0.0) or 0.0)))
+    return out
+
+
+def molecule_du_graphe(job: Dict, montre: Dict, caches=None) -> Molecule:
     """Bâtit une molécule ordinaire qui REPRÉSENTE le graphe QTAIM.
 
     Les noyaux sont de vrais atomes, pour que le moteur leur donne leurs rayons et leurs liaisons. Les
     points critiques sont des atomes fictifs d'hélium — un élément absent de toute région QM d'intérêt
-    biologique, donc jamais confondu — dont la couleur est imposée atome par atome.
+    biologique, donc jamais confondu — dont la couleur et le rayon sont imposés atome par atome.
+
+    `caches` est l'ensemble des numéros de points critiques masqués un par un depuis le tableau.
     """
     cl = job["cluster"]
     P = np.asarray(cl["xyz"], float)
     els = list(cl["els"])
     lig = np.asarray(cl["is_ligand"], bool)
+    caches = set(caches or ())
+    classes = {d["n"]: d for d in classer_cps(job)}
+    # QUELS HYDROGÈNES DU SITE on garde. Ceux portés par un carbone d'acide aminé sont les plus
+    # nombreux et les moins instructifs : ils ne font ni liaison hydrogène ni contact dirigé, et sur
+    # une région QM protonée ils doublent le nombre d'objets à dessiner.
+    voisin_lourd = {}
+    if not montre.get("h_carbone_site", True):
+        from lilian.dock.qtaimmm_figs import _covalent_pairs
+        for a, b in _covalent_pairs(P, els):
+            if els[a] == "H":
+                voisin_lourd[a] = b
+            if els[b] == "H":
+                voisin_lourd[b] = a
     m = Molecule()
     m.auto_h = False
     index = {}
@@ -89,33 +155,39 @@ def molecule_du_graphe(job: Dict, montre: Dict) -> Molecule:
             continue
         if not lig[i] and not montre.get("site", True):
             continue
+        if (el == "H" and not lig[i] and not montre.get("h_carbone_site", True)
+                and els[voisin_lourd.get(i, i)] == "C"):
+            continue
         a = Atom(el=el, x=float(p[0]), y=float(p[1]), z=float(p[2]))
         if not lig[i]:
-            # Le site reprend le vert de la figure 2D : les deux images parlent alors la même langue.
             a.col3 = GREEN_EL.get(el, (150, 170, 150))
         index[i] = len(m.atoms)
         m.atoms.append(a)
-    # Le squelette : les liaisons de la chimie, pas les chemins de liaison. Même raison qu'en 2D.
     if montre.get("squelette", True):
         from lilian.dock.qtaimmm_figs import _covalent_pairs
         for a, b in _covalent_pairs(P, els):
             if a in index and b in index and bool(lig[a]) == bool(lig[b]):
                 m.bonds.append(Bond(a=index[a], b=index[b], order=1))
-    # Les points critiques.
     cps = job.get("cps") or []
     pos_cp = {}
     numeros = []
     for n, cp in enumerate(cps):
-        if not montre.get(cp.kind, True):
+        if not montre.get(cp.kind, True) or n in caches:
             continue
-        numeros.append((n + 1, np.asarray(cp.pos, float), CP_COLORS.get(cp.kind, (120, 120, 120))))
+        fam = classes.get(n, {}).get("famille", "site")
+        if fam == "site" and not montre.get("cp_site", True):
+            continue
+        if fam == "interaction" and not montre.get("cp_interaction", True):
+            continue
+        if fam == "ligand" and not montre.get("cp_ligand", True):
+            continue
         p = np.asarray(cp.pos, float)
+        numeros.append((n + 1, p, CP_COLORS.get(cp.kind, (120, 120, 120))))
         a = Atom(el="He", x=float(p[0]), y=float(p[1]), z=float(p[2]))
         a.col3 = CP_COLORS.get(cp.kind, (120, 120, 120))
         a.r3 = R_CP
         pos_cp[n] = len(m.atoms)
         m.atoms.append(a)
-    # Les contacts ligand–site, en passant par leur point critique quand il est montré.
     if montre.get("contacts", True):
         for c in job.get("iface") or []:
             a, b, n = int(c["i_lig"]), int(c["i_rec"]), int(c["cp"])
@@ -126,32 +198,44 @@ def molecule_du_graphe(job: Dict, montre: Dict) -> Molecule:
                 m.bonds.append(Bond(a=pos_cp[n], b=index[b], order=1))
             else:
                 m.bonds.append(Bond(a=index[a], b=index[b], order=1))
-    # PASTILLES DE RÉSIDU. Une grosse boule verte au milieu des atomes d'un résidu, reliée à chacun
-    # d'eux : on sait alors de quel acide aminé on parle sans suivre les traits un par un. Son nom est
-    # écrit par-dessus la vue, dans la fenêtre, et non dans le moteur 3D.
-    m.residus = []
     m.numeros = numeros
+    m.numeros_atomes = [(i + 1, P[i]) for i in index] if montre.get("num_atomes", False) else []
+    m.residus = []
     if montre.get("residus", True) and montre.get("site", True):
+        from lilian.dock.qtaimmm_figs import _covalent_pairs
+        liens = {}
+        for a, b in _covalent_pairs(P, els):
+            liens.setdefault(a, set()).add(b)
+            liens.setdefault(b, set()).add(a)
         for nom, membres in residus_du_site(cl).items():
-            membres = [i for i in membres if i in index]
-            if not membres:
+            vus = [i for i in membres if i in index]
+            if not vus:
                 continue
-            c = P[membres].mean(axis=0)
-            # DÉCALÉE HORS DU RÉSIDU, et reliée par UN SEUL TRAIT. Posée au barycentre et reliée à
-            # chacun de ses atomes, elle faisait un éventail de traits au milieu de la molécule : on
-            # ne voyait plus que lui. On l'écarte le long de la direction qui s'éloigne le plus du
-            # reste de la région QM, et on ne garde qu'un trait, vers l'atome dont elle est la plus
-            # proche. La pastille devient une étiquette posée à côté, ce qu'elle est.
-            vers = c - P.mean(axis=0)
-            n = float(np.linalg.norm(vers))
-            c = c + (vers / n) * 1.9 if n > 1e-6 else c
+            # LA PASTILLE PREND LA PLACE DU CARBONE ALPHA. Une chaîne latérale s'écrit R–reste, où R
+            # est le carbone alpha : c'est à cette place que le nom du résidu doit se trouver, et la
+            # chaîne doit partir de lui. Posée sur le barycentre et reliée au premier atome venu, la
+            # pastille se retrouvait collée au soufre d'une méthionine, avec la chaîne de part et
+            # d'autre — une structure que personne ne reconnaît.
+            ca = None
+            for i in membres:
+                lab = str((cl.get("labels") or [""] * len(els))[i]).split()
+                if lab and lab[0] in ("CA", "C"):
+                    ca = i
+                    break
+            if ca is None:
+                # Pas d'étiquette exploitable : on prend l'atome du résidu le plus lié au reste.
+                ca = max(membres, key=lambda i: len(liens.get(i, ())))
+            c = P[ca]
             a = Atom(el="He", x=float(c[0]), y=float(c[1]), z=float(c[2]))
             a.col3 = (70, 150, 90)
             a.r3 = R_RESIDU
             k = len(m.atoms)
             m.atoms.append(a)
-            proche = min(membres, key=lambda i: float(np.linalg.norm(P[i] - c)))
-            m.bonds.append(Bond(a=k, b=index[proche], order=1))
+            # La pastille REMPLACE le carbone alpha : elle hérite de ses liaisons, et l'atome qu'elle
+            # recouvre n'est plus dessiné.
+            for j in liens.get(ca, ()):
+                if j in index and j in membres:
+                    m.bonds.append(Bond(a=k, b=index[j], order=1))
             m.residus.append((nom, c))
     return m
 
@@ -229,6 +313,7 @@ class Etiquettes(QWidget):
         self.vue = vue
         self.points = []          # [(texte, xyz)] : noms de résidus
         self.numeros = []         # [(numéro, xyz, couleur)] : points critiques
+        self.atomes = []          # [(numéro, xyz)] : numéros d'atomes
         self.setAttribute(Qt.WA_TransparentForMouseEvents, True)
         self.setAttribute(Qt.WA_TranslucentBackground, True)
         self.setAttribute(Qt.WA_NoSystemBackground, True)
@@ -242,7 +327,7 @@ class Etiquettes(QWidget):
         return s
 
     def paintEvent(self, _e):
-        if not self.points and not self.numeros:
+        if not self.points and not self.numeros and not self.atomes:
             return
         from PySide6.QtGui import QFont, QPainter, QPen
         p = QPainter(self)
@@ -266,6 +351,19 @@ class Etiquettes(QWidget):
                 p.drawRoundedRect(boite, 3, 3)
                 p.setPen(QPen(QColor(*col).darker(160)))
                 p.drawText(boite, Qt.AlignCenter, str(num))
+        if self.atomes:
+            f = QFont()
+            f.setPointSizeF(7.5)
+            p.setFont(f)
+            try:
+                s = self._ecran([x for _n, x in self.atomes])
+            except Exception:
+                s = []
+            p.setPen(QPen(QColor(40, 48, 66)))
+            for (num, _x), pt in zip(self.atomes, s):
+                x, y = float(pt[0]), float(pt[1])
+                if 0 <= x <= self.width() and 0 <= y <= self.height():
+                    p.drawText(QRectF(x - 16, y + 4, 32, 12), Qt.AlignCenter, str(num))
         if self.points:
             f = QFont()
             f.setPointSizeF(10.0)
@@ -290,17 +388,22 @@ class Etiquettes(QWidget):
         p.end()
 
 
-class Graphe3D(QDialog):
-    """La fenêtre : la vue à droite, ce qu'on montre à gauche."""
+class Graphe3D(QWidget):
+    """Le panneau : la vue à droite, ce qu'on montre à gauche.
+
+    C'est un widget et non une fenêtre, pour pouvoir être posé AUSSI dans l'onglet des images : le
+    graphe en trois dimensions se lit mieux que sa projection, et c'est donc lui qu'on doit voir en
+    premier. `FenetreGraphe3D` l'enveloppe quand on veut une fenêtre à part.
+    """
 
     def __init__(self, parent, dossier, titre="Graphe QTAIM en 3D"):
         super().__init__(parent)
         self.setWindowTitle(titre)
-        self.resize(1180, 760)
         self.dossier = Path(dossier)
         self.job = charger_job(dossier)
         self.plan = None
         self._vu_une_fois = False
+        self._remplissage = False
         lay = QHBoxLayout(self)
         gauche = QVBoxLayout()
         gauche.addWidget(QLabel("<b>Ce que la vue montre</b>"))
@@ -323,30 +426,52 @@ class Graphe3D(QDialog):
         for cle, nom in (("ligand", "Ligand"), ("site", "Atomes du site"),
                          ("hydrogenes", "Hydrogènes"), ("squelette", "Liaisons internes"),
                          ("contacts", "Contacts ligand–site"), ("residus", "Pastilles de résidu"),
-                         ("numeros", "Numéros des points critiques")):
+                         ("cp_interaction", "Points critiques d'interaction (ligand ⋯ site)"),
+                         ("cp_ligand", "Points critiques internes au ligand"),
+                         ("cp_site", "Points critiques internes au site"),
+                         ("h_carbone_site", "Hydrogènes portés par les carbones du site"),
+                         ("numeros", "Numéros des points critiques"),
+                         ("num_atomes", "Numéros des atomes")):
             cb = QCheckBox(nom)
             # Les numéros sont décochés au départ : il y en a autant que de points critiques, et sur
             # une région QM un peu grande ils couvrent la vue. On les allume pour lire le tableau.
-            cb.setChecked(cle != "numeros")
+            # Décochés au départ : les numéros, parce qu'il y en a autant que de points, et les
+            # points internes au site, qui sont les plus nombreux et ne disent rien du contact.
+            cb.setChecked(cle not in ("numeros", "num_atomes", "cp_site"))
             cb.toggled.connect(self._refaire)
             self.cases[cle] = cb
             gauche.addWidget(cb)
         # TABLEAU DES POINTS CRITIQUES. Le numéro écrit dans la vue ne vaut que s'il renvoie quelque
         # part : c'est ici. Cliquer une ligne ne change pas la vue — on lit, on compare, on revient.
-        self.table = QTableWidget(0, 5)
-        self.table.setHorizontalHeaderLabels(["n°", "type", "ρ", "∇²ρ", "E (kcal/mol)"])
+        self.table = QTableWidget(0, 7)
+        self.table.setHorizontalHeaderLabels(["", "n°", "type", "atomes", "ρ", "∇²ρ", "E (kcal/mol)"])
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table.verticalHeader().setVisible(False)
-        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
-        self.table.setMinimumHeight(220)
-        gauche.addWidget(QLabel("<b>Points critiques affichés</b>"))
+        h = self.table.horizontalHeader()
+        h.setSectionResizeMode(QHeaderView.ResizeToContents)
+        h.setSectionResizeMode(3, QHeaderView.Stretch)      # la colonne des atomes respire
+        self.table.setColumnWidth(0, 26)
+        self.table.setMinimumHeight(300)
+        self.table.setStyleSheet("QTableWidget{font-size:12px}")
+        self.caches = set()
+        self.table.itemChanged.connect(self._case_changee)
+        gauche.addWidget(QLabel("<b>Points critiques</b> — contacts ligand–site en premier"))
         gauche.addWidget(self.table, 1)
         self.b_angle = QPushButton("Refaire la figure 2D sous cet angle")
         self.b_angle.setStyleSheet("QPushButton{background:#1f7a3f;color:white;font-weight:600;"
                                    "padding:7px;border-radius:5px}")
+        self.b_angle.setToolTip(
+            "Le plan de projection de la figure imprimée devient celui que tu vois ici.")
         self.b_angle.clicked.connect(self._figer_angle)
         gauche.addWidget(self.b_angle)
+        self.b_cartes = QPushButton("Refaire les cartes sous cet angle")
+        self.b_cartes.setToolTip(
+            "Les cartes de densité et de laplacien sont des COUPES : tout dépend du plan choisi.\n"
+            "Il était imposé par le premier contact, ce qui ne montre pas forcément ce qu'on cherche.\n"
+            "Ce bouton prend le plan de l'écran, tel que tu l'as orienté.")
+        self.b_cartes.clicked.connect(self._cartes_sous_cet_angle)
+        gauche.addWidget(self.b_cartes)
         self.etat = QLabel("")
         self.etat.setWordWrap(True)
         self.etat.setStyleSheet("color:#7A8294")
@@ -382,32 +507,88 @@ class Graphe3D(QDialog):
     def _montre(self) -> Dict:
         return {k: cb.isChecked() for k, cb in self.cases.items()}
 
-    def _remplir_table(self, m):
-        """Les grandeurs de chaque point critique affiché, dans l'ordre de leurs numéros.
+    def _case_changee(self, item):
+        """Une case cochée dans le tableau masque ou remontre CE point critique."""
+        if self._remplissage or item.column() != 0:
+            return
+        n = item.data(Qt.UserRole)
+        if n is None:
+            return
+        if item.checkState() == Qt.Checked:
+            self.caches.discard(int(n))
+        else:
+            self.caches.add(int(n))
+        self._refaire()
 
-        L'énergie suit Espinosa : E ≈ ½·V, en kcal/mol. Elle n'a de sens que pour un contact non
-        liant — c'est pour cela qu'on la laisse vide ailleurs plutôt que d'écrire un nombre qui
-        n'en a pas.
+    def _remplir_table(self, _m=None):
+        """Toutes les grandeurs de chaque point critique, contacts ligand–site en tête.
+
+        L'ÉNERGIE EST DONNÉE POUR TOUS. Elle suit Espinosa, E ≈ ½·V : la formule s'applique à tout
+        point de liaison, et c'est son INTERPRÉTATION comme énergie d'interaction qui est réservée aux
+        contacts à couche fermée. Ne rien écrire ailleurs laissait un tableau à trous où l'on croyait
+        à un calcul manquant ; la colonne « type » dit ce qu'on regarde, et c'est au chercheur de
+        savoir ce qu'il lit.
+
+        LA COLONNE DES ATOMES est l'autre moitié de l'information : sans elle, le tableau donne des
+        nombres sans sujet.
         """
-        nums = list(getattr(m, "numeros", []) or [])
-        cps = self.job.get("cps") or []
-        liants = {int(c["cp"]) for c in (self.job.get("iface") or [])}
-        self.table.setRowCount(len(nums))
-        for ligne, (num, _xyz, _col) in enumerate(nums):
-            cp = cps[num - 1]
-            e = ""
-            if (num - 1) in liants:
-                e = "%.2f" % (0.5 * float(cp.v_pot) * 627.5094740631)
-            for col, txt in enumerate((str(num), cp.kind, "%.4f" % cp.rho, "%+.4f" % cp.lap, e)):
+        lignes = classer_cps(self.job)
+        montre = self._montre()
+        cl = self.job["cluster"]
+        els = list(cl["els"])
+        lig = np.asarray(cl["is_ligand"], bool)
+        lab = list(cl.get("labels") or [])
+
+        def nom_atome(i):
+            el = els[i]
+            if lig[i]:
+                return "%d%s" % (i + 1, el)
+            mots = str(lab[i]).split() if i < len(lab) else []
+            res = mots[1].split(":")[0] if len(mots) > 1 else ""
+            return "%d%s %s" % (i + 1, el, res) if res else "%d%s" % (i + 1, el)
+
+        visibles = {n for n, _x, _c in (getattr(self.vue.mol, "numeros", None) or [])} \
+            if False else None
+        self._remplissage = True
+        self.table.setRowCount(0)
+        garde = []
+        for d in lignes:
+            cp, n = d["cp"], d["n"]
+            if not montre.get(cp.kind, True):
+                continue
+            fam = d["famille"]
+            if fam == "site" and not montre.get("cp_site", True):
+                continue
+            if fam == "interaction" and not montre.get("cp_interaction", True):
+                continue
+            if fam == "ligand" and not montre.get("cp_ligand", True):
+                continue
+            garde.append(d)
+        self.table.setRowCount(len(garde))
+        for ligne, d in enumerate(garde):
+            cp, n = d["cp"], d["n"]
+            case = QTableWidgetItem("")
+            case.setFlags(Qt.ItemIsUserCheckable | Qt.ItemIsEnabled)
+            case.setCheckState(Qt.Unchecked if n in self.caches else Qt.Checked)
+            case.setData(Qt.UserRole, n)
+            self.table.setItem(ligne, 0, case)
+            noms = " · ".join(nom_atome(i) for i in d["atomes"])
+            e = "%.2f" % (0.5 * float(cp.v_pot) * HARTREE_KCAL)
+            for col, txt in enumerate((str(n + 1), cp.kind, noms, "%.4f" % cp.rho,
+                                       "%+.4f" % cp.lap, e), start=1):
                 it = QTableWidgetItem(txt)
-                it.setTextAlignment(Qt.AlignCenter)
+                it.setTextAlignment(Qt.AlignLeft | Qt.AlignVCenter if col == 3
+                                    else Qt.AlignCenter)
+                if d["famille"] == "interaction":
+                    it.setBackground(QColor(232, 246, 236))
                 self.table.setItem(ligne, col, it)
+        self._remplissage = False
 
     def _refaire(self, *_a):
         if self.job is None:
             return
         try:
-            m = molecule_du_graphe(self.job, self._montre())
+            m = molecule_du_graphe(self.job, self._montre(), caches=self.caches)
         except Exception as e:
             self.etat.setText("Reconstruction impossible : %s" % e)
             return
@@ -428,6 +609,7 @@ class Graphe3D(QDialog):
                 pass
         self._vu_une_fois = True
         self._remplir_table(m)
+        self.etiquettes.atomes = list(getattr(m, "numeros_atomes", []) or [])
         self.etiquettes.numeros = list(getattr(m, "numeros", []) or []) \
             if self.cases["numeros"].isChecked() else []
         self.etiquettes.points = list(getattr(m, "residus", []) or [])
@@ -440,6 +622,24 @@ class Graphe3D(QDialog):
                    "ferment les liaisons coupées au bord de la région QM." % cap)
         self.etat.setText("%d objets affichés, %d traits.%s\nTourne avec le bouton gauche, zoome à la "
                           "molette." % (len(m.atoms), len(m.bonds), mot))
+
+    def _cartes_sous_cet_angle(self):
+        """Refait les cartes de densité et de laplacien dans le plan de l'écran."""
+        if self.job is None:
+            return
+        P = np.asarray(self.job["cluster"]["xyz"], float)
+        plan = plan_depuis_camera(self.vue.cam, P.mean(axis=0))
+        self.b_cartes.setEnabled(False)
+        self.etat.setText("cartes en cours de production sous cet angle…")
+        from PySide6.QtWidgets import QApplication
+        QApplication.processEvents()
+        try:
+            faites = refaire_cartes(self.dossier, plan)
+            self.etat.setText("cartes refaites : %s" % ", ".join(sorted(faites)) if faites
+                              else "aucune carte produite")
+        except Exception as e:
+            QMessageBox.warning(self, "Cartes", "Les cartes n'ont pas pu être refaites :\n%s" % e)
+        self.b_cartes.setEnabled(True)
 
     def _figer_angle(self):
         """Refait la figure 2D sous l'angle courant, dans le dossier de la pose."""
@@ -460,6 +660,49 @@ class Graphe3D(QDialog):
         self.b_angle.setEnabled(True)
         if chemin:
             self.etat.setText("Figure refaite sous cet angle :\n%s" % chemin)
+
+
+class FenetreGraphe3D(QDialog):
+    """Le panneau dans une fenêtre, pour l'ouvrir à part."""
+
+    def __init__(self, parent, dossier, titre="Graphe QTAIM en 3D"):
+        super().__init__(parent)
+        self.setWindowTitle(titre)
+        self.resize(1320, 820)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        self.panneau = Graphe3D(self, dossier, titre)
+        lay.addWidget(self.panneau)
+
+
+def refaire_cartes(dossier, plan) -> Dict[str, str]:
+    """Reproduit les cartes de densité et de laplacien dans un plan imposé.
+
+    Une carte est une COUPE : ce qu'on y voit dépend entièrement du plan. Il était choisi par le
+    premier contact de la liste, ce qui est un choix défendable mais aveugle — rien ne dit que ce
+    contact soit celui dont on veut parler, ni que son plan montre le reste.
+    """
+    d = Path(dossier)
+    job = charger_job(d)
+    if job is None:
+        raise RuntimeError("aucun travail de figures dans %s" % d)
+    job = dict(job)
+    job["dir"] = str(d)
+    job["want"] = ["densite", "laplacien"]
+    job["plane"] = plan
+    job["plane_impose"] = True
+    cible = d / "figures_job_cartes.pkl"
+    with open(cible, "wb") as f:
+        pickle.dump(job, f, protocol=4)
+    from lilian.dock.qtaimmm_run import _run_figure_process
+    code, sortie = _run_figure_process(cible)
+    if sortie and sortie.get("figures"):
+        return {k: v for k, v in sortie["figures"].items() if v}
+    if sortie and sortie.get("echecs"):
+        raise RuntimeError(str(sortie["echecs"][0][1])[:300])
+    from lilian.md.run import exit_reason
+    raise RuntimeError("le processus des figures s'est arrêté (code %s).%s"
+                       % (code, exit_reason(code) or ""))
 
 
 def refaire_graphe(dossier, plan=None, opts=None) -> Optional[str]:

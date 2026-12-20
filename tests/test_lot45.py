@@ -92,7 +92,7 @@ class LaVue3dNeBougePlusSousLesDoigts(unittest.TestCase):
         _app()
         from lilian.ui.qtaim3d import molecule_du_graphe
         tout = {k: True for k in ("bcp", "rcp", "ccp", "ncp", "ligand", "site", "hydrogenes",
-                                  "squelette", "contacts", "residus")}
+                                  "squelette", "contacts", "cp_interaction", "cp_ligand", "cp_site", "h_carbone_site", "residus")}
         m = molecule_du_graphe(self._job(), tout)
         self.assertEqual([n for n, _p, _c in m.numeros], [1, 2])
         sans = molecule_du_graphe(self._job(), dict(tout, bcp=False))
@@ -108,27 +108,40 @@ class LaVue3dNeBougePlusSousLesDoigts(unittest.TestCase):
         with open(pathlib.Path(d) / "figures_job_graphe.pkl", "wb") as f:
             pickle.dump(self._job(), f, protocol=4)
         g = Q.Graphe3D(None, d)
+        for cle in ("cp_site", "cp_ligand", "cp_interaction"):
+            g.cases[cle].setChecked(True)      # ce test veut voir TOUTES les familles
+        g._remplir_table()
         self.assertEqual(g.table.rowCount(), 2)
-        self.assertEqual(g.table.item(0, 1).text(), "bcp")
-        self.assertEqual(g.table.item(0, 2).text(), "0.2500")
-        # L'énergie d'Espinosa n'a de sens que pour un contact : vide ailleurs, plutôt qu'un faux nombre.
-        self.assertEqual(g.table.item(0, 4).text(), "")
-        self.assertNotEqual(g.table.item(1, 4).text(), "")
+        # LE CONTACT LIGAND–SITE PASSE EN PREMIER : un tableau de deux cents lignes dont les quatre
+        # utiles sont au milieu ne se lit pas.
+        self.assertEqual(g.table.item(0, 1).text(), "2")
+        self.assertEqual(g.table.item(0, 2).text(), "bcp")
+        self.assertIn("H", g.table.item(0, 3).text(), "la colonne des atomes nomme le sujet")
+        # L'énergie est donnée pour TOUS : la formule d'Espinosa s'applique à tout point de liaison,
+        # c'est son interprétation comme énergie d'interaction qui est réservée aux contacts.
+        self.assertNotEqual(g.table.item(0, 6).text(), "")
+        self.assertNotEqual(g.table.item(1, 6).text(), "")
 
-    def test_la_pastille_est_decalee_hors_du_residu(self):
+    def test_la_pastille_est_posee_sur_le_carbone_alpha(self):
+        """Une chaîne latérale s'écrit R–reste, R étant le carbone alpha : c'est là que le nom du
+        résidu doit se trouver, et de là que la chaîne doit partir. Posée sur le barycentre, la
+        pastille se retrouvait collée au soufre d'une méthionine, la chaîne de part et d'autre."""
         from lilian.ui.qtaim3d import molecule_du_graphe
         tout = {k: True for k in ("bcp", "rcp", "ccp", "ncp", "ligand", "site", "hydrogenes",
-                                  "squelette", "contacts", "residus")}
-        m = molecule_du_graphe(self._job(), tout)
-        P = np.asarray(self._job()["cluster"]["xyz"], float)
+                                  "squelette", "contacts", "cp_interaction", "cp_ligand",
+                                  "cp_site", "h_carbone_site", "residus")}
+        job = self._job()
+        m = molecule_du_graphe(job, tout)
+        P = np.asarray(job["cluster"]["xyz"], float)
+        labels = job["cluster"]["labels"]
+        vus = 0
         for nom, c in m.residus:
-            membres = [P[i] for i, l in enumerate(self._job()["cluster"]["labels"]) if nom in l]
-            bary = np.mean(membres, axis=0)
-            self.assertGreater(float(np.linalg.norm(np.asarray(c) - bary)), 1.0,
-                               "posée sur le barycentre, elle masque le résidu qu'elle nomme")
-
-
-class LaGalerieSeLaisseZoomer(unittest.TestCase):
+            ca = [k for k, l in enumerate(labels)
+                  if nom in l and l.split() and l.split()[0] in ("CA", "C")]
+            if ca:
+                vus += 1
+                self.assertLess(float(np.linalg.norm(np.asarray(c) - P[ca[0]])), 1e-6)
+        self.assertGreater(vus, 0, "il faut au moins un résidu avec un carbone alpha pour conclure")
 
     def test_la_molette_arrive_jusqu_a_la_galerie(self):
         src = (RACINE / "lilian" / "ui" / "qtaimmm_window.py").read_text(encoding="utf-8")

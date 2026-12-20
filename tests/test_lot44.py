@@ -209,6 +209,7 @@ class LaVue3dEtLaGalerie(unittest.TestCase):
         class CP:
             def __init__(self, kind, pos):
                 self.kind, self.pos = kind, pos
+                self.rho, self.lap, self.v_pot, self.atoms = 0.01, 0.03, -0.004, []
 
         job = {"cluster": {"els": ["C", "H", "O", "C", "N"],
                            "xyz": [[0., 0, 0], [1., 0, 0], [3., 0, 0], [4., 0, 0], [9., 0, 0]],
@@ -216,17 +217,19 @@ class LaVue3dEtLaGalerie(unittest.TestCase):
                            "labels": ["C1 LIG", "H2 LIG", "O SER12:A", "CA SER12:A", "NZ LYS40:B"]},
                "cps": [CP("bcp", [0.5, 0, 0])], "iface": []}
         tout = {k: True for k in ("bcp", "rcp", "ccp", "ncp", "ligand", "site", "hydrogenes",
-                                  "squelette", "contacts", "residus")}
+                                  "squelette", "contacts", "cp_interaction", "cp_ligand", "cp_site", "h_carbone_site", "residus")}
         m = molecule_du_graphe(job, tout)
         self.assertEqual([n for n, _c in m.residus], ["SER12", "LYS40"])
         grosses = [a for a in m.atoms if a.r3 == R_RESIDU]
         self.assertEqual(len(grosses), 2)
         self.assertGreater(R_RESIDU, 3 * R_CP, "la pastille doit se distinguer d'un point critique")
-        # UN SEUL trait par pastille, et non un par atome du résidu : relié à chacun, cela faisait un
-        # éventail au milieu de la molécule, et l'on ne voyait plus que lui.
-        for g in grosses:
-            k = m.atoms.index(g)
-            self.assertEqual(sum(1 for b in m.bonds if k in (b.a, b.b)), 1)
+        # La pastille PREND LA PLACE du carbone alpha et hérite de ses liaisons DANS son résidu : une
+        # chaîne latérale s'écrit R–reste, et c'est à la place du R que le nom doit se trouver. Un
+        # résidu réduit à un seul atome n'a rien à quoi se relier, et c'est juste ainsi. Ce qui est
+        # proscrit, c'est l'éventail d'avant : un trait vers CHAQUE atome du résidu.
+        liens = sorted(sum(1 for b in m.bonds if m.atoms.index(g) in (b.a, b.b)) for g in grosses)
+        self.assertEqual(liens, [0, 1],
+                         "SER12 a deux atomes donc un trait ; LYS40 n'en a qu'un, donc aucun")
 
     def test_l_absence_d_hydrogenes_du_site_est_expliquee(self):
         from lilian.ui.qtaim3d import hydrogenes_du_site

@@ -262,12 +262,13 @@ class LaVue3dDuGraphe(unittest.TestCase):
 
     def _tout(self):
         return {k: True for k in ("bcp", "rcp", "ccp", "ncp", "ligand", "site", "hydrogenes",
-                                  "squelette", "contacts", "residus")}
+                                  "squelette", "contacts", "cp_interaction", "cp_ligand", "cp_site", "h_carbone_site", "residus")}
 
     def _job(self):
         class CP:
             def __init__(self, kind, pos):
                 self.kind, self.pos = kind, pos
+                self.rho, self.lap, self.v_pot, self.atoms = 0.01, 0.03, -0.004, []
 
         xyz = [[0., 0, 0], [1.5, 0, 0], [3.4, 0, 0], [4.9, 0, 0]]
         return {"cluster": {"els": ["C", "H", "O", "C"], "xyz": xyz,
