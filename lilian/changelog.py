@@ -115,6 +115,35 @@ INSPIRED: List[Tuple[str, str]] = [
 # ----------------------------------------------------------------------------- journal des versions
 CHANGELOG: List[Release] = [
     Release(
+        "0.38.0", "2026-12-20", "La divergence de la MD avait une cause, et elle est nommée",
+        added=[
+            "<b>Lilian vérifie que le pas de temps est compatible avec la masse des hydrogènes</b>, "
+            "au réglage comme au lancement. Deux femtosecondes demandent que les liaisons avec "
+            "l'hydrogène soient contraintes ; au-delà, il faut leur avoir transféré de la masse. Ce "
+            "n'est pas une précaution mais une condition de stabilité : le pas doit rester bien en "
+            "dessous de la période du mouvement le plus rapide qui subsiste. Un avertissement rouge "
+            "s'affiche sous le champ, et le journal le redit avant le premier pas.",
+            "<b>Le journal du moteur s'ouvre en grand</b>, dans une fenêtre où il se lit et se "
+            "sélectionne, et qui continue de suivre le calcul. La console tient sur quatre lignes au "
+            "bas d'une fenêtre chargée, alors qu'un diagnostic de divergence en fait trente.",
+            "<b>La préparation du système rapporte son avancement</b> — lecture, résidus manquants, "
+            "hydrogènes au pH choisi, solvatation, champ de forces. Elle prend plusieurs minutes, et "
+            "une barre à zéro ne distingue pas un calcul qui avance d'un calcul bloqué.",
+            "<b>La masse des hydrogènes figure dans l'état du système</b> rapporté en cas de "
+            "divergence, avec la mention explicite de la répartition de masse, appliquée ou non.",
+        ],
+        fixed=[
+            "<b>La campagne QTAIM/MM plantait au premier docking réussi</b> : le récepteur protoné "
+            "était rangé dans un attribut dont j'avais écrit le nom de mémoire. Corrigé, et la "
+            "méthode est désormais exercée pour de bon dans les tests — c'est la lecture seule qui "
+            "avait laissé passer la faute.",
+            "<b>Quand la cause d'une divergence est connue, elle est nommée</b> au lieu d'être noyée "
+            "dans une liste de trois pistes. Sur le dernier échec rapporté : 4 fs, 18 099 contraintes, "
+            "hydrogènes à 1,008 u — la répartition de masse n'était pas appliquée, et aucune "
+            "trajectoire ne tient dans ces conditions.",
+        ],
+    ),
+    Release(
         "0.37.0", "2026-12-19", "Le site est protoné · vue 3D utilisable · allocations plafonnées",
         added=[
             "<b>Le récepteur est protoné au pH choisi, et la région quantique est découpée dans "

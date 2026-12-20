@@ -525,9 +525,11 @@ class Campaign:
             return
         if not atomes:
             return
-        avant = sum(1 for a in self.receptor if str(a.get("el", "")).upper() == "H")
+        # Le récepteur s'appelle `rec`, pas `receptor` : écrit de mémoire, cela plantait la campagne
+        # au premier docking réussi. Les attributs ne se devinent pas.
+        avant = sum(1 for a in self.rec if str(a.get("el", "")).upper() == "H")
         apres = sum(1 for a in atomes if str(a.get("el", "")).upper() == "H")
-        self.receptor = atomes
+        self.rec = atomes
         self._recepteur_protone = True
         self.log("région QM découpée dans le récepteur PROTONÉ (%d hydrogènes contre %d dans le "
                  "fichier d'origine). Sans eux, les liaisons hydrogène du site n'existent pas pour "

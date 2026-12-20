@@ -120,9 +120,15 @@ def verifier_sante(sim, energie):
 
 
 def prepare_structure():
-    """Nettoie et protone la structure principale avec PDBFixer ; renvoie (topology, positions, rapport)."""
+    """Nettoie et protone la structure principale avec PDBFixer ; renvoie (topology, positions, rapport).
+
+    L'avancement est rapporté à chaque étape. La construction d'un système solvaté prend plusieurs
+    minutes ; sans ces appels la barre restait à zéro du début à la fin, et rien ne distinguait un
+    calcul qui avance d'un calcul bloqué.
+    """
     from pdbfixer import PDBFixer
     report = {}
+    progress(0, 10, "lecture de la structure…")
     src_pdb = S["pdb"]
     n_dup = unique_atom_names(src_pdb, "entree_noms_uniques.pdb")
     if n_dup:
@@ -131,6 +137,7 @@ def prepare_structure():
         src_pdb = "entree_noms_uniques.pdb"
     report["renamed_atoms"] = n_dup
     fixer = PDBFixer(filename=src_pdb)
+    progress(1, 10, "résidus et atomes manquants…")
     fixer.findMissingResidues()
     fixer.missingResidues = {}
     fixer.findNonstandardResidues()
@@ -143,6 +150,7 @@ def prepare_structure():
     fixer.findMissingAtoms()
     report["missing_atoms"] = sum(len(v) for v in fixer.missingAtoms.values())
     fixer.addMissingAtoms()
+    progress(2, 10, "ajout des hydrogènes à pH %.2f…" % float(S["ph"]))
     fixer.addMissingHydrogens(float(S["ph"]))
     app.PDBFile.writeFile(fixer.topology, fixer.positions, open("prepared.pdb", "w"), keepIds=True)
     report["residues"] = sum(1 for _ in fixer.topology.residues())
@@ -302,7 +310,7 @@ def build_system():
         log("résidus sans modèle dans le champ de force (ils feront échouer la construction si rien ne les couvre) : "
             + ", ".join(sorted(set(unmatched))[:20]))
         report["unmatched_residues"] = sorted(set(unmatched))
-    progress(1, 10, "solvatation (boîte + ions)…")
+    progress(4, 10, "solvatation (boîte + ions)… c'est l'étape la plus longue de la préparation")
     kw = dict(model=S["water_model"] if S["water_model"] in ("tip3p", "tip4pew", "spce") else "tip3p",
               padding=float(S["box_padding"]) * NM,
               ionicStrength=float(S["ion_concentration"]) * unit.molar,
@@ -317,6 +325,8 @@ def build_system():
         log("boîte de solvatation : cubique (cette version d'OpenMM ne propose pas d'autre forme)")
     report["atoms_solvated"] = modeller.topology.getNumAtoms()
     cons = {"HBonds": app.HBonds, "AllBonds": app.AllBonds, "None": None}.get(S["constraints"], app.HBonds)
+    progress(7, 10, "construction du champ de forces (%d atomes)…"
+             % modeller.topology.getNumAtoms())
     system = ff.createSystem(modeller.topology, nonbondedMethod=app.PME,
                              nonbondedCutoff=float(S["nonbonded_cutoff"]) * NM,
                              constraints=cons, rigidWater=True,
@@ -423,6 +433,9 @@ def make_simulation(modeller, system):
         sim.context.computeVirtualSites()
     except Exception:
         pass
+    souci = pas_trop_grand(sim)
+    if souci:
+        log("ATTENTION : %s" % souci)
     choisie = sim.context.getPlatform().getName()
     log("plateforme : %s" % choisie)
     if choisie == "Reference":
@@ -511,6 +524,56 @@ def decomposer_forces(sim, pos_ok):
     return ""
 
 
+def masse_des_hydrogenes(sim):
+    """Masse donnée aux hydrogènes, en u. C'est elle qui dit si la répartition de masse est appliquée.
+
+    Un hydrogène pèse 1,008 u. La « répartition de masse des hydrogènes » lui transfère une part de la
+    masse de l'atome lourd auquel il est lié, jusqu'à 3 ou 4 u : les vibrations auxquelles il participe
+    ralentissent d'autant, et l'on peut alors intégrer avec un pas plus long. Sans elle, 4 fs dépasse
+    la période des mouvements qui restent, et la simulation diverge — ce n'est pas une question de
+    chance ni de machine, c'est arithmétique.
+    """
+    try:
+        s = sim.context.getSystem()
+        mm_ = []
+        for a in sim.topology.atoms():
+            if a.element is not None and a.element.symbol == "H":
+                mm_.append(float(s.getParticleMass(int(a.index)).value_in_unit(unit.amu)))
+        if not mm_:
+            return None
+        return min(mm_), max(mm_)
+    except Exception:
+        return None
+
+
+def pas_trop_grand(sim):
+    """Le pas de temps dépasse-t-il ce que le système autorise ? Rend un message, ou None.
+
+    La règle n'a rien d'une préférence : 2 fs demande que les liaisons avec l'hydrogène soient
+    contraintes ; au-delà, il faut avoir alourdi les hydrogènes. Les deux conditions se lisent dans le
+    système lui-même, et il vaut mieux le dire avant de lancer que de l'expliquer après coup.
+    """
+    try:
+        dt = float(sim.integrator.getStepSize().value_in_unit(unit.femtosecond))
+    except Exception:
+        return None
+    mh = masse_des_hydrogenes(sim)
+    if mh is None:
+        return None
+    if dt > 2.5 and mh[1] < 2.0:
+        return ("le pas de temps est de %.1f fs alors que les hydrogènes pèsent %.3f u, c'est-à-dire "
+                "que la répartition de masse n'est PAS appliquée. Au-delà de 2 fs, un pas ne tient que "
+                "si les hydrogènes ont été alourdis ; sinon le pas dépasse la période des vibrations "
+                "qui subsistent et la trajectoire diverge — tôt, et toujours. Deux remèdes, au choix : "
+                "ramener le pas à 2 fs, ou cocher « HMR » dans les réglages et REFAIRE LA PRÉPARATION, "
+                "l'alourdissement se décidant à la construction du système." % (dt, mh[1]))
+    if dt > 2.0 and mh[1] >= 2.0:
+        return None
+    if dt > 2.0:
+        return "le pas de temps est de %.1f fs : au-delà de 2 fs, la répartition de masse est requise." % dt
+    return None
+
+
 def etat_du_systeme(sim):
     """Tout ce qu'il faut savoir du système pour comprendre une divergence, en quelques lignes.
 
@@ -550,6 +613,12 @@ def etat_du_systeme(sim):
                 sim.integrator.getStepSize().value_in_unit(unit.femtosecond)))
         except Exception:
             pass
+        mh = masse_des_hydrogenes(sim)
+        if mh is not None:
+            lignes.append("    masse des hydrogènes : %.3f à %.3f u (%s)"
+                          % (mh[0], mh[1],
+                             "répartition de masse appliquée" if mh[1] >= 2.0
+                             else "répartition de masse NON appliquée"))
         lignes.append("    plateforme : %s" % sim.context.getPlatform().getName())
     except Exception as e:
         lignes.append("    (état du système illisible : %s)" % e)
@@ -615,6 +684,12 @@ def expliquer_explosion(sim, pos_ok, label, done):
     except Exception as e:
         detail = "\n  (les forces du dernier état sain n'ont pas pu être relues : %s)" % e
     detail += etat_du_systeme(sim)
+    # SI LA CAUSE EST CONNUE, ON LA DIT — au lieu d'offrir trois pistes à égalité. Le pas de temps et
+    # la masse des hydrogènes se lisent dans le système : quand ils sont incompatibles, il n'y a pas
+    # lieu de faire chercher ailleurs.
+    certain = pas_trop_grand(sim)
+    if certain:
+        detail = "\n  CAUSE : " + certain + "\n" + detail
     # ÉCRIT SUR LE DISQUE, et pas seulement montré. Le diagnostic fait maintenant une trentaine de
     # lignes : dans une console, on en perd toujours une partie, et c'est justement celle qu'on
     # cherchait. Le fichier, lui, se joint tel quel à un message.
@@ -625,6 +700,9 @@ def expliquer_explosion(sim, pos_ok, label, done):
                   "endroit que le reste du calcul."
     except Exception:
         pass
+    if certain:
+        return ("la simulation a divergé pendant « %s », au pas %d : une coordonnée est devenue "
+                "NaN.%s" % (label, done, detail))
     return ("la simulation a divergé pendant « %s », au pas %d : une coordonnée est devenue NaN.%s\n"
             "  Quand une force atteint quelques millions de kJ/mol/nm, c'est presque toujours l'une de "
             "ces trois causes, dans cet ordre : deux atomes superposés (regarde la distance au voisin "
