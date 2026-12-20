@@ -323,6 +323,49 @@ def qm_region(rec_atoms: Sequence[dict], lig_xyz: np.ndarray, radius: float,
             "n_atoms": len(idx), "cut_bonds": cut}
 
 
+def normaliser_hydrogenes(rec_atoms: Sequence[dict], idx: Sequence[int]) -> List[int]:
+    """UN HYDROGÈNE SUIT SON ATOME LOURD. Toujours, dans les deux sens.
+
+    La région QM est choisie par distance au ligand. Une sphère coupe donc des groupes en deux : elle
+    retient un carbone en laissant dehors l'un de ses hydrogènes, ou retient un hydrogène dont le
+    carbone est dehors. Les deux cas se voient à l'œil sur le graphe — un méthyle à deux hydrogènes,
+    un hydrogène seul au milieu de rien — et les deux sont chimiquement faux : le premier est un
+    radical, le second n'est rattaché à rien.
+
+    Pire, le premier produit un doublon : la liaison C–H coupée est rebouchée par un hydrogène posé à
+    1,09 Å dans sa direction, c'est-à-dire très exactement là où se trouvait celui qu'on venait
+    d'exclure. On voyait alors deux hydrogènes au même endroit.
+
+    On complète donc la sélection par les hydrogènes des atomes lourds retenus, et on en retire ceux
+    dont l'atome lourd est resté dehors. Le compte d'atomes bouge un peu ; la chimie, elle, redevient
+    juste.
+    """
+    dedans = set(int(i) for i in idx)
+    P = np.array([[a["x"], a["y"], a["z"]] for a in rec_atoms], float)
+    est_h = [str(a.get("el", "")).upper() == "H" for a in rec_atoms]
+    lourds = [i for i in range(len(rec_atoms)) if not est_h[i]]
+    if not lourds:
+        return sorted(dedans)
+    L = P[lourds]
+    porteur = {}
+    for i in range(len(rec_atoms)):
+        if not est_h[i]:
+            continue
+        d = np.linalg.norm(L - P[i], axis=1)
+        k = int(np.argmin(d))
+        if float(d[k]) < 1.35:                    # une liaison X–H, pas un simple voisinage
+            porteur[i] = lourds[k]
+    out = {i for i in dedans if not est_h[i]}
+    for h, lourd in porteur.items():
+        if lourd in out:
+            out.add(h)                            # son atome lourd est dedans : il suit
+    # Un hydrogène retenu sans porteur connu (eau isolée, ion) est gardé tel quel.
+    for i in dedans:
+        if est_h[i] and i not in porteur:
+            out.add(i)
+    return sorted(out)
+
+
 def cap_cut_bonds(rec_atoms: Sequence[dict], idx: Sequence[int]) -> List[dict]:
     """Rebouche par des hydrogènes les liaisons coupées au bord de la région QM.
 

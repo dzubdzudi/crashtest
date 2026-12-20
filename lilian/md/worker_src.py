@@ -332,7 +332,112 @@ def build_system():
                              constraints=cons, rigidWater=True,
                              hydrogenMass=(4 * unit.amu if S.get("hydrogen_mass_repartition") else None))
     app.PDBFile.writeFile(modeller.topology, modeller.positions, open("system.pdb", "w"))
+    # LE SYSTÈME EST GARDÉ, pour que les étapes suivantes reprennent EXACTEMENT celui-ci.
+    #
+    # Il était reconstruit à chaque étape, en repartant du PDB : PDBFixer, puis la solvatation. Or la
+    # solvatation ne place pas le même nombre de molécules d'eau d'une fois sur l'autre — le compte
+    # dépend du hasard du placement des ions. L'état laissé par l'étape précédente, qui porte une
+    # position par particule, ne correspondait alors plus au système reconstruit, et OpenMM refusait
+    # de le charger : « Called setPositions() on a Context with the wrong number of positions ».
+    # Reconstruire coûtait en outre plusieurs minutes à chaque clic, pour refaire à l'identique un
+    # travail déjà fait.
+    try:
+        with open("system.xml", "w", encoding="utf-8") as f:
+            f.write(mm.XmlSerializer.serialize(system))
+        app.PDBFile.writeFile(modeller.topology, modeller.positions,
+                              open("system_build.pdb", "w"), keepIds=True)
+        with open("system_meta.json", "w", encoding="utf-8") as f:
+            json.dump({"ligand_resnames": sorted(_lig_resnames(modeller, lig))}, f)
+        log("système enregistré (system.xml) : les étapes suivantes le reprendront tel quel")
+    except Exception as e:
+        log("système non enregistré (%s) : les étapes suivantes devront le reconstruire" % e)
     return modeller, system, ff, report, lig
+
+
+def _lig_resnames(modeller, lig):
+    if lig is None:
+        return set()
+    try:
+        return {r.name for r in modeller.topology.residues()
+                if r.name not in ("HOH", "NA", "CL") and len(list(r.atoms())) == lig.n_atoms}
+    except Exception:
+        return set()
+
+
+ORDRE = ["prep", "minimize", "nvt", "npt", "production"]
+
+
+def marquer_etape(st):
+    """Note qu'une étape s'est terminée, dans le dossier de travail."""
+    try:
+        faites = etapes_faites()
+        if st and st not in faites:
+            faites.append(st)
+        with open("etapes_faites.json", "w", encoding="utf-8") as f:
+            json.dump(faites, f)
+    except Exception:
+        pass
+
+
+def etapes_faites():
+    try:
+        with open("etapes_faites.json", encoding="utf-8") as f:
+            return list(json.load(f))
+    except Exception:
+        return []
+
+
+def verifier_enchainement(st):
+    """Refuse de lancer une étape dont la précédente n'a pas été faite.
+
+    Sauter la minimisation ne produit pas une trajectoire moins bonne : elle n'en produit aucune. Une
+    boîte fraîchement solvatée porte des contacts que personne n'a défaits, les forces y valent
+    couramment 10⁵ kJ/mol/nm, et la trajectoire part en NaN au premier pas. Mieux vaut le dire en une
+    seconde que le découvrir une demi-heure plus tard sous la forme d'un diagnostic.
+    """
+    if st not in ORDRE or st == "prep":
+        return
+    faites = etapes_faites()
+    manquantes = [e for e in ORDRE[:ORDRE.index(st)] if e not in faites]
+    if not manquantes:
+        return
+    noms = {"prep": "Préparation", "minimize": "Minimisation", "nvt": "Chauffage NVT",
+            "npt": "Équilibrage NPT", "production": "Production"}
+    raise RuntimeError(
+        "cette étape ne peut pas être lancée : %s n'%s pas encore %s dans ce dossier de travail. "
+        "Une structure qui sort de la solvatation porte des contacts que personne n'a défaits ; la "
+        "lancer en dynamique ne donne pas une trajectoire médiocre, elle n'en donne aucune — les "
+        "forces y valent couramment 10⁵ kJ/mol/nm et la trajectoire part en NaN au premier pas. "
+        "Lance %s d'abord."
+        % (", ".join(noms[e] for e in manquantes),
+           "ont" if len(manquantes) > 1 else "a",
+           "été faites" if len(manquantes) > 1 else "été faite",
+           noms[manquantes[0]]))
+
+
+def reprendre_systeme():
+    """Relit le système construit par l'étape de préparation, ou rend None.
+
+    Rien n'est reconstruit : ni PDBFixer, ni la solvatation, ni l'attribution des paramètres. Le
+    système rendu est au bit près celui qu'a bâti la préparation, ce qui est la seule façon que
+    l'état enregistré par l'étape précédente corresponde encore.
+    """
+    if not (os.path.exists("system.xml") and os.path.exists("system_build.pdb")):
+        return None
+    try:
+        with open("system.xml", encoding="utf-8") as f:
+            system = mm.XmlSerializer.deserialize(f.read())
+        pdb = app.PDBFile("system_build.pdb")
+        noms = set()
+        if os.path.exists("system_meta.json"):
+            with open("system_meta.json", encoding="utf-8") as f:
+                noms = set(json.load(f).get("ligand_resnames") or [])
+        log("système repris de la préparation : %d particules, aucune reconstruction"
+            % system.getNumParticles())
+        return pdb, system, noms
+    except Exception as e:
+        log("système enregistré illisible (%s) : reconstruction" % e)
+        return None
 
 
 def make_integrator():
@@ -1250,11 +1355,13 @@ def wham(windows, temperature, nbins, tol):
 # ------------------------------------------------------------------ programme principal
 try:
     progress(0, 10, "construction du système…")
-    modeller, system, ff, report, lig = build_system()
-    lig_resnames = set()
-    if lig is not None:
-        lig_resnames = {r.name for r in modeller.topology.residues()
-                        if r.name not in ("HOH", "NA", "CL") and len(list(r.atoms())) == lig.n_atoms}
+    repris = None if stage_of(S) in (None, "prep") else reprendre_systeme()
+    if repris is not None:
+        modeller, system, lig_resnames = repris
+        ff, report, lig = None, {}, None
+    else:
+        modeller, system, ff, report, lig = build_system()
+        lig_resnames = _lig_resnames(modeller, lig)
     sim = make_simulation(modeller, system)
     interval = int(S["report_interval"])
     reporters(sim, "equil", max(interval, 1))
@@ -1263,6 +1370,7 @@ try:
 
 
     st = stage_of(S)
+    verifier_enchainement(st)
     if st in ("nvt", "npt", "production", "mmgbsa"):
         interval = max(1, interval)
         if st == "nvt":
@@ -1274,6 +1382,7 @@ try:
             sim.reporters.clear()
             report["state_data"] = read_csv("nvt.csv")
             save_state(sim)
+            marquer_etape(st)
             res.update({"ok": True, "report": report, "stage": st})
         elif st == "npt":
             system.addForce(mm.MonteCarloBarostat(float(S["pressure_bar"]) * unit.bar,
@@ -1286,6 +1395,7 @@ try:
             sim.reporters.clear()
             report["state_data"] = read_csv("npt.csv")
             save_state(sim)
+            marquer_etape(st)
             res.update({"ok": True, "report": report, "stage": st})
         elif st == "production":
             if float(S["pressure_bar"]) > 0:
@@ -1324,6 +1434,18 @@ try:
             progress(8, 10, "MM-GBSA sur la trajectoire…")
             report.update(mmgbsa(sim.topology, S))
             res.update({"ok": True, "report": report, "stage": st})
+        json.dump(res, open("result.json", "w"), default=str)
+        sys.exit(0)
+
+    # LES ÉTAPES « prep » ET « minimize » S'ARRÊTENT ICI. Elles ne figurent pas dans la liste
+    # au-dessus, qui se termine par un sys.exit() ; elles tombaient donc dans l'aiguillage par tâche
+    # ci-dessous, où « md » veut dire production. Autrement dit : cliquer « Préparation » lançait une
+    # production, sur un système fraîchement solvaté que personne n'avait minimisé. Les forces y
+    # valent couramment 10⁵ kJ/mol/nm, et la trajectoire partait en NaN au premier pas — en annonçant
+    # « divergé pendant production », alors que l'utilisateur avait demandé la préparation.
+    if st in ("prep", "minimize"):
+        marquer_etape(st)
+        res.update({"ok": True, "report": report, "stage": st})
         json.dump(res, open("result.json", "w"), default=str)
         sys.exit(0)
 

@@ -102,7 +102,8 @@ def run_payload(path: str) -> int:
         essai("surface", lambda: G.density_surface(md, cl, iface, cps, j("surface_densite.png"),
                                                    glb=j("surface_densite.glb"), scale=ech))
         if iface:
-            plane = G.contact_plane(cl, iface[0], cps)
+            plane = job["plane"] if job.get("plane_impose") and job.get("plane") \
+                else G.contact_plane(cl, iface[0], cps)
             # Le cadrage, lui, suit le LIGAND : l'orientation vient du contact, l'étendue de la
             # molécule. Trois ronds dans un dégradé ne se lisent pas, même quand ils sont justes.
             cadre = G.cadre_ligand(cl, plane)

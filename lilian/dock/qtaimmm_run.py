@@ -87,7 +87,9 @@ def build_cluster(lig_els: Sequence[str], lig_xyz: np.ndarray, rec_atoms: Sequen
                          % (len(pos), len(els)))
     xyz = [pos]
     is_lig = [True] * len(els)
-    idx = list(info["indices"])
+    # Les hydrogènes suivent leurs atomes lourds : sans cela la sphère coupe des méthyles en deux,
+    # et le rebouchage repose un hydrogène là où se trouvait celui qu'on venait d'exclure.
+    idx = Q.normaliser_hydrogenes(rec_atoms, info["indices"])
     for i in idx:
         a = rec_atoms[i]
         els.append(a["el"])

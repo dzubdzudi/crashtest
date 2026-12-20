@@ -115,6 +115,50 @@ INSPIRED: List[Tuple[str, str]] = [
 # ----------------------------------------------------------------------------- journal des versions
 CHANGELOG: List[Release] = [
     Release(
+        "0.39.0", "2026-12-20", "« Préparation » lançait la production · le tableau des points critiques",
+        added=[
+            "<b>Le graphe QTAIM en trois dimensions est la vue par défaut de l'onglet Images.</b> Une "
+            "projection superpose des atomes et fige un angle ; la vue qu'on tourne montre la même "
+            "chose et laisse choisir. Les figures restent dans la liste, à un clic.",
+            "<b>Le tableau des points critiques a une colonne pour les atomes concernés</b> (« 13H · "
+            "53N ARG394 »), une case par point pour le masquer, et les contacts ligand–site passent "
+            "en premier. Sans le sujet, le tableau ne donnait que des nombres ; avec deux cents "
+            "lignes dont les treize utiles au milieu, il ne se lisait pas.",
+            "<b>L'énergie d'Espinosa est donnée pour tous les points</b>, et non plus seulement pour "
+            "les contacts : la formule s'applique à tout point de liaison, c'est son interprétation "
+            "comme énergie d'interaction qui est réservée aux contacts à couche fermée.",
+            "<b>Nouveaux interrupteurs</b> : points critiques d'interaction, internes au ligand, "
+            "internes au site (décochés d'office — ce sont les plus nombreux), hydrogènes portés par "
+            "les carbones du site, et numéros des atomes.",
+            "<b>Les cartes de densité et de laplacien se refont sous l'angle de l'écran.</b> Une carte "
+            "est une coupe : tout dépend du plan, qui était imposé par le premier contact de la liste.",
+            "<b>La pastille d'un résidu prend la place de son carbone alpha</b> et hérite de ses "
+            "liaisons. Une chaîne latérale s'écrit R–reste : c'est à la place du R que son nom doit se "
+            "trouver, et non collée au soufre d'une méthionine avec la chaîne de part et d'autre.",
+        ],
+        fixed=[
+            "<b>Dans la conduite pas à pas, cliquer « Préparation » lançait en réalité une "
+            "production.</b> Les étapes « Préparation » et « Minimisation » ne figuraient pas dans la "
+            "liste qui se termine par un arrêt : elles tombaient dans l'aiguillage par tâche, où « md » "
+            "veut dire production. Une boîte fraîchement solvatée porte des contacts que personne n'a "
+            "défaits, les forces y valent 10⁵ kJ/mol/nm, et la trajectoire partait en NaN au premier "
+            "pas — en annonçant « divergé pendant production » alors qu'on avait demandé la "
+            "préparation. C'est l'explication de tous les échecs rapportés cette semaine.",
+            "<b>Le système n'est plus reconstruit à chaque étape.</b> Il l'était en repartant du PDB, "
+            "et la solvatation ne place pas le même nombre de molécules d'eau d'une fois sur l'autre : "
+            "l'état laissé par l'étape précédente ne correspondait plus, et OpenMM refusait de le "
+            "charger. Il est maintenant enregistré une fois et repris tel quel — ce qui épargne aussi "
+            "plusieurs minutes à chaque clic.",
+            "<b>Une étape dont la précédente n'a pas été faite est refusée</b>, avec le nom de celle "
+            "qui manque, au lieu de diverger une demi-heure plus tard.",
+            "<b>Un hydrogène suit désormais son atome lourd dans la région quantique.</b> La sphère de "
+            "sélection coupait des méthyles en deux : le carbone retenu, un de ses hydrogènes dehors. "
+            "La liaison C–H coupée était alors rebouchée par un hydrogène posé très exactement là où "
+            "se trouvait celui qu'on venait d'exclure — d'où deux hydrogènes au même endroit — et les "
+            "hydrogènes dont le porteur était dehors flottaient seuls.",
+        ],
+    ),
+    Release(
         "0.38.0", "2026-12-20", "La divergence de la MD avait une cause, et elle est nommée",
         added=[
             "<b>Lilian vérifie que le pas de temps est compatible avec la masse des hydrogènes</b>, "
