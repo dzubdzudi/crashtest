@@ -25,16 +25,21 @@ import traceback
 
 
 #: Les figures, dans l'ordre où elles sont produites.
-FIGURES = ["graphe", "surface", "densite", "laplacien", "deformation"]
+FIGURES = ["graphe", "barres", "correlation", "surface", "densite", "laplacien", "deformation",
+           "nci"]
 
 #: EN TROIS PROCESSUS, PAS UN SEUL. Tout faire dans un même fils coûtait tout dès qu'il tombait : sur
 #: la campagne de l'utilisateur, un arrêt du système juste après le graphe a emporté les quatre autres
 #: figures, qui n'avaient pourtant même pas commencé. Un processus par figure ferait relire le fichier
 #: molden cinq fois ; trois groupes suffisent, car les trois cartes partagent leur grille de champs,
 #: qui est la partie chère. Le graphe, qui ne coûte presque rien, est seul et passe donc toujours.
-GROUPES = [("graphe", ["graphe"]),
+GROUPES = [("graphe", ["graphe", "barres", "correlation"]),
            ("surface", ["surface"]),
-           ("cartes", ["densite", "laplacien", "deformation"])]
+           ("cartes", ["densite", "laplacien", "deformation"]),
+           # L'analyse NCI a son propre processus : elle échantillonne un volume et calcule des
+           # hessiens, c'est la plus chère des figures, et il n'y a aucune raison qu'un incident de
+           # sa part emporte les cartes.
+           ("nci", ["nci"])]
 
 
 def run_payload(path: str) -> int:
@@ -99,6 +104,13 @@ def run_payload(path: str) -> int:
         j = lambda n: os.path.join(sub, n)
         essai("graphe", lambda: G.qtaim_graph(cl, cps, iface, j("graphe_qtaim.png"), scale=ech,
                                               plane=job.get("plane"), opts=job.get("opts")))
+        if iface:
+            essai("barres", lambda: G.contacts_barres(iface, cl, j("contacts_barres.png"), scale=ech))
+            essai("correlation", lambda: G.correlation_rho_energie(
+                iface, j("correlation_rho_energie.png"), scale=ech))
+        if "nci" in want:
+            essai("nci", lambda: G.nci_diagram(G.nci_points(md, cl), j("diagramme_nci.png"),
+                                               scale=ech))
         essai("surface", lambda: G.density_surface(md, cl, iface, cps, j("surface_densite.png"),
                                                    glb=j("surface_densite.glb"), scale=ech))
         if iface:

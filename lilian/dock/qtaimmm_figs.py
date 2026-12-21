@@ -166,7 +166,45 @@ def plane_fields(md, plane: Dict, half_u: float = 3.2, half_v: float = 2.6, n: i
     d2v = np.gradient(np.gradient(rho, dv, axis=0), dv, axis=0)
     # Les pas de grille sont en Å, la densité en unités atomiques : le laplacien se ramène en u.a.
     lap = (d2u + d2v + d2n) * (0.52917721092 ** 2)
-    return {"rho": rho, "lap": lap, "extent": extent, "shape": shape}
+    # Le reste ne coûte AUCUNE évaluation de densité de plus : tout se déduit des trois grilles déjà
+    # calculées (le plan et ses deux tranches voisines). C'est ce qui permet d'afficher le gradient
+    # réduit et le signe de λ₂ — donc une carte NCI — aussi vite qu'une carte de densité.
+    B = 0.52917721092
+    gu = np.gradient(rho, du, axis=1)
+    gv = np.gradient(rho, dv, axis=0)
+    gn = (up - dn) / (2.0 * off)
+    grad = np.sqrt(gu ** 2 + gv ** 2 + gn ** 2) * B          # en u.a. (ρ par bohr)
+    denom = 2.0 * (3.0 * np.pi ** 2) ** (1.0 / 3.0) * np.maximum(rho, 1e-10) ** (4.0 / 3.0)
+    s = grad / denom
+    # Hessien complet, dans le repère du plan. Les termes croisés hors plan se tirent des mêmes
+    # tranches : la dérivée en u de la tranche du haut moins celle de la tranche du bas.
+    duv = np.gradient(gu, dv, axis=0)
+    dun = (np.gradient(up, du, axis=1) - np.gradient(dn, du, axis=1)) / (2.0 * off)
+    dvn = (np.gradient(up, dv, axis=0) - np.gradient(dn, dv, axis=0)) / (2.0 * off)
+    H = np.empty(rho.shape + (3, 3))
+    H[..., 0, 0] = d2u
+    H[..., 1, 1] = d2v
+    H[..., 2, 2] = d2n
+    H[..., 0, 1] = H[..., 1, 0] = duv
+    H[..., 0, 2] = H[..., 2, 0] = dun
+    H[..., 1, 2] = H[..., 2, 1] = dvn
+    return {"rho": rho, "lap": lap, "extent": extent, "shape": shape,
+            "grad": grad, "s": s, "hess": H * (B ** 2), "pas": (du, dv, off)}
+
+
+def lambda2_plan(fields: Dict) -> np.ndarray:
+    """Deuxième valeur propre du hessien en chaque point du plan.
+
+    C'est elle qui distingue une interaction attractive et dirigée d'une gêne stérique : ρ seule ne le
+    peut pas, et sans elle une carte de gradient réduit ne dit presque rien. Les valeurs propres de
+    toute la grille sont calculées d'un coup — un appel LAPACK sur un tableau de matrices 3 × 3, et
+    non une boucle Python de cinquante mille tours.
+    """
+    H = fields.get("hess")
+    if H is None:
+        return np.zeros(fields["rho"].shape)
+    w = np.linalg.eigvalsh(H)                     # déjà triées par ordre croissant
+    return w[..., 1]
 
 
 # ------------------------------------------------------------------------------ échelles
@@ -231,17 +269,130 @@ def field_limit(field: np.ndarray, plane: Dict, cl: Dict, fields: Dict, skin: fl
 BADER_LEVELS = [s * m * 10.0 ** k for k in (-3, -2, -1, 0) for m in (2.0, 4.0, 8.0) for s in (-1.0, 1.0)]
 
 
+#: Paliers de l'échelle logarithmique de ρ, repris tels quels de `_log_color`.
+_PALIERS_LOG = [(0.00, (255, 255, 255)), (0.25, (176, 214, 244)), (0.50, (86, 160, 220)),
+                (0.72, (240, 196, 72)), (0.88, (226, 108, 52)), (1.00, (138, 24, 24))]
+
+
+def couleurs_log(field: np.ndarray, lo: float = 1e-3, hi: float = 0.5) -> np.ndarray:
+    """Le même dégradé que `_log_color`, mais sur tout un tableau d'un coup.
+
+    POURQUOI. La version point par point appelait une fonction Python par pixel : sur une carte de
+    240 × 195, cela fait 47 000 appels, soit près d'une seconde — par carte, et à chaque fois qu'on
+    bouge le plan. C'est ce coût qui interdisait de piloter les cartes à la souris. Le résultat est
+    identique au pixel près ; seule la manière de le calculer change.
+    """
+    f = np.asarray(field, float)
+    t = (np.log10(np.maximum(np.where(np.isfinite(f) & (f > 0), f, lo), lo)) - math.log10(lo)) \
+        / (math.log10(hi) - math.log10(lo))
+    t = np.clip(t, 0.0, 1.0)
+    out = np.zeros(f.shape + (3,), float)
+    for k in range(len(_PALIERS_LOG) - 1):
+        t0, c0 = _PALIERS_LOG[k]
+        t1, c1 = _PALIERS_LOG[k + 1]
+        m = (t > t0) & (t <= t1) if k else (t <= t1)
+        g = (t - t0) / ((t1 - t0) or 1.0)
+        for i in range(3):
+            out[..., i] = np.where(m, c0[i] + (c1[i] - c0[i]) * g, out[..., i])
+    # Hors du domaine : blanc, comme la version point par point pour x ≤ 0 ou non fini.
+    blanc = ~(np.isfinite(f) & (f > 0))
+    out[blanc] = 255.0
+    return out.astype(np.uint8)
+
+
+def couleurs_div(field: np.ndarray, lim: float) -> np.ndarray:
+    """Échelle divergente vectorisée, strictement celle de `_diverge`."""
+    f = np.asarray(field, float)
+    t = np.zeros_like(f) if lim <= 0 else np.clip(f / lim, -1.0, 1.0)
+    out = np.zeros(f.shape + (3,), float)
+    pos = t >= 0
+    s = -t
+    out[..., 0] = np.where(pos, 255 - 190 * t, 255 - 20 * s)
+    out[..., 1] = np.where(pos, 255 - 110 * t, 255 - 190 * s)
+    out[..., 2] = np.where(pos, 255 - 15 * t, 255 - 200 * s)
+    return out.astype(np.uint8)
+
+
+def image_depuis_couleurs(rgb: np.ndarray) -> QImage:
+    """QImage à partir d'un tableau (h, w, 3) uint8, ligne du bas en premier comme nos champs.
+
+    La copie est indispensable : QImage ne possède pas la mémoire qu'on lui passe, et un tableau
+    temporaire libéré juste après laisserait l'image pointer sur du vide.
+    """
+    arr = np.ascontiguousarray(rgb[::-1])
+    h, w = arr.shape[:2]
+    return QImage(arr.data, w, h, 3 * w, QImage.Format_RGB888).copy()
+
+
 def _draw_map(p: QPainter, field: np.ndarray, extent, rect: QRectF, colorer) -> None:
-    h, w = field.shape
-    img = QImage(w, h, QImage.Format_RGB32)
-    for j in range(h):
-        for i in range(w):
-            r, g, b = colorer(float(field[j, i]))
-            img.setPixel(i, h - 1 - j, (0xFF << 24) | (r << 16) | (g << 8) | b)
+    """Dessine un champ. `colorer` peut être scalaire (ancienne forme) ou vectoriel.
+
+    Un coloriseur vectoriel se signale par l'attribut `vectoriel` ; sans lui on retombe sur la boucle
+    point par point, qui reste juste et sert de référence aux tests.
+    """
+    if getattr(colorer, "vectoriel", False):
+        img = image_depuis_couleurs(colorer(field))
+    else:
+        h, w = field.shape
+        img = QImage(w, h, QImage.Format_RGB32)
+        for j in range(h):
+            for i in range(w):
+                r, g, b = colorer(float(field[j, i]))
+                img.setPixel(i, h - 1 - j, (0xFF << 24) | (r << 16) | (g << 8) | b)
     # Sans interpolation, chaque case de la grille devient un carré visible une fois l'image agrandie au
     # format de la figure : c'est l'escalier qui trahit une carte faite à la va-vite.
     p.setRenderHint(QPainter.SmoothPixmapTransform, True)
     p.drawImage(rect, img)
+
+
+def _vectoriel(fn):
+    fn.vectoriel = True
+    return fn
+
+
+def segments_niveau(field: np.ndarray, level: float):
+    """Carrés marchants vectorisés : rend (n, 4) en coordonnées d'INDICE (i0, j0, i1, j1).
+
+    La boucle Python d'origine parcourait chaque case pour chaque niveau : 47 000 cases × 5 niveaux
+    = un quart de million de tours par carte. Ici, chacun des quatre côtés de toutes les cases est
+    traité en une opération.
+
+    Les cases à quatre traversées sont des cols : deux segments y passent, et les apparier autrement
+    donne l'autre branche du col. On retient l'appariement (0,1) et (2,3), le même que faisait la
+    boucle d'origine en tombant sur ses deux premiers points.
+    """
+    f = np.asarray(field, float)
+    h, w = f.shape
+    if h < 2 or w < 2:
+        return np.zeros((0, 4))
+    coins = [f[:-1, :-1], f[:-1, 1:], f[1:, 1:], f[1:, :-1]]
+    I, J = np.meshgrid(np.arange(w - 1), np.arange(h - 1))
+    idx = [(I, J), (I + 1, J), (I + 1, J + 1), (I, J + 1)]
+    pi = np.full((h - 1, w - 1, 4), np.nan)
+    pj = np.full((h - 1, w - 1, 4), np.nan)
+    for k in range(4):
+        a, b = coins[k], coins[(k + 1) % 4]
+        m = (a - level) * (b - level) < 0
+        d = b - a
+        g = np.where(m, (level - a) / np.where(d == 0, 1.0, d), np.nan)
+        (ia, ja), (ib, jb) = idx[k], idx[(k + 1) % 4]
+        pi[..., k] = ia + (ib - ia) * g
+        pj[..., k] = ja + (jb - ja) * g
+    ok = ~np.isnan(pi)
+    n = ok.sum(axis=2)
+    sortie = []
+    for attendu, paires in ((2, ((0, 1),)), (4, ((0, 1), (2, 3)))):
+        cases = np.argwhere(n == attendu)
+        if not len(cases):
+            continue
+        a = pi[cases[:, 0], cases[:, 1], :]
+        b = pj[cases[:, 0], cases[:, 1], :]
+        ordre = np.argsort(np.isnan(a), axis=1, kind="stable")
+        a = np.take_along_axis(a, ordre, axis=1)
+        b = np.take_along_axis(b, ordre, axis=1)
+        for k0, k1 in paires:
+            sortie.append(np.stack([a[:, k0], b[:, k0], a[:, k1], b[:, k1]], axis=1))
+    return np.concatenate(sortie) if sortie else np.zeros((0, 4))
 
 
 def _contours(p: QPainter, field: np.ndarray, extent, rect: QRectF, levels, color: QColor,
@@ -1054,7 +1205,25 @@ def density_surface(md, cl: Dict, iface: Sequence[Dict], cps: Sequence, path: st
     cen = P.mean(axis=0)
     allp = tris.reshape(-1, 3)
     rad = float(np.linalg.norm(allp - cen, axis=1).max()) or 1.0
-    k = 0.46 * min(w, h) / rad
+
+    # L'ÉCHELLE EST DÉCIDÉE AVANT DE RASTÉRISER, et non après.
+    #
+    # C'EST ICI QUE LA FIGURE TOMBAIT SOUS WINDOWS, avec le code 3221225477 — une violation d'accès.
+    # La surface était peinte à la taille d'écran (900 × 700), puis w et h étaient multipliés par
+    # l'échelle, et le tampon obtenu était ensuite relu comme s'il mesurait 1800 × 1400 avec un pas
+    # de ligne de 7200 octets. L'image réclamait quatre fois plus d'octets qu'il n'en existait :
+    # Qt lisait au-delà du tampon. Selon ce qui se trouvait derrière, cela donnait une figure
+    # bariolée — la surface répétée trois fois avec des bandes de bruit, ce qu'on voit en
+    # reproduisant le défaut — ou l'arrêt net du processus.
+    #
+    # On rastérise donc directement à la taille finale. Le dessin par-dessus (titres, pastilles)
+    # reste en coordonnées logiques grâce à `p.scale`, comme dans toutes les autres figures, si bien
+    # que les textes gardent leur taille relative au lieu de rétrécir avec l'échelle.
+    ech_rendu = max(1.0, min(float(scale), 3.0))
+    if float(w) * float(h) * ech_rendu * ech_rendu > _PIXELS_MAX:
+        ech_rendu = max(1.0, float(np.sqrt(_PIXELS_MAX / (float(w) * float(h)))))
+    wp, hp = int(w * ech_rendu), int(h * ech_rendu)
+    k = 0.46 * min(w, h) / rad                      # en coordonnées LOGIQUES
 
     def to_screen(Pxyz):
         q = (np.asarray(Pxyz, float) - cen) @ R.T
@@ -1064,42 +1233,74 @@ def density_surface(md, cl: Dict, iface: Sequence[Dict], cps: Sequence, path: st
     for ms in meshes:
         s, z = to_screen(ms["tris"])
         ncam = ms["normals"] @ R.T
-        draw.append({"screen": s.astype(np.float32), "depth": z.astype(np.float32),
+        draw.append({"screen": (s * ech_rendu).astype(np.float32), "depth": z.astype(np.float32),
                      "shade": raster.shade(ncam).astype(np.float32),
                      "color": np.asarray(ms["color"], np.float32), "alpha": 255})
-    rgba = raster.rasterize(draw, w, h)
+    rgba = raster.rasterize(draw, wp, hp)
     # Cette vue-ci est rastérisée par le PROCESSEUR, triangle par triangle : la grossir coûte
     # linéairement en pixels. On monte jusqu'à trois fois la taille d'écran — au-delà, une figure
     # mettrait des minutes pour un gain que l'œil ne voit plus — et l'on inscrit la résolution
     # demandée dans le fichier, si bien que la figure sort simplement plus petite en centimètres,
     # jamais floue.
-    ech_rendu = max(1.0, min(float(scale), 3.0))
-    w = int(w * ech_rendu)
-    h = int(h * ech_rendu)
-    img = QImage(w, h + int(96 * ech_rendu), QImage.Format_RGB32)
+    img = QImage(wp, hp + int(96 * ech_rendu), QImage.Format_RGB32)
     _dpm = int(round(96.0 * scale / 0.0254))
     img.setDotsPerMeterX(_dpm)
     img.setDotsPerMeterY(_dpm)
     img.fill(BG)
     p = QPainter(img)
     p.setRenderHint(QPainter.Antialiasing, True)
+    p.scale(ech_rendu, ech_rendu)
     if rgba is not None:
-        src = QImage(bytes(np.ascontiguousarray(rgba).data), w, h, 4 * w, QImage.Format_RGBA8888)
-        p.drawImage(QPointF(0, 70), src)
+        # CECI ÉTAIT LA FIGURE QUI TOMBAIT SOUS WINDOWS, avec le code 3221225477 — une violation
+        # d'accès, c'est-à-dire une lecture de mémoire libérée.
+        #
+        # `QImage` construit sur un tampon NE COPIE PAS les octets : elle en garde l'adresse. Le
+        # tampon était ici un `bytes(...)` fabriqué dans l'appel même, que plus rien ne référençait
+        # une fois le constructeur rendu. Python pouvait donc le libérer avant le `drawImage`, qui
+        # lisait alors de la mémoire rendue au système. Rien ne garantit QUAND cela arrive : le
+        # ramasse-miettes passe quand il passe, et l'allocateur ne réemploie pas tout de suite le
+        # bloc, si bien que la même figure sortait tantôt juste, tantôt pas du tout. Ici, elle
+        # sortait toujours ; chez lui, jamais.
+        #
+        # `.copy()` règle la question pour de bon : l'image devient propriétaire de ses pixels, et
+        # la durée de vie du tampon n'entre plus en jeu. Le même piège est évité au-dessus, dans
+        # `image_depuis_couleurs`, et dans le moteur 3D — qui, lui, garde une référence explicite.
+        tampon = np.ascontiguousarray(rgba)
+        src = QImage(tampon.data, wp, hp, 4 * wp, QImage.Format_RGBA8888).copy()
+        # Dans le RECTANGLE LOGIQUE : le pinceau est à l'échelle, l'image y tombe pixel pour pixel.
+        p.setRenderHint(QPainter.SmoothPixmapTransform, True)
+        p.drawImage(QRectF(0, 70, w, h), src)
     # points critiques d'interface par-dessus, avec leur ρ
     p.setFont(_font(11, True))
+    # LES ÉTIQUETTES SONT ÉCARTÉES AVANT D'ÊTRE ÉCRITES. Les points de liaison d'interface sont
+    # voisins par nature — ils marquent les contacts d'une même poche — et leurs valeurs de ρ se
+    # superposaient en un paquet illisible juste là où la figure doit être la plus précise. On garde
+    # la pastille sur le point, qui est la mesure, et l'on ne déplace que le texte, relié par un
+    # trait fin quand il s'écarte.
+    pastilles = []
     for c in iface[:6]:
         n = int(c["cp"])
         if not (0 <= n < len(cps)):
             continue
         s, _z = to_screen(np.asarray(cps[n].pos, float)[None, :])
-        x, y = float(s[0][0]), float(s[0][1]) + 70.0
+        pastilles.append([float(s[0][0]), float(s[0][1]) + 70.0, float(c["rho"])])
+    pastilles.sort(key=lambda q: q[1])
+    textes = []
+    dernier = -1e9
+    for x, y, rho in pastilles:
+        ty = max(y, dernier + 17.0)
+        textes.append((x, y, ty, rho))
+        dernier = ty
+    for x, y, ty, rho in textes:
         p.setBrush(QColor(255, 236, 120))
         p.setPen(QPen(QColor(40, 40, 40), 1.4))
         p.drawEllipse(QPointF(x, y), 5.5, 5.5)
         p.setBrush(Qt.NoBrush)
+        if abs(ty - y) > 1.0:
+            p.setPen(QPen(QColor(90, 94, 108), 0.9))
+            p.drawLine(QPointF(x + 6, y), QPointF(x + 9, ty))
         p.setPen(QPen(QColor(30, 32, 40)))
-        p.drawText(QRectF(x + 9, y - 9, 120, 18), Qt.AlignLeft, "%.4f" % c["rho"])
+        p.drawText(QRectF(x + 11, ty - 9, 120, 18), Qt.AlignLeft, "%.4f" % rho)
     p.setFont(_font(16, True))
     p.setPen(QPen(INK))
     p.drawText(QRectF(24, 18, w - 48, 22), Qt.AlignLeft, "Surface d'isodensité ρ = %.3f u.a." % iso)
@@ -1142,4 +1343,311 @@ def _surface_glb(path: str, meshes: Sequence[Dict]) -> str:
     if not verts:
         return ""
     _write_glb(path, np.concatenate(verts), np.concatenate(cols), np.concatenate(idx))
+    return path
+
+
+# =====================================================================================
+#  Analyse NCI (interactions non covalentes) et graphes de corrélation
+# =====================================================================================
+#
+# Ce que ces figures ajoutent au graphe moléculaire : le graphe dit OÙ sont les contacts ; le
+# diagramme NCI dit DE QUELLE NATURE ils sont, et le fait sur la totalité du volume plutôt qu'aux
+# seuls points critiques. C'est la figure qu'on attend aujourd'hui dans une étude d'interface.
+
+def rdg_et_signe(md, pts: np.ndarray, h: float = 0.012):
+    """Gradient de densité réduit s = |∇ρ| / (2(3π²)^⅓ ρ^(4/3)), et le signe de λ₂.
+
+    Le gradient réduit mesure l'écart à un gaz d'électrons homogène : il s'effondre vers zéro là où la
+    densité devient plate entre deux fragments, c'est-à-dire exactement là où ils interagissent sans
+    être liés. Porté en fonction de ρ, il dessine des pointes qui descendent vers l'axe, une par
+    interaction.
+
+    Le SIGNE de la deuxième valeur propre du hessien distingue ce que ρ seule ne peut pas : λ₂ < 0
+    pour une interaction attractive et dirigée — liaison hydrogène, halogène — λ₂ > 0 pour une gêne
+    stérique, et λ₂ ≈ 0 pour une dispersion de van der Waals. C'est ce signe qui donne aux figures NCI
+    leur lecture en trois couleurs, et sans lui le diagramme ne dit presque rien.
+
+    On ne calcule le hessien que là où il sert : sur les points de densité faible et de gradient
+    réduit bas. Partout ailleurs il coûterait douze évaluations de densité pour une information dont
+    on ne fera rien.
+    """
+    from lilian.qm import qtaim
+    pts = np.asarray(pts, float)
+    rho = qtaim.density(md, pts)
+    g = np.zeros((len(pts), 3))
+    for k in range(3):
+        d = np.zeros(3)
+        d[k] = h
+        g[:, k] = (qtaim.density(md, pts + d) - qtaim.density(md, pts - d)) / (2.0 * h)
+    gn = np.linalg.norm(g, axis=1)
+    denom = 2.0 * (3.0 * np.pi ** 2) ** (1.0 / 3.0) * np.maximum(rho, 1e-10) ** (4.0 / 3.0)
+    s = gn / denom
+    return rho, s
+
+
+def lambda2(md, pts: np.ndarray, h: float = 0.02) -> np.ndarray:
+    """Deuxième valeur propre du hessien de ρ, pour un petit nombre de points."""
+    from lilian.qm import qtaim
+    out = np.zeros(len(pts))
+    for i, p in enumerate(np.asarray(pts, float)):
+        try:
+            _rho, _g, H = qtaim._grad_hess(md, p, h=h)
+            out[i] = float(np.sort(np.linalg.eigvalsh(H))[1])
+        except Exception:
+            out[i] = 0.0
+    return out
+
+
+def nci_points(md, cl: Dict, pas: float = 0.20, marge: float = 2.6, budget: int = 260_000):
+    """Échantillonne le volume autour du ligand et rend les points qui portent une interaction.
+
+    La boîte couvre le ligand et sa première couche de voisins : c'est là que se jouent les contacts,
+    et étendre à toute la région QM noierait le diagramme sous les liaisons covalentes du site.
+    """
+    P = np.asarray(cl["xyz"], float)
+    lig = np.asarray(cl["is_ligand"], bool)
+    sel = P[lig] if lig.any() else P
+    lo, hi = sel.min(axis=0) - marge, sel.max(axis=0) + marge
+    n = np.maximum(((hi - lo) / pas).astype(int) + 1, 4)
+    if int(np.prod(n.astype(float))) > budget:
+        pas = pas * (float(np.prod(n.astype(float))) / budget) ** (1.0 / 3.0)
+        n = np.maximum(((hi - lo) / pas).astype(int) + 1, 4)
+    ax = [lo[k] + np.arange(n[k]) * pas for k in range(3)]
+    X, Y, Z = np.meshgrid(ax[0], ax[1], ax[2], indexing="ij")
+    pts = np.stack([X.ravel(), Y.ravel(), Z.ravel()], axis=1)
+    rho, s = rdg_et_signe(md, pts)
+    # On ne garde que le domaine des interactions faibles : densité basse, gradient réduit bas.
+    garde = (rho < 0.06) & (rho > 1e-4) & (s < 2.0)
+    pts, rho, s = pts[garde], rho[garde], s[garde]
+    if len(pts) > 6000:
+        # AU HASARD, et non les plus bas. Garder les points de plus faible gradient réduit paraît
+        # malin — ce sont eux qui forment les pointes — mais cela choisit l'échantillon d'après ce
+        # qu'on veut y voir : les domaines les mieux fournis écrasent les autres, et le diagramme perd
+        # justement les pointes attractives qu'on cherchait. Un tirage sans biais garde la forme.
+        pris = np.random.default_rng(0).choice(len(pts), 6000, replace=False)
+        pts, rho, s = pts[pris], rho[pris], s[pris]
+    l2 = lambda2(md, pts)
+    return {"pts": pts, "rho": rho, "s": s, "l2": l2, "pas": float(pas)}
+
+
+def nci_diagram(data: Dict, path: str, scale: float = 1.0,
+                title: str = "Diagramme NCI — interactions non covalentes") -> str:
+    """Le diagramme classique : gradient réduit en fonction de sign(λ₂)·ρ.
+
+    Trois domaines, de gauche à droite : attractif et dirigé (bleu), van der Waals (vert), stérique
+    (rouge). Chaque pointe qui descend vers l'axe est une interaction ; sa position horizontale dit sa
+    force, sa couleur dit sa nature.
+    """
+    img, p = _canvas(900, 640, scale)
+    rect = QRectF(90, 80, 760, 480)
+    x = np.sign(data["l2"]) * data["rho"]
+    y = data["s"]
+    xm = max(0.05, float(np.abs(x).max()) * 1.05) if len(x) else 0.05
+    ym = 2.0
+    p.setPen(QPen(INK, 1.2))
+    p.setBrush(Qt.NoBrush)
+    p.drawRect(rect)
+    for v in np.linspace(-xm, xm, 9):
+        sx = rect.left() + (v + xm) / (2 * xm) * rect.width()
+        p.setPen(QPen(QColor(228, 232, 240), 1.0))
+        p.drawLine(QPointF(sx, rect.top()), QPointF(sx, rect.bottom()))
+        p.setPen(QPen(QColor(110, 116, 130)))
+        p.setFont(_font(9))
+        p.drawText(QRectF(sx - 34, rect.bottom() + 4, 68, 14), Qt.AlignCenter, "%+.3f" % v)
+    for v in np.linspace(0, ym, 5):
+        sy = rect.bottom() - v / ym * rect.height()
+        p.setPen(QPen(QColor(228, 232, 240), 1.0))
+        p.drawLine(QPointF(rect.left(), sy), QPointF(rect.right(), sy))
+        p.setPen(QPen(QColor(110, 116, 130)))
+        p.drawText(QRectF(rect.left() - 46, sy - 8, 40, 16), Qt.AlignRight | Qt.AlignVCenter,
+                   "%.1f" % v)
+    for xi, yi, li in zip(x, y, data["l2"]):
+        if yi > ym:
+            continue
+        sx = rect.left() + (xi + xm) / (2 * xm) * rect.width()
+        sy = rect.bottom() - yi / ym * rect.height()
+        # Bleu : attractif et dirigé. Vert : van der Waals. Rouge : gêne stérique.
+        if li < -0.02:
+            col = QColor(40, 90, 210)
+        elif li > 0.02:
+            col = QColor(210, 50, 50)
+        else:
+            col = QColor(40, 160, 80)
+        p.setPen(Qt.NoPen)
+        p.setBrush(col)
+        p.drawEllipse(QPointF(sx, sy), 2.0, 2.0)
+    p.setBrush(Qt.NoBrush)
+    p.setFont(_font(16, True))
+    p.setPen(QPen(INK))
+    p.drawText(QRectF(rect.left(), 28, rect.width(), 22), Qt.AlignLeft, title)
+    p.setFont(_font(11))
+    p.setPen(QPen(QColor(92, 97, 112)))
+    p.drawText(QRectF(rect.left(), 52, rect.width(), 18), Qt.AlignLeft,
+               "bleu : attractif et dirigé (λ₂ < 0) · vert : van der Waals (λ₂ ≈ 0) · "
+               "rouge : gêne stérique (λ₂ > 0)")
+    p.setFont(_font(12, True))
+    p.setPen(QPen(INK))
+    p.drawText(QRectF(rect.left(), rect.bottom() + 24, rect.width(), 18), Qt.AlignCenter,
+               "sign(λ₂)·ρ  (u.a.)")
+    p.save()
+    p.translate(rect.left() - 62, rect.center().y())
+    p.rotate(-90)
+    p.drawText(QRectF(-120, -16, 240, 18), Qt.AlignCenter, "gradient réduit s")
+    p.restore()
+    p.end()
+    img.save(path)
+    return path
+
+
+def contacts_barres(iface: Sequence[Dict], cl: Dict, path: str, scale: float = 1.0,
+                    title: str = "Énergie des contacts ligand–site") -> str:
+    """Un bâton par contact, trié du plus fort au plus faible.
+
+    Le tableau donne les mêmes nombres ; le bâton donne la HIÉRARCHIE d'un coup d'œil, et c'est elle
+    qu'on cherche quand on compare deux ligands.
+    """
+    rows = sorted(iface, key=lambda c: c["E_espinosa_kcal"])[:16]
+    img, p = _canvas(900, max(320, 90 + 34 * len(rows) + 60), scale)
+    # La barre s'arrête AVANT le bord : son libellé s'écrit à sa droite et doit tenir dans l'image.
+    rect = QRectF(260, 70, 420, 34 * max(1, len(rows)))
+    emin = min([c["E_espinosa_kcal"] for c in rows] + [-0.1])
+    lab = list(cl.get("labels") or [])
+    els = list(cl["els"])
+
+    def nom(i):
+        i = int(i)
+        mots = str(lab[i]).split() if i < len(lab) else []
+        if len(mots) > 1:
+            return "%s %s" % (mots[0], mots[1].split(":")[0])
+        return "%d%s" % (i + 1, els[i])
+
+    p.setFont(_font(16, True))
+    p.setPen(QPen(INK))
+    p.drawText(QRectF(60, 26, 800, 22), Qt.AlignLeft, title)
+    p.setFont(_font(11))
+    p.setPen(QPen(QColor(92, 97, 112)))
+    p.drawText(QRectF(60, 50, 800, 16), Qt.AlignLeft,
+               "estimation d'Espinosa, E ≈ ½·V au point critique du contact · vert : allure de "
+               "liaison hydrogène")
+    for k, c in enumerate(rows):
+        y = rect.top() + k * 34
+        larg = abs(c["E_espinosa_kcal"]) / abs(emin) * rect.width()
+        col = QColor(28, 160, 90) if c["allure_liaison_H"] else QColor(214, 56, 56)
+        p.setPen(Qt.NoPen)
+        p.setBrush(col)
+        p.drawRoundedRect(QRectF(rect.left(), y + 6, max(2.0, larg), 20), 3, 3)
+        p.setBrush(Qt.NoBrush)
+        p.setPen(QPen(QColor(50, 54, 66)))
+        p.setFont(_font(11))
+        p.drawText(QRectF(40, y + 6, 210, 20), Qt.AlignRight | Qt.AlignVCenter,
+                   "%s ⋯ %s" % (nom(c["i_lig"]), nom(c["i_rec"])))
+        p.setFont(_font(11, True))
+        p.drawText(QRectF(rect.left() + larg + 8, y + 6, 180, 20), Qt.AlignLeft | Qt.AlignVCenter,
+                   "%.2f kcal/mol · %.2f Å" % (c["E_espinosa_kcal"], c["distance"]))
+    p.end()
+    img.save(path)
+    return path
+
+
+def correlation_rho_energie(iface: Sequence[Dict], path: str, scale: float = 1.0,
+                            title: str = "Densité au point critique et énergie du contact") -> str:
+    """ρ contre E : la droite attendue, et ce qui s'en écarte.
+
+    La relation entre la densité au point critique et l'énergie d'interaction est l'un des résultats
+    les mieux établis de l'analyse QTAIM des liaisons hydrogène. La porter explicitement permet deux
+    choses : vérifier que la série se tient, et repérer le contact qui sort du lot — lequel est
+    souvent le plus intéressant.
+    """
+    img, p = _canvas(820, 620, scale)
+    rect = QRectF(96, 80, 680, 460)
+    xs = np.array([c["rho"] for c in iface], float)
+    ys = np.array([abs(c["E_espinosa_kcal"]) for c in iface], float)
+    if not len(xs):
+        p.end()
+        img.save(path)
+        return path
+    xm, ym = max(1e-4, float(xs.max()) * 1.1), max(0.1, float(ys.max()) * 1.15)
+    p.setPen(QPen(INK, 1.2))
+    p.setBrush(Qt.NoBrush)
+    p.drawRect(rect)
+    for k in range(6):
+        sx = rect.left() + k / 5.0 * rect.width()
+        sy = rect.bottom() - k / 5.0 * rect.height()
+        p.setPen(QPen(QColor(230, 234, 242), 1.0))
+        p.drawLine(QPointF(sx, rect.top()), QPointF(sx, rect.bottom()))
+        p.drawLine(QPointF(rect.left(), sy), QPointF(rect.right(), sy))
+        p.setPen(QPen(QColor(110, 116, 130)))
+        p.setFont(_font(9))
+        p.drawText(QRectF(sx - 40, rect.bottom() + 4, 80, 14), Qt.AlignCenter,
+                   "%.4f" % (k / 5.0 * xm))
+        p.drawText(QRectF(rect.left() - 52, sy - 8, 46, 16), Qt.AlignRight | Qt.AlignVCenter,
+                   "%.1f" % (k / 5.0 * ym))
+    # Droite des moindres carrés, quand il y a de quoi la tracer.
+    if len(xs) >= 3:
+        a, b = np.polyfit(xs, ys, 1)
+        p.setPen(QPen(QColor(150, 158, 175), 1.6, Qt.DashLine))
+        x0, x1 = 0.0, xm
+        p.drawLine(QPointF(rect.left(), rect.bottom() - (a * x0 + b) / ym * rect.height()),
+                   QPointF(rect.right(), rect.bottom() - (a * x1 + b) / ym * rect.height()))
+        r = float(np.corrcoef(xs, ys)[0, 1])
+        p.setFont(_font(11))
+        p.setPen(QPen(QColor(110, 116, 130)))
+        p.drawText(QRectF(rect.left() + 12, rect.top() + 10, 320, 16), Qt.AlignLeft,
+                   "|E| ≈ %.1f·ρ %+.2f   ·   r = %.3f" % (a, b, r))
+    for c in iface:
+        sx = rect.left() + c["rho"] / xm * rect.width()
+        sy = rect.bottom() - abs(c["E_espinosa_kcal"]) / ym * rect.height()
+        p.setPen(QPen(QColor(255, 255, 255), 1.2))
+        p.setBrush(QColor(28, 160, 90) if c["allure_liaison_H"] else QColor(214, 56, 56))
+        p.drawEllipse(QPointF(sx, sy), 6, 6)
+    p.setBrush(Qt.NoBrush)
+    p.setFont(_font(16, True))
+    p.setPen(QPen(INK))
+    p.drawText(QRectF(rect.left(), 28, rect.width(), 22), Qt.AlignLeft, title)
+    p.setFont(_font(12, True))
+    p.drawText(QRectF(rect.left(), rect.bottom() + 24, rect.width(), 18), Qt.AlignCenter,
+               "ρ au point critique (u.a.)")
+    p.save()
+    p.translate(rect.left() - 66, rect.center().y())
+    p.rotate(-90)
+    p.drawText(QRectF(-140, -16, 280, 18), Qt.AlignCenter, "|E| (kcal/mol)")
+    p.restore()
+    p.end()
+    img.save(path)
+    return path
+
+
+def carte_champ(md, cl: Dict, plane: Dict, fields: Dict, cle: str, path: str, scale: float = 1.0,
+                sous: str = "", borne=None) -> str:
+    """Figure d'un champ quelconque du plan — NCI, gradient réduit, norme du gradient.
+
+    Les deux cartes historiques (ρ et ∇²ρ) gardent leur fonction propre, parce qu'elles ont leur
+    légende, leurs niveaux et leur échelle établis par l'usage. Celle-ci sert aux champs qui n'en ont
+    pas de consacrée : elle leur donne le même cadre, pour que les figures d'une même étude se
+    ressemblent.
+    """
+    from lilian.ui import cartes as C                     # import tardif : la figure peut tourner sans Qt
+    img, p = _canvas(760, 560, scale)
+    rect = QRectF(70, 70, 620, 420)
+    ext = fields["extent"]
+    val = C.champ_valeurs(cle, fields)
+    rgb = C.champ_couleurs(cle, val, fields, plane, cl, borne)
+    p.setRenderHint(QPainter.SmoothPixmapTransform, True)
+    p.drawImage(rect, image_depuis_couleurs(rgb))
+    niv = C.niveaux_pour(cle, "usuel", val)
+    if niv:
+        _contours(p, val, ext, rect, niv, QColor(40, 44, 54, 130), 0.8)
+    _atoms_on_plane(p, cl, plane, rect, ext)
+    titres = {"nci": ("Interactions non covalentes — sign(λ₂)·ρ",
+                      "bleu : attractif et dirigé · vert : van der Waals · rouge : gêne stérique"),
+              "s": ("Gradient de densité réduit s",
+                    "il s'effondre vers zéro là où deux fragments interagissent sans être liés"),
+              "grad": ("Norme du gradient |∇ρ|",
+                       "nulle aux noyaux et aux points critiques — leurs creux situent la topologie")}
+    titre, legende = titres.get(cle, (cle, ""))
+    _frame(p, rect, ext, titre, legende + (" · " + sous if sous else ""))
+    if cle == "nci":
+        _legend_div(p, QRectF(70, 510, 620, 16), borne or C.NCI_LIM, "u.a.")
+    p.end()
+    img.save(path)
     return path

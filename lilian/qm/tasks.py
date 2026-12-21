@@ -214,14 +214,22 @@ def xtb_fukui(ctx: Ctx, s: xtb.XtbSettings, preopt: bool = True, lobes: bool = T
 
 
 def xtb_scan(ctx: Ctx, s: xtb.XtbSettings, i: int, j: int, d1: float, n_img: int, preopt: bool = True,
-             freq: bool = False) -> Dict:
+             freq: bool = False, d0: Optional[float] = None) -> Dict:
     n = len(ctx.elements)
     coords = ctx.coords
-    # La distance de départ est celle que l'utilisateur a choisie À L'ÉCRAN, mesurée AVANT toute optimisation.
-    # Auparavant, le scan commençait par une optimisation LIBRE : elle déplaçait précisément les deux atomes
-    # qu'on voulait contrôler, et le scan démarrait là où xtb avait laissé la molécule — 3,37 Å au lieu de 1,8.
-    # L'affinage autour du maximum ne servait alors à rien, puisqu'il repartait toujours du même endroit.
-    d0 = float(np.linalg.norm(coords[i] - coords[j]))
+    # Le scan part de la distance DEMANDÉE, pas de celle qui se trouve être dans la molécule.
+    #
+    # Il partait de la distance mesurée : on demandait un balayage de 4,8 à 1,4 Å sur une géométrie où
+    # les deux atomes étaient à 2,5 Å, et c'est un balayage de 2,5 à 1,4 qui se lançait. La moitié du
+    # chemin manquait sans que rien ne le dise, et la courbe n'était pas celle qu'on avait demandée.
+    # Quand un départ est indiqué, on commence par amener la molécule à cette distance : c'est
+    # exactement ce à quoi sert l'optimisation initiale à distance imposée, qui existait déjà.
+    d_mes = float(np.linalg.norm(coords[i] - coords[j]))
+    d0 = d_mes if d0 is None else float(d0)
+    if abs(d0 - d_mes) > 1e-3:
+        ctx.log("départ demandé %.3f Å ; la molécule est à %.3f Å : elle est d'abord amenée au départ"
+                % (d0, d_mes))
+        preopt = True           # sans cette étape, la géométrie ne serait jamais à la distance voulue
     if preopt:
         ctx.progress(-1, "Scan : optimisation initiale à distance imposée (%.3f Å)…" % d0)
         pre = ("$opt\n  maxcycle=%d\n$constrain\n  force constant=1.0\n  distance: %d, %d, %.4f\n$end\n"
@@ -368,8 +376,15 @@ def pyscf_task(ctx: Ctx, p: "pyscfrun.PyscfSettings") -> Dict:
 
 
 def pyscf_scan(ctx: Ctx, p: "pyscfrun.PyscfSettings", i: int, j: int, d1: float, n_img: int,
-               freq: bool = False) -> Dict:
-    d0 = float(np.linalg.norm(ctx.coords[i] - ctx.coords[j]))
+               freq: bool = False, d0: Optional[float] = None) -> Dict:
+    # Même règle que pour xtb : la série part du départ demandé. Ici elle est construite point par
+    # point, donc il suffit de la commencer au bon endroit ; la première image porte la contrainte et
+    # amène elle-même la molécule à cette distance.
+    d_mes = float(np.linalg.norm(ctx.coords[i] - ctx.coords[j]))
+    d0 = d_mes if d0 is None else float(d0)
+    if abs(d0 - d_mes) > 1e-3:
+        ctx.log("départ demandé %.3f Å ; la molécule est à %.3f Å : la première image l'y amène"
+                % (d0, d_mes))
     targets = [d0 + (d1 - d0) * k / max(1, n_img - 1) for k in range(n_img)]
     job = pyscfrun.build_job(p, ctx.elements, ctx.coords.tolist(),
                              {"task": "scan", "scan_pair": [i, j], "scan_targets": targets, "scan_freq": freq,

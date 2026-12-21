@@ -531,7 +531,15 @@ def make_simulation(modeller, system):
             plat = mm.Platform.getPlatformByName(name)
         except Exception as e:
             log("plateforme %s indisponible (%s) : choix automatique" % (name, e))
-    sim = app.Simulation(modeller.topology, system, integrator, plat) if plat else \
+    # LE NOMBRE DE FILS, DIT EXPLICITEMENT. La plateforme CPU d'OpenMM prend tous les cœurs par
+    # défaut, mais la variable d'environnement OPENMM_CPU_THREADS, si elle est posée, l'emporte en
+    # silence. Une comparaison de vitesse avec un autre logiciel n'a aucun sens tant qu'on ne sait pas
+    # combien de cœurs chacun emploie : on l'écrit.
+    props = {}
+    fils = str(os.environ.get("OPENMM_CPU_THREADS") or "").strip()
+    if plat is not None and plat.getName() == "CPU" and fils and fils not in ("0", ""):
+        props["Threads"] = fils
+    sim = app.Simulation(modeller.topology, system, integrator, plat, props or None) if plat else \
         app.Simulation(modeller.topology, system, integrator)
     sim.context.setPositions(modeller.positions)
     try:
@@ -542,7 +550,13 @@ def make_simulation(modeller, system):
     if souci:
         log("ATTENTION : %s" % souci)
     choisie = sim.context.getPlatform().getName()
-    log("plateforme : %s" % choisie)
+    try:
+        import multiprocessing as _mp
+        dispo = _mp.cpu_count()
+    except Exception:
+        dispo = "?"
+    log("plateforme : %s ; fils de calcul : %s (cœurs disponibles : %s)"
+        % (choisie, fils or "tous", dispo))
     if choisie == "Reference":
         raise RuntimeError(
             "seule la plateforme « Reference » est disponible. C'est l'implémentation de référence "
@@ -818,6 +832,29 @@ def expliquer_explosion(sim, pos_ok, label, done):
             "hydrogènes)." % (label, done, detail))
 
 
+def dire_debit(label, n, secondes):
+    """Écrit le débit en nanosecondes par jour.
+
+    C'est l'unité dans laquelle se compare une dynamique moléculaire, et la seule qui permette de
+    confronter deux logiciels sans se raconter d'histoires : « 27 minutes » ne veut rien dire tant
+    qu'on ne sait pas combien de picosecondes ont été parcourues, avec quel pas et sur combien de
+    cœurs.
+    """
+    try:
+        ns = n * float(S["timestep_fs"]) * 1e-6
+        if secondes > 0.5:
+            log("%s : %.1f ps en %s, soit %.1f ns/jour"
+                % (label, ns * 1000.0, _hms(secondes), ns / secondes * 86400.0))
+    except Exception:
+        pass
+
+
+def _hms(s):
+    s = int(s)
+    return "%dh%02dm%02ds" % (s // 3600, (s % 3600) // 60, s % 60) if s >= 3600 else \
+        ("%dm%02ds" % (s // 60, s % 60) if s >= 60 else "%ds" % s)
+
+
 def run_steps(sim, n, label, chunks=50):
     """Avance la simulation en morceaux pour que la barre d'avancement bouge et que Stop réponde.
 
@@ -845,7 +882,9 @@ def run_steps(sim, n, label, chunks=50):
             fo = sim.context.getState(getForces=True).getForces(asNumpy=True).value_in_unit(
                 unit.kilojoule_per_mole / unit.nanometer)
             fmax = float(_np2.linalg.norm(_np2.asarray(fo, float), axis=1).max())
-            if fmax > 1e5:
+            if fmax > 1e5 and not label.startswith("chauffage"):
+                # Pas pendant les paliers de chauffage : le système y est volontairement tendu par les
+                # retenues, et répéter le diagnostic à chaque palier noie le journal.
                 log("ATTENTION avant « %s » : l'état de départ porte déjà une force de %.3g kJ/mol/nm "
                     "(un système sain reste sous 1e4). Ce n'est donc pas cette étape qui a cassé "
                     "quelque chose, c'est ce qu'elle a reçu." % (label, fmax))
@@ -854,6 +893,7 @@ def run_steps(sim, n, label, chunks=50):
                 log("état de départ de « %s » : force maximale %.3g kJ/mol/nm" % (label, fmax))
         except Exception:
             pass
+    t_debut = time.time()
     while done < n:
         k = min(step, n - done)
         try:
@@ -877,6 +917,7 @@ def run_steps(sim, n, label, chunks=50):
         el = time.time() - t0
         rest = el / max(1, done) * (n - done)
         progress(done, n, "%s : %d/%d pas (reste ≈ %.0f s)" % (label, done, n, rest))
+    dire_debit(label, n, time.time() - t_debut)
     return sim
 
 
@@ -931,10 +972,17 @@ def chauffage_progressif(sim, system, label="chauffage"):
         log("retenues impossibles (%s) : départ direct à %.0f K" % (e, T))
         sim.context.setVelocitiesToTemperature(T * unit.kelvin, int(S["seed"]) & 0x7FFFFFFF)
         return
-    log("%s progressif : %d atomes lourds du soluté retenus, relâchés en 6 paliers" % (label, tenus))
     paliers = 6
     dt = float(S["timestep_fs"])
-    par_palier = max(100, int(2000.0 / max(0.1, dt)))      # 2 ps par palier
+    # PROPORTIONNEL, ET PLAFONNÉ. Six paliers de 2 ps font 12 ps : négligeable devant un chauffage de
+    # 100 ps, mais plus long que le chauffage lui-même s'il n'en dure que 10. Le chauffage progressif
+    # ne doit jamais coûter plus d'un cinquième de l'étape qu'il prépare.
+    demande = max(1.0, float(S["nvt_ps"]))
+    ps_total = min(12.0, 0.2 * demande)
+    par_palier = max(50, int(ps_total * 1000.0 / max(0.1, dt) / paliers))
+    log("%s progressif : %d atomes lourds du soluté retenus, relâchés en %d paliers ; %.1f ps "
+        "ajoutés aux %.1f ps demandés" % (label, tenus, paliers,
+                                          paliers * par_palier * dt / 1000.0, float(S["nvt_ps"])))
     sim.context.setVelocitiesToTemperature(max(10.0, T / paliers) * unit.kelvin,
                                            int(S["seed"]) & 0x7FFFFFFF)
     try:

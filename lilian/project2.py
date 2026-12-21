@@ -4,6 +4,7 @@ Les gros fichiers produits par les calculs (trajectoires, poses, journaux…) re
 « <projet>.lilian.files/ » : le .lilian garde seulement leur chemin relatif et un résumé.
 """
 import json
+import shutil
 import sqlite3
 import time
 from pathlib import Path
@@ -198,6 +199,45 @@ class LilianProject:
     def delete_result(self, rid: int):
         self.db.execute("DELETE FROM results WHERE id=?", (rid,))
         self.db.commit()
+
+    def enregistrer_sous(self, dest) -> "LilianProject":
+        """Enregistre le projet ailleurs, AVEC son dossier de calculs.
+
+        Ce qui était fait jusqu'ici : copier le seul fichier .lilian. Or ce fichier ne contient que des
+        résumés et des CHEMINS ; tout ce qui pèse — trajectoires, poses, journaux, figures, grilles —
+        vit dans le dossier voisin « <projet>.lilian.files ». Un projet brouillon étant rangé dans un
+        dossier temporaire, « Enregistrer sous » produisait donc un fichier qui, une fois le dossier
+        temporaire nettoyé par le système, ne renvoyait plus à rien. Des heures de calcul tenaient à
+        la durée de vie d'un dossier temporaire.
+
+        On déplace donc aussi le dossier des fichiers, et l'on réécrit les chemins qu'il contient : ils
+        sont enregistrés relativement au dossier du projet et commencent par son nom, lequel change.
+        """
+        dest = Path(dest)
+        if dest.suffix.lower() != ".lilian":
+            dest = dest.with_suffix(".lilian")
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        ancien_nom = self.path.name + ".files"
+        nouveau_nom = dest.name + ".files"
+        src_files = self.path.with_name(ancien_nom)
+        self.commit()
+        shutil.copy2(self.path, dest)
+        if src_files.exists():
+            cible = dest.with_name(nouveau_nom)
+            if cible.exists():
+                shutil.rmtree(cible, ignore_errors=True)
+            shutil.copytree(src_files, cible)
+        neuf = LilianProject.open(dest)
+        if ancien_nom != nouveau_nom:
+            # Les chemins enregistrés commencent par l'ancien nom du dossier : on le remplace, sinon
+            # chaque résultat désignerait un dossier qui n'existe pas à côté du nouveau fichier.
+            for r in neuf.db.execute("SELECT id, folder FROM results").fetchall():
+                f = r["folder"] or ""
+                if f.startswith(ancien_nom):
+                    neuf.db.execute("UPDATE results SET folder=? WHERE id=?",
+                                    (nouveau_nom + f[len(ancien_nom):], r["id"]))
+            neuf.db.commit()
+        return neuf
 
     def new_run_dir(self, label: str) -> Path:
         d = self.files_dir / "runs" / f"{time.strftime('%Y%m%d_%H%M%S')}_{label}"

@@ -115,6 +115,118 @@ INSPIRED: List[Tuple[str, str]] = [
 # ----------------------------------------------------------------------------- journal des versions
 CHANGELOG: List[Release] = [
     Release(
+        "0.41.0", "2026-12-21",
+        "Les cartes QTAIM se promènent · le tableau et la vue 3D se répondent · la figure de surface revient",
+        added=[
+            "<b>Les cartes QTAIM sont pilotables.</b> Une carte ne se lit pas comme une photographie, "
+            "elle se lit en la promenant : on cherche le plan qui contient le doublet et l'hydrogène, "
+            "on glisse d'un demi-ångström pour voir si la concentration de charge suit, on bascule de "
+            "quinze degrés pour vérifier qu'un col n'est pas un effet de l'orientation choisie. "
+            "Nouvelle entrée « Cartes QTAIM pilotables » dans la galerie : le plan se choisit par un "
+            "contact, par <b>trois atomes</b>, par le plan moyen du ligand ou de la région, ou par un "
+            "axe ; il se déplace, tourne, bascule et se décale le long de sa normale, à la glissière "
+            "ou à la souris. La valeur de ρ, de ∇²ρ et du gradient réduit sous le curseur est écrite "
+            "en permanence, avec l'atome le plus proche et sa distance.",
+            "<b>Cinq champs, pas deux.</b> Densité, laplacien, et désormais <b>NCI — sign(λ₂)·ρ</b>, "
+            "gradient réduit et norme du gradient. La carte NCI applique les deux critères des "
+            "publications (gradient réduit bas ET densité faible) et leurs bornes, si bien qu'elle se "
+            "compare directement à celles d'un article. Tout cela sort des trois tranches déjà "
+            "calculées : le hessien complet ne coûte aucune évaluation de densité supplémentaire.",
+            "<b>Le tableau des points critiques et la vue 3D se répondent.</b> Une ligne choisie "
+            "grossit sa bille et la colore d'un magenta qu'aucun type n'emploie ; un clic sur une "
+            "bille sélectionne sa ligne et l'amène sous les yeux. Si le point cliqué est écarté par "
+            "un filtre, Lilian le dit au lieu de ne rien faire.",
+            "<b>Exportation en PNG 600 dpi</b> de la carte courante, au format de la galerie, et "
+            "bouton pour remplacer la figure de la pose par le plan choisi.",
+        ],
+        fixed=[
+            "<b>La vue 3D ramait parce qu'elle se repeignait sans fin.</b> Le calque des noms est un "
+            "enfant translucide de la vue : le repeindre obligeait Qt à repeindre la vue dessous, ce "
+            "qui redemandait un repeint du calque. Mesuré : 119 repeintures en deux secondes alors "
+            "que personne ne touchait à rien. Masquer les hydrogènes n'y changeait rien, cela rendait "
+            "seulement chaque tour moins cher. Le calque ne se refait plus que si la caméra a bougé : "
+            "119 repeintures au repos sont devenues zéro.",
+            "<b>La figure de surface ne sortait pas.</b> La surface était peinte à 900 × 700, puis "
+            "relue comme si elle mesurait 1800 × 1400 : l'image réclamait quatre fois plus d'octets "
+            "qu'il n'en existait, et Qt lisait au-delà du tampon. D'où le code 3221225477, une "
+            "violation d'accès. Reproduit ici — la figure sortait bariolée, la surface répétée trois "
+            "fois avec des bandes de bruit. On rastérise maintenant à la taille finale.",
+            "<b>Fermer la page des cartes pendant un calcul faisait tomber Lilian.</b> Le fil de "
+            "calcul avait la vue pour parent et mourait avec elle, en plein travail. Il ne lui "
+            "appartient plus.",
+            "<b>L'orientation de la vue 3D était perdue à chaque case cochée.</b> Le code conservait "
+            "la caméra en lisant un champ qui n'existe pas : le zoom et le centrage revenaient, "
+            "l'angle non.",
+            "<b>Le tableau des points critiques était coupé</b>, à 330 pixels imposés pour sept "
+            "colonnes, et le passage en grand écran laissait une disposition de travers. Un "
+            "séparateur déplaçable remplace la largeur figée.",
+            "<b>La molécule restait minuscule dans la vue 3D</b> : le cadrage se faisait avant que la "
+            "vue ait sa taille, et la caméra étant ensuite conservée, l'erreur ne se corrigeait "
+            "jamais.",
+            "<b>Les étiquettes des points de liaison se superposaient</b> sur la figure de surface, "
+            "juste là où elle doit être la plus précise.",
+        ],
+        limits=[
+            "L'ELF reste hors de portée : il demande la densité d'énergie cinétique exacte, donc les "
+            "gradients de chaque orbitale. L'approximation d'Abramov employée pour G suffit aux "
+            "énergies de contact, pas à une carte d'ELF, et une carte fausse vaut moins que pas de "
+            "carte.",
+            "Le calcul d'ESP et la recherche d'état de transition par xtb ne sont pas faits : xtb ne "
+            "les expose pas, et ORCA n'y parvient qu'en pilotant xtb comme simple fournisseur de "
+            "gradients et en conduisant lui-même la recherche.",
+            "Une grille « très fine » coûte une vingtaine de secondes sur une région QM de cette "
+            "taille ; la durée est écrite dans le libellé plutôt que subie.",
+        ],
+    ),
+    Release(
+        "0.40.0", "2026-12-20",
+        "Les calculs se retrouvent · la MD mesurée · le scan part où on le lui demande · trois figures",
+        added=[
+            "<b>Trois figures d'analyse QTAIM.</b> Le <b>diagramme NCI</b> porte le gradient de densité "
+            "réduit contre sign(λ₂)·ρ : il décrit tout le volume au lieu des seuls points critiques, "
+            "voit les interactions trop diffuses pour produire un point critique, et sépare en trois "
+            "couleurs l'attractif dirigé, le van der Waals et la gêne stérique. Les <b>énergies des "
+            "contacts en bâtons</b> donnent la hiérarchie que le tableau ne montre pas. La "
+            "<b>corrélation ρ–E</b> trace la relation attendue pour les liaisons hydrogène, avec sa "
+            "droite, son coefficient, et le contact qui en sort. Chacune a sa fiche « ? ».",
+            "<b>Le débit de la dynamique est écrit en nanosecondes par jour</b> (« NVT : 2.0 ps en 3 s, "
+            "soit 57.0 ns/jour »), avec la plateforme et le nombre de fils de calcul. Comparer la "
+            "vitesse à celle d'un autre logiciel n'avait aucun sens tant qu'on ignorait combien de "
+            "cœurs chacun employait.",
+            "<b>L'avancement de la dynamique est repris à la réouverture.</b> Les étapes déjà passées "
+            "sont recochées, et le dossier de travail d'un système déjà construit est retrouvé au lieu "
+            "d'en créer un neuf.",
+        ],
+        fixed=[
+            "<b>Le scan partait de la distance mesurée, et non de celle qu'on avait demandée.</b> Un "
+            "balayage demandé de 4,8 à 1,4 Å se lançait de 2,5 à 1,4 sur une molécule dont les deux "
+            "atomes étaient à 2,5 Å : la moitié du chemin manquait sans que rien ne le dise. La "
+            "molécule est désormais amenée au départ demandé avant que le balayage commence.",
+            "<b>Le champ « De » du scan était écrasé par la mesure de distance.</b> On tapait une "
+            "valeur, on désignait les atomes, et la valeur tapée disparaissait. Un champ modifié à la "
+            "main n'est plus touché.",
+            "<b>Le chauffage progressif ajoutait douze picosecondes fixes</b> — six fois la durée "
+            "demandée sur une étape de 2 ps. Il est plafonné au cinquième de l'étape.",
+            "<b>« Enregistrer sous » laissait les calculs derrière.</b> Le fichier .lilian ne contient "
+            "que des résumés et des chemins ; tout ce qui pèse vit dans le dossier voisin, qui n'était "
+            "pas copié. Un projet brouillon enregistré ailleurs ne renvoyait donc plus à rien.",
+            "<b>Les brouillons étaient rangés dans le dossier temporaire du système</b>, qui est "
+            "nettoyé au redémarrage. Ils vivent maintenant dans les données de l'application.",
+        ],
+        limits=[
+            "La vitesse de la dynamique a été mesurée sur banc d'essai : la surveillance par blocs "
+            "coûte 1 %, la décomposition des forces 0,02 s, et la reprise d'état 0,00 s. Lilian est à "
+            "1 % d'OpenMM employé nu — l'écart constaté avec un autre logiciel venait du chauffage "
+            "progressif et du nombre de cœurs, non du moteur.",
+            "L'ELF n'est pas calculé : il demande la densité d'énergie cinétique exacte, donc les "
+            "gradients de chaque orbitale, que Lilian n'évalue pas aujourd'hui. L'approximation "
+            "d'Abramov employée pour G suffit aux énergies de contact mais pas à une carte d'ELF, et "
+            "une carte fausse vaut moins que pas de carte.",
+            "La sélection croisée entre le tableau des points critiques et la vue 3D, l'orientation "
+            "des cartes depuis l'interface et la figure de surface sous Windows restent à faire.",
+        ],
+    ),
+    Release(
         "0.39.0", "2026-12-20", "« Préparation » lançait la production · le tableau des points critiques",
         added=[
             "<b>Le graphe QTAIM en trois dimensions est la vue par défaut de l'onglet Images.</b> Une "
