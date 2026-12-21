@@ -2089,9 +2089,24 @@ class CalcPanel(QWidget):
         leg = self.scan_legs[k]
         if leg.get("auto_for") == round(d_now, 3):
             return
+        # ON N'ÉCRASE PAS CE QUI A ÉTÉ TAPÉ. Le remplissage automatique rend service tant que les
+        # champs sont au réglage par défaut : il évite de mesurer la distance à la main. Mais il
+        # s'appliquait aussi par-dessus des valeurs choisies, et à chaque nouvelle mesure : on
+        # demandait un balayage de 4,8 à 1,4 Å, et c'est un balayage de 2,5 à 4,0 qui partait. Un
+        # champ que l'utilisateur a touché lui appartient.
+        for cle, valeur in (("from", round(d_now, 3)), ("to", round(d_now + 1.5, 3))):
+            sp = leg[cle]
+            ecrit = leg.get("auto_" + cle)
+            touche = ecrit is not None and abs(sp.value() - ecrit) > 1e-6
+            if touche or leg.get("fige_" + cle):
+                leg["fige_" + cle] = True       # définitivement : il a choisi
+                continue
+            sp.blockSignals(True)
+            sp.setValue(valeur)
+            sp.blockSignals(False)
+            leg["auto_" + cle] = valeur
         leg["auto_for"] = round(d_now, 3)
-        leg["from"].setValue(round(d_now, 3))
-        leg["to"].setValue(round(d_now + 1.5, 3))
+        self._refresh_scan_cost()
         note = leg.get("note")
         if note is not None:
             note.setText(
@@ -2334,6 +2349,9 @@ class CalcPanel(QWidget):
         self._scan_timer.stop()
         i, j = ids
         d1, n_img, freq = self.scan_d.value(), self.scan_n.value(), self.scan_freq.isChecked()
+        # Le champ « De » du premier couple est le départ demandé : il part au moteur, qui amène la
+        # molécule à cette distance au lieu de commencer là où elle se trouve.
+        d0 = float(self.scan_legs[0]["from"].value())
         eng, name, payload, st, note = self._level_tuple()
         self.scan_pair = (i, j)
         mode = getattr(self, "scan_mode", "simple")
@@ -2341,11 +2359,12 @@ class CalcPanel(QWidget):
             return self._run_scan_2c(mode, m, els, coords, bonds, charge, eng, name)
         if eng == "xtb":
             s = self._xtb_settings(charge, coords)
-            fn = lambda c: tasks.xtb_scan(c, s, i, j, d1, n_img, self.extra["preopt"], freq)
+            fn = lambda c: tasks.xtb_scan(c, s, i, j, d1, n_img, self.extra["preopt"], freq, d0=d0)
         else:
             p = self._pyscf_settings(charge, coords)
-            fn = lambda c: tasks.pyscf_scan(c, p, i, j, d1, n_img, freq)
-        params = {"engine": eng, "level": name, "pair": [i + 1, j + 1], "d_final": d1, "images": n_img, "freq": freq,
+            fn = lambda c: tasks.pyscf_scan(c, p, i, j, d1, n_img, freq, d0=d0)
+        params = {"engine": eng, "level": name, "pair": [i + 1, j + 1], "d_depart": d0,
+                  "d_final": d1, "images": n_img, "freq": freq,
                   "tight": self.extra["tight"], "solvent": list(self.solvent), "charge": charge}
         params["code"] = self.build_code(els, coords, charge, {"pair": (i, j), "d1": d1, "n": n_img, "freq": freq})
         self._start(fn, f"{eng}_scan", params, els, coords, bonds, params["code"])

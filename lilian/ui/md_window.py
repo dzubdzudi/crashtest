@@ -643,6 +643,21 @@ class MdWindow(QDialog):
             d = {k: v for k, v in vars(s).items() if not k.startswith("_")}
         return tuple(sorted((k, repr(v)) for k, v in d.items()))
 
+    def marquer_faites(self, faites):
+        """Reprend les étapes déjà passées dans le dossier de travail, après réouverture de Lilian.
+
+        Sans cela, rouvrir le projet le lendemain montrait une conduite vierge alors que l'état des
+        étapes précédentes était bien là, sur le disque, prêt à être repris.
+        """
+        order = [k for k, _l, _d in mdrun.STAGES]
+        for k in faites:
+            if k in order and k not in self.done_stages:
+                self.done_stages.append(k)
+        try:
+            self._refresh_buttons()
+        except Exception:
+            pass
+
     def stale_stages(self) -> list:
         """Étapes faites, mais sous d'autres réglages que ceux affichés."""
         out = []
@@ -685,9 +700,14 @@ class MdWindow(QDialog):
         elif cur in order:
             i = order.index(cur)
             if i > 0 and order[i - 1] not in self.done_stages:
-                self._hint("<span style='color:#E8A33C'>L'étape « %s » n'est pas encore passée. Tu peux "
-                           "lancer celle-ci quand même : elle repartira de la structure de départ au "
-                           "lieu de l'état équilibré.</span>" % mdrun.STAGES[i - 1][1])
+                # ON NE PEUT PAS la lancer quand même : le moteur la refuse, et il a raison. Une
+                # structure qui sort de la solvatation porte des contacts que personne n'a défaits ;
+                # la lancer en dynamique ne donne pas une trajectoire médiocre, elle n'en donne
+                # aucune. Le message disait le contraire, et c'est ce qui a coûté une semaine.
+                self._hint("<span style='color:#B3261E'>L'étape « %s » n'est pas encore passée. "
+                           "Celle-ci sera refusée : elle n'aurait aucun état à reprendre, et une "
+                           "structure non équilibrée part en NaN au premier pas.</span>"
+                           % mdrun.STAGES[i - 1][1])
             else:
                 self._hint("")
         else:

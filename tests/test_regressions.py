@@ -1466,13 +1466,25 @@ class ScanStartsWhereAsked(unittest.TestCase):
         self.assertAlmostEqual(min(tasks.rel_kj(e)), 0.0, places=6)      # l'ancien repère reste disponible
 
     def test_preoptimisation_is_constrained(self):
+        """Le scan part du départ DEMANDÉ, et l'étape initiale est contrainte.
+
+        Ce test vérifiait la ligne « d0 = float(np.linalg.norm(...)) » au caractère près. Elle disait
+        la bonne chose à l'époque — la distance se mesure avant l'optimisation, et non après — mais
+        elle en disait une fausse depuis : le départ était la distance MESURÉE, et non celle qu'on
+        avait demandée. Un scan de 4,8 à 1,4 Å se lançait de 2,5 à 1,4. On vérifie désormais
+        l'intention, qui ne change pas quand on corrige le défaut.
+        """
         src = (Path(__file__).resolve().parents[1] / "lilian" / "qm" / "tasks.py").read_text(encoding="utf-8")
         i = src.index("def xtb_scan")
-        head = src[i:i + 2600]
-        self.assertIn("d0 = float(np.linalg.norm(coords[i] - coords[j]))", head)
-        self.assertLess(head.index("d0 = float"), head.index("if preopt:"),
-                        "la distance de départ doit être mesurée AVANT l'optimisation")
+        head = src[i:i + 3200]
+        self.assertIn("d0: Optional[float]", head, "le départ demandé doit pouvoir être imposé")
+        self.assertIn("d0 = d_mes if d0 is None else float(d0)", head,
+                      "sans départ demandé, on retombe sur la distance mesurée")
+        self.assertLess(head.index("d_mes = float"), head.index("if preopt:"),
+                        "la distance de départ est fixée AVANT l'optimisation")
         self.assertIn("$constrain", head, "l'optimisation initiale doit être contrainte")
+        self.assertIn("preopt = True", head,
+                      "un départ différent de la géométrie impose l'étape qui l'y amène")
 
     def test_animation_restarts_instead_of_playing_backwards(self):
         import numpy as np

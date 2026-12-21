@@ -37,6 +37,14 @@ from lilian.dock import qtaimmm as Q
 FIGURES = [
     ("graphe", "Graphe moléculaire QTAIM",
      "Noyaux, chemins de liaison et points critiques ; les contacts ligand–site ressortent en trait fort."),
+    ("barres", "Énergies des contacts (bâtons)",
+     "Un bâton par contact, trié du plus fort au plus faible : la hiérarchie d'un coup d'œil."),
+    ("correlation", "Densité contre énergie du contact",
+     "La relation ρ–E attendue pour les liaisons hydrogène, avec sa droite et le contact qui en sort."),
+    ("nci", "Diagramme NCI (interactions non covalentes)",
+     "Gradient de densité réduit contre sign(λ₂)·ρ. Bleu : attractif et dirigé. Vert : van der Waals. "
+     "Rouge : gêne stérique. La figure attendue aujourd'hui dans une étude d'interface — elle décrit "
+     "tout le volume, et non les seuls points critiques."),
     ("surface", "Surface d'isodensité (PNG et .glb)",
      "Teintée par fragment : la couture entre les deux teintes marque l'endroit du contact."),
     ("densite", "Carte de densité ρ",
@@ -1552,6 +1560,51 @@ AIDE_FIGURES = {
         "<b>Comment la lire.</b> Les zones positives ont gagné de la densité, les négatives en ont "
         "perdu. Un transfert de charge du site vers le ligand se voit comme un couple perte/gain de part "
         "et d'autre du contact."),
+    "barres": (
+        "Énergies des contacts",
+        "<b>Ce que c'est.</b> Un bâton par contact ligand–site, trié du plus fort au plus faible. La "
+        "longueur est l'énergie d'Espinosa, E ≈ ½·V mesurée au point critique du contact.<br><br>"
+        "<b>À quoi ça sert.</b> Le tableau donne les mêmes nombres ; le bâton donne la HIÉRARCHIE. "
+        "C'est ce qu'on regarde quand on compare deux ligands, ou quand on cherche quel contact on "
+        "perdrait en modifiant une partie de la molécule.<br><br>"
+        "<b>Comment le lire.</b> Vert : le contact a l'allure d'une liaison hydrogène. Rouge : un autre "
+        "type de contact. La distance est écrite à côté de l'énergie, car deux contacts de même énergie "
+        "à des distances différentes ne sont pas de même nature.<br><br>"
+        "<b>Ce qu'elle ne dit pas.</b> La somme des bâtons n'est pas l'énergie d'interaction du "
+        "complexe. L'estimation d'Espinosa a été établie sur des liaisons hydrogène ; appliquée à un "
+        "contact dispersif, elle donne un ordre de grandeur, pas une mesure."),
+    "correlation": (
+        "Densité contre énergie du contact",
+        "<b>Ce que c'est.</b> Chaque contact porté par ρ au point critique en abscisse et par |E| en "
+        "ordonnée, avec la droite des moindres carrés et son coefficient.<br><br>"
+        "<b>À quoi ça sert.</b> Deux choses. Vérifier que la série se tient : la relation entre ρ au "
+        "point critique et l'énergie d'interaction est l'un des résultats les mieux établis de "
+        "l'analyse QTAIM des liaisons hydrogène, et une série qui s'y conforme est une série qu'on peut "
+        "présenter. Et repérer le point qui sort du lot, qui est souvent le plus intéressant.<br><br>"
+        "<b>Comment la lire.</b> Un r proche de 1 dit que les contacts sont de même nature. Un nuage "
+        "dispersé dit qu'ils ne le sont pas — typiquement un mélange de liaisons hydrogène et de "
+        "contacts dispersifs, qui ne suivent pas la même loi.<br><br>"
+        "<b>Ce qu'elle ne dit pas.</b> La droite est descriptive. Elle ne sert pas à prédire l'énergie "
+        "d'un contact qu'on n'aurait pas calculé."),
+    "nci": (
+        "Diagramme NCI",
+        "<b>Ce que c'est.</b> Le gradient de densité réduit s = |∇ρ| / (2(3π²)^⅓ ρ^(4/3)) porté en "
+        "fonction de sign(λ₂)·ρ, sur tout un volume autour du ligand et non aux seuls points "
+        "critiques.<br><br>"
+        "<b>À quoi ça sert.</b> Le graphe moléculaire dit OÙ sont les contacts. Celui-ci dit de quelle "
+        "NATURE ils sont, et il voit les interactions trop diffuses pour produire un point critique — "
+        "l'empilement de deux cycles, par exemple. C'est la figure attendue aujourd'hui dans une étude "
+        "d'interface.<br><br>"
+        "<b>Comment le lire.</b> Chaque pointe qui descend vers l'axe est une interaction. Sa position "
+        "horizontale dit sa force. Sa couleur dit sa nature : <b>bleu</b> pour une interaction "
+        "attractive et dirigée (liaison hydrogène, halogène), <b>vert</b> pour van der Waals, "
+        "<b>rouge</b> pour une gêne stérique — le centre d'un cycle, deux groupes qui se repoussent. "
+        "C'est le signe de λ₂ qui fait cette distinction : ρ seule ne peut pas la faire.<br><br>"
+        "<b>Ce qu'il ne dit pas.</b> Un complexe tenu uniquement par la dispersion donne un diagramme "
+        "tout vert sans pointe bleue. Ce n'est pas un échec du calcul : c'est le résultat.<br><br>"
+        "<b>Coût.</b> C'est la figure la plus chère : elle échantillonne un volume et calcule des "
+        "courbures. Elle a son propre processus, pour qu'un incident de sa part n'emporte pas les "
+        "autres figures."),
     "radar": (
         "Radar comparatif",
         "<b>Ce que c'est.</b> Les molécules de la campagne superposées sur les mêmes axes, chacune sur sa "
@@ -1702,6 +1755,14 @@ class Gallery(QWidget):
         self.hote3d.setLayout(QVBoxLayout())
         self.hote3d.layout().setContentsMargins(0, 0, 0, 0)
         self.pile.addWidget(self.hote3d)
+        # Troisième page : les cartes qu'on promène. Elle est bâtie à la demande, parce qu'elle lit
+        # le fichier Molden de la pose et qu'il n'y a aucune raison de le faire tant qu'on regarde
+        # des images.
+        self.hote_cartes = QWidget()
+        self.hote_cartes.setLayout(QVBoxLayout())
+        self.hote_cartes.layout().setContentsMargins(0, 0, 0, 0)
+        self.pile.addWidget(self.hote_cartes)
+        self.panneau_cartes = None
         droite.addWidget(self.pile, 1)
         self.caption = _note("")
         droite.addWidget(self.caption)
@@ -1734,6 +1795,8 @@ class Gallery(QWidget):
         if d and charger_job(d) is not None:
             self.list_figs.addItem("Graphe QTAIM en 3D (interactif)")
             self.list_figs.item(0).setData(Qt.UserRole, "::3d::")
+            self.list_figs.addItem("Cartes QTAIM pilotables (interactif)")
+            self.list_figs.item(1).setData(Qt.UserRole, "::cartes::")
         for key, path in figs.items():
             if path and Path(path).exists():
                 self.list_figs.addItem(noms.get(key, key))
@@ -1751,6 +1814,9 @@ class Gallery(QWidget):
         nouveau = it.data(Qt.UserRole) or ""
         if nouveau == "::3d::":
             self._montrer_3d()
+            return
+        if nouveau == "::cartes::":
+            self._montrer_cartes()
             return
         self.pile.setCurrentWidget(self.zone_img)
         if nouveau != self._courant:
@@ -1855,6 +1921,48 @@ class Gallery(QWidget):
         self.hote3d.layout().addWidget(self.panneau3d)
         self.pile.setCurrentWidget(self.hote3d)
         self.caption.setText("graphe QTAIM en trois dimensions — %s" % d)
+
+    def _montrer_cartes(self):
+        """Pose le panneau de cartes de la pose courante, en le bâtissant la première fois."""
+        d = self._dossier_courant()
+        from lilian.ui.qtaim3d import charger_job
+        job = charger_job(d) if d is not None else None
+        if job is None or not job.get("molden"):
+            self.pile.setCurrentWidget(self.zone_img)
+            self.view.setText("Cette pose n'a pas gardé sa fonction d'onde : les cartes pilotables "
+                              "demandent le fichier Molden, que porte le travail de figures. "
+                              "Relance la pose pour en disposer.")
+            return
+        if self.panneau_cartes is not None and getattr(self.panneau_cartes, "dossier", None) == d:
+            self.pile.setCurrentWidget(self.hote_cartes)
+            return
+        if self.panneau_cartes is not None:
+            self.panneau_cartes.setParent(None)
+            self.panneau_cartes.deleteLater()
+            self.panneau_cartes = None
+        from lilian.qm.orbitals import parse_molden
+        from lilian.ui.cartes import PageCartes
+        try:
+            md = parse_molden(job["molden"])
+        except Exception as e:
+            self.pile.setCurrentWidget(self.zone_img)
+            self.view.setText("Fonction d'onde illisible : %s" % e)
+            return
+        self.panneau_cartes = PageCartes(self.hote_cartes)
+        self.panneau_cartes.cp_designe.connect(self._cp_designe_depuis_carte)
+        self.hote_cartes.layout().addWidget(self.panneau_cartes)
+        self.panneau_cartes.poser(md, job["cluster"], job.get("cps") or [],
+                                  job.get("iface") or [], d)
+        self.pile.setCurrentWidget(self.hote_cartes)
+        self.caption.setText("cartes QTAIM pilotables — %s" % d)
+
+    def _cp_designe_depuis_carte(self, k: int):
+        """Un point critique désigné sur la carte l'est aussi dans la vue 3D, si elle est bâtie."""
+        if self.panneau3d is not None:
+            try:
+                self.panneau3d.designer_cp(int(k))
+            except Exception:
+                pass
 
     def _vue3d(self):
         d = self._dossier_courant()

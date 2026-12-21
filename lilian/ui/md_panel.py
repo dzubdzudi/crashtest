@@ -609,14 +609,55 @@ class MdPanel(QWidget):
         self.thread.done.connect(self._finished)
         self.thread.start()
 
+    def _dossier_etapes(self) -> Path:
+        """Le dossier de la conduite pas à pas, REPRIS d'une fois sur l'autre.
+
+        Un nouveau dossier horodaté était créé à chaque ouverture de la fenêtre. Les étapes d'une même
+        séance se retrouvaient donc bien ensemble, mais fermer Lilian jetait tout : rouvrir le projet
+        le lendemain repartait d'un dossier vide, et un chauffage de vingt-sept minutes était à refaire.
+        On garde maintenant le MÊME dossier tant qu'il existe, dans le projet — où il survit à la
+        fermeture comme au redémarrage.
+        """
+        garde = Path(self.make_workdir("md_etapes", {}))
+        try:
+            racine = garde.parent
+            anciens = sorted((d for d in racine.glob("*_md_etapes")
+                              if d.is_dir() and (d / "system.xml").exists()),
+                             key=lambda d: d.stat().st_mtime, reverse=True)
+            if anciens:
+                import shutil
+                if not any(garde.iterdir()):
+                    shutil.rmtree(garde, ignore_errors=True)   # le dossier neuf qu'on vient de créer
+                return anciens[0]
+        except Exception:
+            pass
+        return garde
+
+    def _etapes_faites(self):
+        import json
+        f = Path(self._staged_dir) / "etapes_faites.json"
+        try:
+            return list(json.loads(f.read_text(encoding="utf-8")))
+        except Exception:
+            return []
+
     def open_staged(self):
         """Ouvre la conduite pas à pas, en plein écran. Les étapes partagent UN SEUL dossier de travail :
         c'est ce qui permet à chacune de reprendre l'état laissé par la précédente."""
         from lilian.ui.md_window import MdWindow
         if getattr(self, "_staged", None) is None:
-            self._staged_dir = Path(self.make_workdir("md_etapes", {}))
+            self._staged_dir = self._dossier_etapes()
             self._staged = MdWindow(self, self._run_stage, get_mol=self.get_mol)
             self._staged.console.appendPlainText("Dossier de travail : %s" % self._staged_dir)
+            faites = self._etapes_faites()
+            if faites:
+                self._staged.console.appendPlainText(
+                    "Étapes déjà faites dans ce dossier : %s. Les suivantes reprendront l'état laissé."
+                    % ", ".join(faites))
+                try:
+                    self._staged.marquer_faites(faites)
+                except Exception:
+                    pass
         # Reprendre la structure du panneau À CHAQUE OUVERTURE, et non à la seule création : sinon,
         # choisir un PDB dans le panneau puis rouvrir la conduite par étapes laissait l'ancien champ.
         here = self.pdb.text().strip()

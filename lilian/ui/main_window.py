@@ -419,12 +419,35 @@ class MainWindow(QMainWindow):
         """
         self._new_scratch()
 
+    def dossier_brouillons(self) -> Path:
+        """Où vivent les projets qui n'ont pas encore de nom.
+
+        PAS DANS LE DOSSIER TEMPORAIRE DU SYSTÈME. C'était le cas, au nom d'un principe raisonnable :
+        ne rien écrire chez l'utilisateur avant qu'il ne le demande. Mais un projet brouillon n'est pas
+        vide — il contient les calculs qu'on vient de lancer, et une dynamique moléculaire y laisse des
+        heures de travail. Windows vide ce dossier quand il l'entend, et de toute façon au prochain
+        grand nettoyage : le travail disparaissait sans que personne ne l'ait supprimé.
+
+        Les brouillons sont donc rangés dans les données de l'application, qui durent. Ils restent
+        invisibles du dossier Documents, donc on n'encombre rien ; et « Enregistrer sous » les déplace
+        là où l'utilisateur veut, dossier des calculs compris.
+        """
+        from PySide6.QtCore import QStandardPaths
+        base = QStandardPaths.writableLocation(QStandardPaths.AppLocalDataLocation) \
+            or QStandardPaths.writableLocation(QStandardPaths.AppDataLocation)
+        d = Path(base) / "brouillons"
+        d.mkdir(parents=True, exist_ok=True)
+        return d
+
     def _new_scratch(self):
-        """Projet brouillon dans un dossier temporaire : aucun fichier n'est créé chez l'utilisateur avant qu'il
-        n'enregistre. `self.scratch` retient qu'il n'a pas encore de nom."""
-        import tempfile
+        """Projet brouillon, rangé dans les données de l'application : il survit à un redémarrage.
+
+        `self.scratch` retient qu'il n'a pas encore de nom, pour que « Enregistrer » propose un endroit.
+        """
+        import time
         try:
-            d = Path(tempfile.mkdtemp(prefix="lilian_"))
+            d = self.dossier_brouillons() / time.strftime("%Y%m%d_%H%M%S")
+            d.mkdir(parents=True, exist_ok=True)
             self._set_project(LilianProject.create(d / "Sans titre.lilian", "Sans titre"), remember=False)
             self.scratch = True
             self.dirty = False
@@ -474,10 +497,14 @@ class MainWindow(QMainWindow):
         try:
             self._save_session_state()
             self.project.commit()
-            src = Path(self.project.path)
+            # AVEC LE DOSSIER DES CALCULS. Le .lilian ne contient que des résumés et des chemins ;
+            # tout ce qui pèse vit à côté, dans « <projet>.lilian.files ». Copier le seul fichier
+            # donnait un projet dont chaque résultat désignait un dossier resté ailleurs.
+            neuf = self.project.enregistrer_sous(f)
+            ancien = Path(self.project.path)
             self.project.close()
-            shutil.copy2(src, f)
-            self._set_project(LilianProject.open(f))
+            self._set_project(neuf)
+            self._nettoyer_brouillon(ancien)
             self.scratch = False
             self.dirty = False
             self._update_title()
@@ -486,6 +513,22 @@ class MainWindow(QMainWindow):
         except Exception as e:
             QMessageBox.warning(self, APP_NAME, f"Enregistrement impossible : {e}")
             return False
+
+    def _nettoyer_brouillon(self, ancien: Path):
+        """Efface le brouillon une fois qu'il a été enregistré ailleurs, et lui seul.
+
+        On ne touche qu'à ce qui est sous le dossier des brouillons : un projet que l'utilisateur avait
+        rangé lui-même n'est jamais supprimé, même si « Enregistrer sous » l'a recopié ailleurs.
+        """
+        try:
+            ancien = Path(ancien).resolve()
+            racine = self.dossier_brouillons().resolve()
+            if racine not in ancien.parents:
+                return
+            import shutil as _sh
+            _sh.rmtree(ancien.parent, ignore_errors=True)
+        except Exception:
+            pass
 
     def _set_project(self, proj, remember: bool = True):
         if self.project is not None:

@@ -17,12 +17,13 @@ C'est la vue habituelle qui s'en charge, avec sa rotation, sa molette, son expor
 """
 from __future__ import annotations
 
+import math
 import pickle
 from pathlib import Path
 from typing import Dict, List, Optional
 
 import numpy as np
-from PySide6.QtCore import QRectF, Qt
+from PySide6.QtCore import QRectF, Qt, QTimer
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QDialog, QHBoxLayout, QHeaderView,
                                QLabel, QMessageBox, QPushButton, QTableWidget, QTableWidgetItem,
@@ -42,7 +43,30 @@ FAMILLES = [
 #: Rayon du pseudo-atome qui porte un point critique, en ångströms. Trois fois plus petit qu'un noyau :
 #: un point critique n'est pas un atome, et la vue ne doit pas laisser croire le contraire. Il n'était
 #: pas appliqué du tout, et les points sortaient à la taille d'un hélium.
+def nom_atome(cl: Dict, i: int) -> str:
+    """« 13H » pour le ligand, « 53N ARG394 » pour le site.
+
+    Au niveau du module, et non dans la méthode qui remplit le tableau : la ligne d'état et le
+    tableau doivent nommer un atome de la même façon, et deux copies d'une même règle finissent
+    toujours par diverger.
+    """
+    els = list(cl["els"])
+    lig = np.asarray(cl["is_ligand"], bool)
+    lab = list(cl.get("labels") or [])
+    el = els[i]
+    if lig[i]:
+        return "%d%s" % (i + 1, el)
+    mots = str(lab[i]).split() if i < len(lab) else []
+    res = mots[1].split(":")[0] if len(mots) > 1 else ""
+    return "%d%s %s" % (i + 1, el, res) if res else "%d%s" % (i + 1, el)
+
+
 R_CP = 0.11
+
+#: Couleur du point critique désigné. Volontairement hors de la palette des types (rouge, orange,
+#: bleu, gris) : s'il reprenait l'une d'elles, on ne saurait pas si la bille est mise en avant ou
+#: si elle est simplement d'un autre type.
+CP_ACTIF = (255, 0, 220)
 
 #: Rayon de la pastille qui porte le nom d'un résidu. Grosse exprès : c'est un repère, pas un atome, et
 #: on doit la reconnaître comme telle au premier coup d'œil.
@@ -119,7 +143,7 @@ def classer_cps(job):
     return out
 
 
-def molecule_du_graphe(job: Dict, montre: Dict, caches=None) -> Molecule:
+def molecule_du_graphe(job: Dict, montre: Dict, caches=None, actif: Optional[int] = None) -> Molecule:
     """Bâtit une molécule ordinaire qui REPRÉSENTE le graphe QTAIM.
 
     Les noyaux sont de vrais atomes, pour que le moteur leur donne leurs rayons et leurs liaisons. Les
@@ -186,6 +210,13 @@ def molecule_du_graphe(job: Dict, montre: Dict, caches=None) -> Molecule:
         a = Atom(el="He", x=float(p[0]), y=float(p[1]), z=float(p[2]))
         a.col3 = CP_COLORS.get(cp.kind, (120, 120, 120))
         a.r3 = R_CP
+        if actif is not None and n == int(actif):
+            # LE POINT DÉSIGNÉ SE VOIT. Un tableau de deux cents lignes ne sert à rien si la ligne
+            # qu'on lit ne se retrouve pas dans la vue : on la cherche parmi des dizaines de billes
+            # identiques, et on renonce. Le point désigné est donc trois fois plus gros et porte une
+            # couleur qu'aucun type de point critique n'emploie.
+            a.r3 = R_CP * 3.0
+            a.col3 = CP_ACTIF
         pos_cp[n] = len(m.atoms)
         m.atoms.append(a)
     if montre.get("contacts", True):
@@ -198,6 +229,7 @@ def molecule_du_graphe(job: Dict, montre: Dict, caches=None) -> Molecule:
                 m.bonds.append(Bond(a=pos_cp[n], b=index[b], order=1))
             else:
                 m.bonds.append(Bond(a=index[a], b=index[b], order=1))
+    m.pos_cp = pos_cp
     m.numeros = numeros
     m.numeros_atomes = [(i + 1, P[i]) for i in index] if montre.get("num_atomes", False) else []
     m.residus = []
@@ -455,7 +487,11 @@ class Graphe3D(QWidget):
         self.table.setMinimumHeight(300)
         self.table.setStyleSheet("QTableWidget{font-size:12px}")
         self.caches = set()
+        self.cp_actif = -1
+        self._appui = None
+        self._sig_cam = None
         self.table.itemChanged.connect(self._case_changee)
+        self.table.itemSelectionChanged.connect(self._ligne_choisie)
         gauche.addWidget(QLabel("<b>Points critiques</b> — contacts ligand–site en premier"))
         gauche.addWidget(self.table, 1)
         self.b_angle = QPushButton("Refaire la figure 2D sous cet angle")
@@ -478,11 +514,25 @@ class Graphe3D(QWidget):
         gauche.addWidget(self.etat)
         boite = QWidget()
         boite.setLayout(gauche)
-        boite.setFixedWidth(330)
-        lay.addWidget(boite)
+        # UN SÉPARATEUR, PAS UNE LARGEUR FIGÉE. À 330 pixels imposés, les sept colonnes du tableau ne
+        # tenaient jamais : il était coupé dès l'ouverture, et le passage en grand écran puis le
+        # retour laissaient une disposition de travers dont rien ne permettait de sortir. Avec un
+        # séparateur, la largeur est celle qu'on veut, et elle survit aux changements de taille.
+        from PySide6.QtWidgets import QSplitter, QScrollArea
+        self.separateur = QSplitter(Qt.Horizontal, self)
+        zone = QScrollArea()
+        zone.setWidgetResizable(True)
+        zone.setWidget(boite)
+        zone.setMinimumWidth(300)
+        self.separateur.addWidget(zone)
         from lilian.ui.view3d import View3D
         self.vue = View3D(QColor(255, 255, 255))
-        lay.addWidget(self.vue, 1)
+        self.separateur.addWidget(self.vue)
+        self.separateur.setStretchFactor(0, 0)
+        self.separateur.setStretchFactor(1, 1)
+        # Assez large pour que les sept colonnes tiennent sans être coupées ; déplaçable ensuite.
+        self.separateur.setSizes([560, 940])
+        lay.addWidget(self.separateur, 1)
         self.etiquettes = Etiquettes(self.vue, self.vue)
         self.etiquettes.setGeometry(self.vue.rect())
         self.vue.installEventFilter(self)
@@ -493,15 +543,156 @@ class Graphe3D(QWidget):
         else:
             self._refaire()
 
+    def showEvent(self, ev):
+        """Recadre UNE FOIS que la vue a sa vraie taille.
+
+        Le premier cadrage se fait dans le constructeur, quand la vue n'a pas encore été disposée :
+        sa taille y est celle que Qt lui donne par défaut, pas celle qu'elle aura. La caméra étant
+        ensuite conservée d'une reconstruction à l'autre — pour ne pas perdre l'angle à chaque case
+        cochée — ce mauvais cadrage ne se corrigeait jamais, et la molécule restait minuscule dans
+        un grand vide. On refait donc le cadrage au premier affichage, et une seule fois.
+        """
+        super().showEvent(ev)
+        if not getattr(self, "_cadre_fait", False) and self.job is not None:
+            self._cadre_fait = True
+            QTimer.singleShot(0, self._recadrer_une_fois)
+
+    def _recadrer_une_fois(self):
+        self._vu_une_fois = False
+        self._refaire()
+
     def eventFilter(self, obj, ev):
-        """Le calque des noms suit la taille de la vue, et se repeint quand elle tourne."""
+        """Le calque des noms suit la vue, et un clic sur un point critique le désigne.
+
+        Ce filtre NE CONSOMME RIEN : il rend toujours False, et la vue reçoit tous ses événements
+        comme avant. C'est la condition pour ajouter la désignation sans toucher au moteur 3D — un
+        clic sans déplacement ne fait de toute façon pas tourner la vue, il n'y a donc rien à lui
+        retirer. On observe l'appui, puis le relâchement, et on tranche sur la distance parcourue.
+        """
         from PySide6.QtCore import QEvent
         if obj is self.vue:
             if ev.type() == QEvent.Resize:
                 self.etiquettes.setGeometry(self.vue.rect())
+                self._sig_cam = None
             if ev.type() in (QEvent.Paint, QEvent.Resize):
-                self.etiquettes.update()
+                # LE CALQUE NE SE REPEINT QUE SI LA CAMÉRA A BOUGÉ.
+                #
+                # C'ÉTAIT LA CAUSE DU RALENTISSEMENT. Le calque est un enfant translucide de la vue :
+                # le repeindre oblige Qt à repeindre la vue dessous, ce qui produit un nouvel
+                # événement Paint, qui redemandait un repeint du calque. La boucle tournait à la
+                # vitesse de la machine — mesuré ici : 119 repeintures en deux secondes alors que
+                # personne ne touchait à rien, et sur une vue de deux cent cinquante sphères avec un
+                # vrai contexte graphique, cela consomme tout. Masquer des atomes n'y changeait rien :
+                # cela rendait seulement chaque tour moins cher.
+                #
+                # Une signature de la caméra et de la taille suffit à trancher : si rien n'a bougé,
+                # le calque est déjà juste, et il n'y a aucune raison de le refaire.
+                sig = self._signature_camera()
+                if sig != getattr(self, "_sig_cam", None):
+                    self._sig_cam = sig
+                    self.etiquettes.update()
+            if ev.type() == QEvent.MouseButtonPress:
+                self._appui = ev.position()
+            elif ev.type() == QEvent.MouseButtonRelease and self._appui is not None:
+                d = ev.position() - self._appui
+                self._appui = None
+                if math.hypot(d.x(), d.y()) <= 4.0:
+                    n = self.cp_sous_le_curseur(ev.position())
+                    if n >= 0:
+                        self.designer_cp(n)
         return False
+
+    def _signature_camera(self):
+        """Ce dont dépend la position des étiquettes à l'écran, et rien d'autre."""
+        cam = self.vue.cam
+        # `angles`, et non `rot` : c'est le nom que porte l'orientation dans la caméra. Avec le
+        # mauvais nom, la signature ignorait la rotation — les étiquettes seraient restées sur place
+        # pendant qu'on tourne la molécule, ce qui est pire que la boucle qu'on vient d'enlever.
+        return (tuple(float(x) for x in getattr(cam, "angles", ())),
+                float(getattr(cam, "zoom", 0.0)), tuple(np.asarray(cam.pan, float).ravel().tolist()),
+                tuple(np.asarray(cam.center, float).ravel().tolist()),
+                float(getattr(cam, "persp", 0.0)), self.vue.width(), self.vue.height())
+
+    def cp_sous_le_curseur(self, pos) -> int:
+        """Numéro du point critique visible le plus proche du curseur, ou −1.
+
+        On ne compare qu'aux points RÉELLEMENT AFFICHÉS : les filtres en masquent une partie, et
+        désigner un point invisible laisserait l'utilisateur devant une ligne de tableau mise en
+        avant sans rien voir bouger dans la vue.
+        """
+        mol = getattr(self.vue, "mol", None)
+        pos_cp = getattr(mol, "pos_cp", None) if mol is not None else None
+        if not pos_cp:
+            return -1
+        nums = sorted(pos_cp)
+        pts = np.array([[mol.atoms[pos_cp[n]].x, mol.atoms[pos_cp[n]].y, mol.atoms[pos_cp[n]].z]
+                        for n in nums], float)
+        s, z, _k = self.vue.cam.project(pts, self.vue.width() / 2.0, self.vue.height() / 2.0)
+        best, bd = -1, 16.0
+        for idx, n in enumerate(nums):
+            d = math.hypot(float(s[idx][0]) - pos.x(), float(s[idx][1]) - pos.y())
+            # À égalité de distance à l'écran, le point le plus PROCHE DE L'ŒIL l'emporte : c'est
+            # celui qu'on croit cliquer, les autres étant derrière lui.
+            if d < bd or (d < 16.0 and best >= 0 and d < bd + 3.0 and z[idx] < z[nums.index(best)]):
+                best, bd = n, min(bd, d)
+        return best
+
+    def designer_cp(self, n: int, depuis_table: bool = False):
+        """Met un point critique en avant, dans la vue ET dans le tableau.
+
+        Les deux sens passent par ici, ce qui garantit qu'ils ne peuvent pas diverger : désigner
+        depuis la vue sélectionne la ligne, désigner depuis la ligne grossit la bille.
+        """
+        n = int(n)
+        if n == self.cp_actif and not depuis_table:
+            return
+        self.cp_actif = n
+        # LA SÉLECTION VIENT APRÈS LA RECONSTRUCTION. `_refaire` vide le tableau et le remplit à
+        # nouveau : une ligne sélectionnée avant disparaît avec l'ancien contenu, et le clic en 3D
+        # mettait bien la bille en avant sans que la ligne correspondante soit jamais désignée.
+        self._refaire()
+        if not depuis_table and not self._selectionner_ligne(n):
+            self.etat.setText(
+                "Le point critique n° %d n'est pas dans le tableau : il est écarté par l'un des "
+                "filtres cochés à gauche. Remets le filtre correspondant pour le voir listé." % (n + 1))
+            return
+        d = {x["n"]: x for x in classer_cps(self.job)}.get(n)
+        if d is not None:
+            cp = d["cp"]
+            self.etat.setText(
+                "Point critique n° %d — %s · %s · ρ = %.4f · ∇²ρ = %+.4f · E ≈ %.2f kcal/mol"
+                % (n + 1, cp.kind, " · ".join(nom_atome(self.job["cluster"], i)
+                                              for i in d["atomes"]),
+                   cp.rho, cp.lap, 0.5 * float(cp.v_pot) * HARTREE_KCAL))
+
+    def _selectionner_ligne(self, n: int) -> bool:
+        """Sélectionne la ligne de ce point critique et l'amène sous les yeux. Rend False s'il n'y est pas."""
+        self._remplissage = True
+        try:
+            for ligne in range(self.table.rowCount()):
+                it = self.table.item(ligne, 0)
+                if it is not None and it.data(Qt.UserRole) == n:
+                    self.table.selectRow(ligne)
+                    self.table.scrollToItem(self.table.item(ligne, 1),
+                                            QAbstractItemView.PositionAtCenter)
+                    return True
+            return False
+        finally:
+            self._remplissage = False
+
+    def _ligne_choisie(self):
+        """Une ligne sélectionnée désigne son point critique dans la vue."""
+        if self._remplissage:
+            return
+        ligne = self.table.currentRow()
+        if not (0 <= ligne < self.table.rowCount()):
+            return
+        it = self.table.item(ligne, 0)
+        if it is None:
+            return
+        n = it.data(Qt.UserRole)
+        if n is not None:
+            self.designer_cp(int(n), depuis_table=True)
 
     # ------------------------------------------------------------------ interne
     def _montre(self) -> Dict:
@@ -539,14 +730,6 @@ class Graphe3D(QWidget):
         lig = np.asarray(cl["is_ligand"], bool)
         lab = list(cl.get("labels") or [])
 
-        def nom_atome(i):
-            el = els[i]
-            if lig[i]:
-                return "%d%s" % (i + 1, el)
-            mots = str(lab[i]).split() if i < len(lab) else []
-            res = mots[1].split(":")[0] if len(mots) > 1 else ""
-            return "%d%s %s" % (i + 1, el, res) if res else "%d%s" % (i + 1, el)
-
         visibles = {n for n, _x, _c in (getattr(self.vue.mol, "numeros", None) or [])} \
             if False else None
         self._remplissage = True
@@ -572,7 +755,7 @@ class Graphe3D(QWidget):
             case.setCheckState(Qt.Unchecked if n in self.caches else Qt.Checked)
             case.setData(Qt.UserRole, n)
             self.table.setItem(ligne, 0, case)
-            noms = " · ".join(nom_atome(i) for i in d["atomes"])
+            noms = " · ".join(nom_atome(cl, i) for i in d["atomes"])
             e = "%.2f" % (0.5 * float(cp.v_pot) * HARTREE_KCAL)
             for col, txt in enumerate((str(n + 1), cp.kind, noms, "%.4f" % cp.rho,
                                        "%+.4f" % cp.lap, e), start=1):
@@ -588,7 +771,8 @@ class Graphe3D(QWidget):
         if self.job is None:
             return
         try:
-            m = molecule_du_graphe(self.job, self._montre(), caches=self.caches)
+            m = molecule_du_graphe(self.job, self._montre(), caches=self.caches,
+                                   actif=(self.cp_actif if self.cp_actif >= 0 else None))
         except Exception as e:
             self.etat.setText("Reconstruction impossible : %s" % e)
             return
@@ -596,13 +780,17 @@ class Graphe3D(QWidget):
         # quand la molécule change — mais ici elle ne change pas, on ne fait qu'en montrer une part
         # différente, et perdre son angle à chaque clic rend le réglage inutilisable.
         cam = self.vue.cam
-        garde = (np.array(cam.rot, copy=True) if hasattr(cam, "rot") else None,
+        # L'ANGLE AUSSI DOIT ÊTRE CONSERVÉ. Ce code lisait `cam.rot`, qui n'existe pas : le test
+        # `hasattr` rendait toujours False, l'orientation n'était jamais reprise, et la vue
+        # retrouvait son angle par défaut à chaque case cochée. On ne s'en apercevait pas tout de
+        # suite parce que le zoom et le centrage, eux, étaient bien repris. L'orientation s'appelle
+        # `angles`.
+        garde = (list(getattr(cam, "angles", [0.0, 0.0, 0.0])),
                  float(cam.zoom), tuple(cam.pan), np.array(cam.center, copy=True), float(cam.persp))
         self.vue.set_molecule(m)
         if self._vu_une_fois:
             try:
-                if garde[0] is not None:
-                    cam.rot = garde[0]
+                cam.angles = list(garde[0])
                 cam.zoom, cam.pan = garde[1], list(garde[2])
                 cam.center, cam.persp = garde[3], garde[4]
             except Exception:
