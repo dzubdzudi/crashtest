@@ -137,6 +137,49 @@ class MdSettings:
     extra_restraints: List[Tuple[int, int, float, float]] = field(default_factory=list)
 
 
+#: De quoi dépend CHAQUE étape, et d'elle seule. Les dépendances s'additionnent : une étape hérite
+#: de tout ce dont dépendaient celles qui la précèdent, puisqu'elle part de leur résultat.
+#:
+#: POURQUOI CETTE LISTE EXISTE. Une étape déjà franchie était comparée à la TOTALITÉ des réglages.
+#: Changer la durée de production — un nombre qui ne concerne qu'une étape pas encore lancée —
+#: faisait donc passer la préparation, la minimisation, le chauffage et l'équilibration en « réglages
+#: changés, relance-les ». Après des heures d'équilibration, c'est une invitation à tout refaire
+#: pour rien. Une étape ne dépend que de ce qui entre dans son calcul.
+DEPEND = {
+    "prep": ("pdb", "ligand_sdf", "ligand_from_editor", "keep_water", "keep_cofactors", "ph",
+             "protein_ff", "water_model", "ligand_ff", "box_padding", "box_shape",
+             "ion_concentration", "constraints", "nonbonded_cutoff",
+             "hydrogen_mass_repartition"),
+    "minimize": ("minimize_steps",),
+    "nvt": ("integrator", "timestep_fs", "temperature", "friction", "seed", "soft_start",
+            "nvt_ps", "extra_restraints"),
+    "npt": ("pressure_bar", "npt_ps"),
+    "production": ("production_ns",),
+    "mmgbsa": ("contact_nm", "hbond_occupancy", "skip_ns"),
+}
+
+#: Réglages qui ne changent AUCUN résultat : ils disent comment observer, pas quoi calculer.
+#: Les ranger ici évite qu'un changement de fréquence de rapport ou de plateforme ne fasse passer
+#: toute la conduite en rouge.
+SANS_EFFET = ("report_ps", "view_frames", "platform", "threads", "watch_blowup", "stage")
+
+
+def reglages_de_l_etape(s, stage: str) -> tuple:
+    """Les réglages dont cette étape dépend vraiment, sous une forme comparable."""
+    try:
+        from dataclasses import asdict
+        d = asdict(s)
+    except Exception:
+        d = {k: v for k, v in vars(s).items() if not k.startswith("_")}
+    ordre = [k for k, _l, _d in STAGES]
+    cles = []
+    for k in ordre:
+        cles += list(DEPEND.get(k, ()))
+        if k == stage:
+            break
+    return tuple(sorted((c, repr(d.get(c))) for c in cles if c not in SANS_EFFET))
+
+
 def default_report_interval(s: MdSettings) -> int:
     return max(1, int(s.report_ps * 1000 / s.timestep_fs))
 
@@ -157,7 +200,7 @@ def run(workdir: Path, job: Dict, log: Callable[[str], None], cancel: Optional[C
     if py is None:
         return {"ok": False, "error": "Python des moteurs absent."}
     if not manager.status().get("openmm"):
-        return {"ok": False, "error": "OpenMM est absent de cette installation (DFT → Moteurs de calcul… pour le détail)."}
+        return {"ok": False, "error": "OpenMM est absent de cette installation (Info → Moteurs pour le détail)."}
     (workdir / "job.json").write_text(json.dumps(job), encoding="utf-8")
     (workdir / "worker.py").write_text(WORKER, encoding="utf-8")
     rf = workdir / "result.json"
@@ -183,10 +226,10 @@ CRASH_CODES = {
     0xC0000005: ("une violation d'accès mémoire dans une bibliothèque native (OpenMM, NumPy ou l'une de "
                  "leurs DLL). Le processus a été arrêté par Windows avant d'avoir pu écrire la moindre "
                  "ligne : c'est pourquoi le journal est muet. Dans l'ordre : relancer « Vérifier "
-                 "l'environnement » ; réinstaller les moteurs (DFT → Moteurs de calcul…), ce qui remet des "
+                 "l'environnement » ; réinstaller les moteurs (Info → Moteurs), ce qui remet des "
                  "DLL cohérentes entre elles ; choisir la plateforme CPU plutôt que CUDA/OpenCL."),
     0xC0000135: ("une DLL nécessaire est introuvable : l'installation des moteurs est incomplète. "
-                 "DFT → Moteurs de calcul… → Réinstaller."),
+                 "Info → Moteurs → Réinstaller."),
     0xC0000142: ("une DLL n'a pas pu s'initialiser, le plus souvent deux versions de la même "
                  "bibliothèque chargées ensemble. Réinstaller les moteurs."),
     0xC00000FD: "débordement de pile : structure trop grande pour la préparation en l'état.",
@@ -226,7 +269,7 @@ MD_REASONS = [
      "le paquet OpenFF, qui paramètre le ligand, n'est pas chargeable. Une dynamique SANS ligand "
      "(case « protéine seule ») fonctionne malgré tout."),
     ("No module named 'openmm'",
-     "OpenMM n'est pas chargeable dans l'environnement des moteurs (DFT → Moteurs de calcul… → Vérifier)."),
+     "OpenMM n'est pas chargeable dans l'environnement des moteurs (Info → Moteurs → Vérifier)."),
     ("No module named 'pdbfixer'", "PDBFixer n'est pas chargeable : impossible de préparer la structure."),
     ("No module named 'mdtraj'", "MDTraj n'est pas chargeable : les analyses de trajectoire sont indisponibles."),
     ("No template found",

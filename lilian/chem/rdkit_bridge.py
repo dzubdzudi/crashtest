@@ -432,10 +432,63 @@ def save_sdf(m: Molecule, path) -> None:
 
 
 # ---------- relaxation globale (le vrai « Relax ») ----------
+def composantes(m: Molecule) -> List[List[int]]:
+    """Indices des atomes groupés par molécule, d'après les liaisons.
+
+    Deux atomes appartiennent à la même molécule s'il existe un chemin de liaisons entre eux. On
+    s'en sert pour optimiser chaque molécule à part : voir `optimize`.
+    """
+    n = len(m.atoms)
+    pere = list(range(n))
+
+    def racine(x: int) -> int:
+        while pere[x] != x:
+            pere[x] = pere[pere[x]]
+            x = pere[x]
+        return x
+
+    for b in m.bonds:
+        if 0 <= b.a < n and 0 <= b.b < n:
+            ra, rb = racine(b.a), racine(b.b)
+            if ra != rb:
+                pere[ra] = rb
+    groupes: dict = {}
+    for i in range(n):
+        groupes.setdefault(racine(i), []).append(i)
+    # Dans l'ordre d'apparition : l'ordre des atomes du dessin est conservé au réassemblage.
+    return [groupes[k] for k in sorted(groupes, key=lambda r: min(groupes[r]))]
+
+
+def _sous_molecule(m: Molecule, idx: List[int]):
+    """Copie d'un fragment, et la table qui ramène ses indices vers ceux d'origine."""
+    import copy
+    vers = {i: k for k, i in enumerate(idx)}
+    sm = Molecule()
+    sm.atoms = [copy.copy(m.atoms[i]) for i in idx]
+    sm.bonds = [Bond(vers[b.a], vers[b.b], b.order, b.stereo, b.lw)
+                for b in m.bonds if b.a in vers and b.b in vers]
+    sm.no_h = getattr(m, "no_h", False)
+    return sm, vers
+
+
 def optimize(m: Molecule, n_conf: int = 16, seed: int = 7, maxits: int = 2000):
     """Relax complet : plusieurs conformères ETKDGv3 depuis le graphe + stéréochimie du 2D, MMFF94 à convergence,
     on garde le plus bas en énergie, puis on le superpose (Kabsch) sur la géométrie actuelle pour que la vue ne saute pas.
     Renvoie (méthode, énergie MMFF en kcal/mol ou None)."""
+    # CHAQUE MOLÉCULE EST OPTIMISÉE À PART, PUIS REMISE OÙ ELLE ÉTAIT.
+    #
+    # C'est indispensable dès qu'il y en a plus d'une. RDKit plonge chaque fragment INDÉPENDAMMENT
+    # et les centre tous sur l'origine : avec trois molécules dans le dessin, on en récupérait trois
+    # superposées au même endroit, chacune juste mais l'ensemble sans aucun sens. La superposition
+    # finale n'y changeait rien, puisqu'elle alignait le paquet entier d'un bloc.
+    #
+    # Traitées une par une, chacune est relaxée pour elle-même puis replacée sur SA position de
+    # départ. Les géométries sont les mêmes qu'avec une molécule seule, et l'arrangement des
+    # molécules entre elles — qui est souvent tout le propos du dessin — est conservé.
+    if HAS_RDKIT and len(m.atoms) > 1:
+        comps = composantes(m)
+        if len(comps) > 1:
+            return _optimiser_fragments(m, comps, n_conf, seed, maxits)
     if HAS_RDKIT and 1 < len(m.atoms) <= 200:
         try:
             mol, heavy, mp = _heavy_mol(m)
@@ -487,6 +540,34 @@ def optimize(m: Molecule, n_conf: int = 16, seed: int = 7, maxits: int = 2000):
         except Exception:
             pass
     return relax(m, maxits=maxits), None
+
+
+def _optimiser_fragments(m: Molecule, comps: List[List[int]], n_conf: int, seed: int, maxits: int):
+    """Optimise chaque molécule séparément et réassemble le dessin.
+
+    L'énergie rendue est la SOMME des énergies des fragments : c'est l'énergie interne du dessin,
+    sans les interactions entre molécules, que le champ de force n'a pas calculées ici. La méthode
+    rendue est celle employée pour le premier fragment qui en a rendu une.
+    """
+    methodes, total, vu_energie = [], 0.0, False
+    atomes: List[Atom] = []
+    liaisons: List[Bond] = []
+    for idx in comps:
+        sm, _vers = _sous_molecule(m, idx)
+        if len(sm.atoms) > 1:
+            meth, e = optimize(sm, n_conf=n_conf, seed=seed, maxits=maxits)
+            methodes.append(meth)
+            if e is not None:
+                total += float(e)
+                vu_energie = True
+        # Un atome seul n'a rien à relaxer : on le garde exactement où il est.
+        base = len(atomes)
+        atomes.extend(sm.atoms)
+        liaisons.extend(Bond(base + b.a, base + b.b, b.order, b.stereo, b.lw) for b in sm.bonds)
+    m.atoms, m.bonds = atomes, liaisons
+    m.no_h = False
+    bonnes = [x for x in methodes if x]
+    return (bonnes[0] if bonnes else "aucune"), (total if vu_energie else None)
 
 
 # ---------- SMILES -> molécule ----------

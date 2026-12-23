@@ -292,6 +292,78 @@ def prune():
     say(f"taille : {before:.2f} Go -> {size_gb(ENV):.2f} Go")
 
 
+def recolter_licences():
+    """Copie les TEXTES de licence hors de l'environnement, AVANT que `prune()` ne les efface.
+
+    L'ordre compte, et c'est tout le sujet de cette fonction. `prune()` supprime `share/doc`,
+    `Library/share/doc` et `Doc` pour gagner de la place — or c'est précisément là que conda
+    dépose les textes de licence. Recenser les licences après l'allègement, comme on le faisait,
+    produisait donc une liste de NOMS de licences sans aucun des textes qu'elles obligent à
+    joindre. Pour smina et Open Babel, sous GPL-2.0, cette obligation n'est pas facultative.
+
+    Les textes sont déposés dans `engines/licenses/<paquet>/`, à côté des moteurs, donc hors de
+    `ENV` : `prune()` ne peut plus les atteindre.
+    """
+    dest = OUT / "licenses"
+    dest.mkdir(parents=True, exist_ok=True)
+    site = ENV / ("Lib/site-packages" if IS_WIN else "lib")
+    racines = [ENV / "share" / "doc", ENV / "Library" / "share" / "doc", ENV / "Doc", site]
+    motifs = ("LICENSE*", "LICENCE*", "COPYING*", "COPYRIGHT*", "NOTICE*", "AUTHORS*")
+    n = 0
+    vus = set()
+
+    # LE CACHE CONDA D'ABORD, C'EST LUI QUI A LES VRAIS TEXTES. conda range le texte de licence de
+    # chaque paquet dans `pkgs/<paquet>/info/licenses/`, et ne le recopie PAS dans l'environnement.
+    # Ce cache est le dossier racine de micromamba (`-r OUT/_mamba`), effacé en fin de compilation :
+    # d'où l'ordre, récolte puis suppression. Sans ce bloc, les paquets conda — smina et Open Babel
+    # compris, les deux qui sont sous GPL-2.0 — n'apportaient aucun texte de licence.
+    cache = OUT / "_mamba" / "pkgs"
+    if cache.exists():
+        for paq in sorted(d for d in cache.iterdir() if d.is_dir()):
+            dossier = paq / "info" / "licenses"
+            if not dossier.exists():
+                continue
+            for f in dossier.rglob("*"):
+                if not f.is_file() or f.stat().st_size > 2_000_000:
+                    continue
+                cible = dest / paq.name / f.relative_to(dossier)
+                cible.parent.mkdir(parents=True, exist_ok=True)
+                try:
+                    shutil.copy2(f, cible)
+                    vus.add(cible)
+                    n += 1
+                except OSError:
+                    pass
+        say(f"{n} textes de licence tirés du cache conda")
+    for racine in racines:
+        if not racine.exists():
+            continue
+        for motif in motifs:
+            for f in racine.rglob(motif):
+                if not f.is_file() or f.stat().st_size > 2_000_000:
+                    continue
+                # Le nom du paquet : le premier dossier sous la racine, « .dist-info » retiré.
+                try:
+                    rel = f.relative_to(racine)
+                except ValueError:
+                    continue
+                paquet = (rel.parts[0] if len(rel.parts) > 1 else f.stem)
+                paquet = paquet.replace(".dist-info", "").replace(".egg-info", "")
+                cible = dest / paquet / f.name
+                if cible in vus:
+                    continue
+                cible.parent.mkdir(parents=True, exist_ok=True)
+                try:
+                    shutil.copy2(f, cible)
+                    vus.add(cible)
+                    n += 1
+                except OSError:
+                    pass
+    say(f"{n} textes de licence recueillis dans engines/licenses/")
+    note("textes de licence", n > 0, f"{n} fichiers", required=False)
+    return n
+
+
 def licences():
     rows = []
     for j in sorted((ENV / "conda-meta").glob("*.json")):
@@ -305,11 +377,31 @@ def licences():
     (OUT / "THIRD_PARTY.tsv").write_text("nom\tversion\tlicence\tsource\n" + "\n".join(rows) + "\n" +
                                          "\n".join(f"{l.split('==')[0]}\t{l.split('==')[-1]}\tPyPI\t" for l in pips),
                                          encoding="utf-8")
+    # L'EN-TÊTE EST PRODUIT, PAS ÉCRIT À LA MAIN. Il donnait à smina la licence de sa base Vina,
+    # ce qui est faux — smina est sous GPL-2.0 — et cette erreur voyageait dans l'installateur,
+    # c'est-à-dire à l'endroit exact où elle compte. En le tirant de la table SOFTWARE, la même
+    # qu'affiche l'onglet Info et que reprend THIRD-PARTY-LICENSES.md, il ne peut plus diverger.
+    try:
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+        from lilian.changelog import SOFTWARE
+        tete = "\n".join(f"{s.name} : {s.licence}" + (f" — source : {s.source}" if s.source else "")
+                          for s in sorted(SOFTWARE, key=lambda x: x.name.lower()) if s.bundled)
+        forts = ", ".join(s.name for s in SOFTWARE
+                          if "GPL" in s.licence.upper() and "LGPL" not in s.licence.upper()
+                          and "exception" not in s.licence.lower())
+    except Exception as e:                                 # la compilation ne doit pas s'arrêter là
+        tete = f"(table des licences illisible : {e})"
+        forts = "smina, Open Babel"
     (OUT / "THIRD_PARTY_LICENSES.txt").write_text(
         "Logiciels tiers inclus dans Lilian (conda-forge + roues PyPI + exécutable AutoDock Vina).\n"
-        "Chaque paquet reste soumis à sa propre licence ; les sources sont disponibles auprès des projets amont.\n"
-        "AutoDock Vina : Apache-2.0. smina : Apache-2.0 (fork d'AutoDock Vina). xtb : LGPL-3.0.\n"
-        "PySCF : Apache-2.0. OpenMM / PDBFixer : MIT / LGPL. Meeko : LGPL-2.1. RDKit : BSD-3.\n\n"
+        "Le code de Lilian est sous licence MIT. Chaque logiciel ci-dessous reste soumis à SA licence.\n"
+        "Les textes de licence sont dans le dossier « licenses » à côté de ce fichier.\n\n"
+        f"Composants sous copyleft fort (GPL-2.0) : {forts}.\n"
+        "Pour ceux-là, la licence exige que celui qui redistribue un binaire fournisse aussi le code\n"
+        "source correspondant, ou une offre écrite de le fournir. Les adresses sont indiquées ci-dessous.\n"
+        "Lilian ne lie aucun de ces composants : elle les exécute dans des processus séparés.\n\n"
+        "=== LICENCES DÉCLARÉES ===\n" + tete + "\n\n"
+        "=== PAQUETS CONDA INSTALLÉS ===\n"
         + "\n".join(rows) + "\n\nPaquets PyPI :\n" + "\n".join(pips), encoding="utf-8")
     say(len(rows), "paquets conda,", len(pips), "paquets PyPI recensés")
 
@@ -333,6 +425,9 @@ if __name__ == "__main__":
         binaries()
         check_imports()
         verify()
+        # ORDRE IMPOSÉ : la récolte lit le cache conda (_mamba/pkgs) et share/doc. Le premier est
+        # effacé juste après, le second par prune(). Déplacer cette ligne vide le dossier licenses.
+        recolter_licences()
         shutil.rmtree(OUT / "_mamba", ignore_errors=True)
         prune()
         check_imports()                                   # on vérifie À NOUVEAU après allègement

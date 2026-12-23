@@ -21,10 +21,41 @@ KINDS = {"dft": ("DFT", (40, 110, 230)), "dock": ("Dock", (60, 180, 75)), "md": 
          "screen": ("Screening", (240, 150, 30))}
 
 
+#: Dossier des copies de travail. Posé par l'interface au démarrage ; sans lui, on retombe sur le
+#: dossier du projet, ce qui reste correct mais met les copies à côté des fichiers de l'utilisateur.
+DOSSIER_TRAVAIL: Optional[Path] = None
+
+
+def poser_dossier_travail(d):
+    global DOSSIER_TRAVAIL
+    DOSSIER_TRAVAIL = Path(d)
+    DOSSIER_TRAVAIL.mkdir(parents=True, exist_ok=True)
+
+
 class LilianProject:
-    def __init__(self, path: Path, db: sqlite3.Connection):
+    """Un projet ouvert travaille sur une COPIE, et n'écrit dans le fichier qu'à la sauvegarde.
+
+    POURQUOI. Chaque opération validait directement dans le .lilian : ouvrir un projet, supprimer des
+    sessions et quitter sans sauvegarder suffisait à les perdre pour de bon, puisque la suppression
+    était déjà écrite. « Quitter sans sauvegarder » ne voulait rien dire.
+
+    L'inverse — ne rien écrire avant la sauvegarde — serait pire : un calcul de quatre heures
+    disparaîtrait au moindre incident. La copie de travail répond aux deux : elle reçoit tout
+    immédiatement, donc rien ne se perd en cours de route, et le fichier de l'utilisateur ne change
+    qu'au moment où il le demande. Elle survit aussi à un arrêt brutal, ce qui permet de proposer la
+    récupération au démarrage suivant.
+
+    Les gros fichiers (trajectoires, poses, figures) continuent d'aller dans le dossier voisin du
+    VRAI projet, et non à côté de la copie : ce sont eux qu'on ne peut pas se permettre de perdre, et
+    les y écrire tout de suite est la seule façon de les garder quoi qu'il arrive.
+    """
+
+    def __init__(self, path: Path, db: sqlite3.Connection, travail: Optional[Path] = None):
         self.path = Path(path)
         self.db = db
+        self.travail = Path(travail) if travail else None
+        self._sale = False
+        self._compteur = 0
 
     # ------------------------------------------------------------ création / ouverture
     @classmethod
@@ -42,6 +73,12 @@ class LilianProject:
         p.set_meta("format", "2")
         p._migrate()
         p.add_session("Session 1")
+        # CRÉER N'EST PAS MODIFIER. Le projet vient d'être écrit sur le disque, tel qu'il est : il
+        # n'y a rien à sauvegarder tant que l'utilisateur n'a rien fait. Sans cette remise à zéro,
+        # Lilian demandait « veux-tu enregistrer ? » en quittant juste après le démarrage, alors
+        # que personne n'avait touché à rien — une question qui n'appelle aucune réponse utile et
+        # qui apprend à répondre sans lire.
+        p._sale = False
         return p
 
     # Colonnes ajoutées après coup : une session garde son brouillon (la molécule affichée) comme un onglet de navigateur.
@@ -56,24 +93,141 @@ class LilianProject:
         self.db.commit()
 
     @classmethod
-    def open(cls, path) -> "LilianProject":
+    def open(cls, path, copie_de_travail: bool = True) -> "LilianProject":
         path = Path(path)
         if not path.exists():
             raise FileNotFoundError(f"Projet introuvable : {path}")
-        db = sqlite3.connect(str(path))
+        travail = None
+        a_ouvrir = path
+        if copie_de_travail:
+            travail = cls._chemin_de_travail(path)
+            shutil.copy2(path, travail)
+            a_ouvrir = travail
+        db = sqlite3.connect(str(a_ouvrir))
         db.row_factory = sqlite3.Row
         try:
             db.executescript(SCHEMA)
             db.execute("SELECT 1 FROM meta LIMIT 1")
         except sqlite3.DatabaseError as e:
             raise ValueError("Ce fichier n'est pas un projet Lilian valide") from e
-        p = cls(path, db)
+        p = cls(path, db, travail)
         p._migrate()
+        p._sale = False
         return p
 
-    def commit(self):
-        """Force l'écriture sur le disque. Chaque opération valide déjà, mais « Enregistrer » doit être explicite."""
+    @classmethod
+    def recuperer(cls, path) -> "LilianProject":
+        """Ouvre une copie de travail laissée par une séance interrompue, sans toucher au fichier.
+
+        On n'écrase pas le fichier au passage : l'utilisateur regarde ce qu'il récupère et décide
+        ensuite d'enregistrer ou non. Récupérer ne doit jamais être un geste risqué.
+        """
+        path = Path(path)
+        travail = cls._chemin_de_travail(path)
+        if not travail.exists():
+            return cls.open(path)
+        db = sqlite3.connect(str(travail))
+        db.row_factory = sqlite3.Row
+        db.executescript(SCHEMA)
+        p = cls(path, db, travail)
+        p._migrate()
+        p._sale = True                     # il y a forcément quelque chose à enregistrer
+        return p
+
+    @staticmethod
+    def _chemin_de_travail(path: Path) -> Path:
+        """Nom de la copie de travail : stable pour un projet donné, pour pouvoir la retrouver."""
+        import hashlib
+        base = DOSSIER_TRAVAIL or Path(path).parent
+        Path(base).mkdir(parents=True, exist_ok=True)
+        empreinte = hashlib.sha1(str(Path(path).resolve()).encode("utf-8")).hexdigest()[:12]
+        return Path(base) / ("travail-%s-%s" % (empreinte, Path(path).name))
+
+    @classmethod
+    def copie_a_recuperer(cls, path) -> Optional[Path]:
+        """Copie de travail restée d'une session qui ne s'est pas terminée normalement.
+
+        Elle n'existe que si Lilian s'est arrêté sans passer par la fermeture : son contenu est donc
+        plus récent que le fichier, et c'est exactement ce qu'on veut récupérer après un plantage.
+        """
+        q = cls._chemin_de_travail(Path(path))
+        if not q.exists():
+            return None
+        try:
+            if q.stat().st_mtime <= Path(path).stat().st_mtime + 1.0:
+                return None                 # pas plus récente : rien à récupérer
+        except OSError:
+            return None
+        return q
+
+    # ------------------------------------------------------------ sauvegarde
+    @property
+    def modifie(self) -> bool:
+        """Y a-t-il des changements que le fichier de l'utilisateur ne contient pas encore ?"""
+        return bool(self._sale)
+
+    def _valider(self):
+        """Écrit dans la copie de travail ET note qu'il y a quelque chose à sauvegarder.
+
+        TOUTES les écritures passent ici, et c'est voulu : marquer le projet modifié dans chaque
+        méthode séparément, c'est oublier la prochaine qu'on ajoutera, et l'oubli ne se voit pas —
+        il se traduit par une fermeture silencieuse qui ne propose pas de sauvegarder.
+        """
+        self._sale = True
+        self._compteur += 1
         self.db.commit()
+
+    def commit(self):
+        """Écrit dans la copie de travail. Ne touche pas au fichier de l'utilisateur."""
+        self.db.commit()
+
+    def enregistrer(self) -> Path:
+        """Recopie la copie de travail par-dessus le fichier de l'utilisateur.
+
+        L'écriture passe par un fichier temporaire puis un remplacement atomique : une coupure de
+        courant au milieu laisse l'ancien fichier intact plutôt qu'un projet à moitié écrit.
+        """
+        self.db.commit()
+        if self.travail is not None and self.travail != self.path:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self.path.with_name(self.path.name + ".ecriture")
+            shutil.copy2(self.travail, tmp)
+            tmp.replace(self.path)
+        self._sale = False
+        return self.path
+
+    def abandonner(self):
+        """Ferme sans rien reporter. Le fichier de l'utilisateur reste tel qu'il était."""
+        try:
+            self.db.commit()
+            self.db.close()
+        except Exception:
+            pass
+        self.oublier_la_copie()
+
+    def oublier_la_copie(self):
+        if self.travail is not None and self.travail != self.path:
+            for suffixe in ("", "-wal", "-shm"):
+                q = Path(str(self.travail) + suffixe)
+                try:
+                    q.unlink()
+                except OSError:
+                    pass
+
+    def dossiers_orphelins(self) -> List[str]:
+        """Dossiers de calcul écrits depuis l'ouverture et que le fichier ne référencera pas.
+
+        Les résultats lourds sont écrits tout de suite, donc ils restent sur le disque même si l'on
+        abandonne les modifications. Plutôt que de les effacer — ce serait perdre des heures de
+        calcul sur un clic — on dit où ils sont.
+        """
+        gardes = set()
+        for r in self.db.execute("SELECT folder FROM results WHERE folder != ''").fetchall():
+            gardes.add(str(r["folder"]).split("/")[0].split("\\")[0])
+        racine = self.files_dir / "runs"
+        if not racine.exists():
+            return []
+        return sorted(str(d) for d in racine.iterdir() if d.is_dir() and d.name not in gardes)
 
     def close(self):
         self.db.commit()
@@ -82,7 +236,7 @@ class LilianProject:
     # ------------------------------------------------------------ méta
     def set_meta(self, key: str, value: str):
         self.db.execute("INSERT OR REPLACE INTO meta(key, value) VALUES(?, ?)", (key, value))
-        self.db.commit()
+        self._valider()
 
     def meta(self, key: str, default: str = "") -> str:
         r = self.db.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
@@ -105,18 +259,18 @@ class LilianProject:
     def add_session(self, name: Optional[str] = None) -> int:
         n = self.db.execute("SELECT COUNT(*) c FROM sessions").fetchone()["c"]
         cur = self.db.execute("INSERT INTO sessions(name, pos) VALUES(?, ?)", (name or f"Session {n + 1}", n))
-        self.db.commit()
+        self._valider()
         return cur.lastrowid
 
     def rename_session(self, sid: int, name: str):
         self.db.execute("UPDATE sessions SET name=? WHERE id=?", (name.strip() or "Session", sid))
-        self.db.commit()
+        self._valider()
 
     def delete_session(self, sid: int):
         self.db.execute("DELETE FROM molecules WHERE session_id=?", (sid,))
         self.db.execute("DELETE FROM results WHERE session_id=?", (sid,))
         self.db.execute("DELETE FROM sessions WHERE id=?", (sid,))
-        self.db.commit()
+        self._valider()
 
     def session(self, sid: int):
         return self.db.execute("SELECT * FROM sessions WHERE id=?", (sid,)).fetchone()
@@ -125,7 +279,7 @@ class LilianProject:
         """Enregistre la molécule affichée d'une session (son « onglet ») : elle revient telle quelle à la réouverture."""
         self.db.execute("UPDATE sessions SET draft=?, draft_fmt=?, current_mol=? WHERE id=?",
                         (text, fmt, current_mol, sid))
-        self.db.commit()
+        self._valider()
 
     def draft(self, sid: int):
         r = self.session(sid)
@@ -141,7 +295,7 @@ class LilianProject:
 
     def clear_draft(self, sid: int):
         self.db.execute("UPDATE sessions SET draft=NULL, draft_fmt=NULL, current_mol=NULL WHERE id=?", (sid,))
-        self.db.commit()
+        self._valider()
 
     # ------------------------------------------------------------ molécules
     def molecules(self, sid: int) -> List[sqlite3.Row]:
@@ -151,11 +305,11 @@ class LilianProject:
         now = time.strftime("%Y-%m-%d %H:%M:%S")
         if mol_id:
             self.db.execute("UPDATE molecules SET name=?, fmt=?, data=?, created=? WHERE id=?", (name, fmt, text, now, mol_id))
-            self.db.commit()
+            self._valider()
             return mol_id
         cur = self.db.execute("INSERT INTO molecules(session_id, name, fmt, data, created) VALUES(?,?,?,?,?)",
                               (sid, name, fmt, text, now))
-        self.db.commit()
+        self._valider()
         return cur.lastrowid
 
     def load_molecule(self, mol_id: int):
@@ -164,10 +318,11 @@ class LilianProject:
 
     def delete_molecule(self, mol_id: int):
         self.db.execute("DELETE FROM molecules WHERE id=?", (mol_id,))
-        self.db.commit()
+        self._valider()
 
     # ------------------------------------------------------------ résultats
     def add_result(self, sid: int, kind: str, title: str, params: Dict, summary: Dict, code: str = "", folder: str = "") -> int:
+        folder = self.chemin_relatif(folder) if folder else ""
         rel = ""
         if folder:
             try:
@@ -178,7 +333,7 @@ class LilianProject:
             "INSERT INTO results(session_id, kind, title, created, params, summary, code, folder) VALUES(?,?,?,?,?,?,?,?)",
             (sid, kind, title, time.strftime("%Y-%m-%d %H:%M:%S"), json.dumps(params, default=str, ensure_ascii=False),
              json.dumps(summary, default=str, ensure_ascii=False), code, rel))
-        self.db.commit()
+        self._valider()
         return cur.lastrowid
 
     def results(self, sid: int) -> List[Dict]:
@@ -191,14 +346,35 @@ class LilianProject:
         return out
 
     def result_folder(self, row: Dict) -> Optional[Path]:
+        """Dossier d'un résultat, résolu RELATIVEMENT AU DOSSIER DES FICHIERS.
+
+        Il était résolu par rapport au dossier du projet, alors que les chemins sont enregistrés
+        relativement à « <projet>.lilian.files ». Le chemin rendu désignait donc un dossier d'un
+        niveau trop haut, qui n'existe pas : un résultat parfaitement présent sur le disque était
+        déclaré introuvable.
+        """
         if not row.get("folder"):
             return None
         p = Path(row["folder"])
-        return p if p.is_absolute() else self.path.resolve().parent / p
+        return p if p.is_absolute() else (self.files_dir / p)
+
+    def rename_result(self, rid: int, titre: str):
+        """Change le nom d'un résultat, sans toucher à ce qu'il contient.
+
+        « xtb opt » dit ce qu'on a lancé, pas ce qu'on cherchait. Au bout de vingt calculs dans une
+        session, c'est le nom qu'on s'est donné — « scan 1 », « ESP du cation » — qui permet de
+        retrouver le bon. Seul le titre change : le code de reproductibilité, les paramètres et le
+        dossier restent ce qu'ils sont, et le résultat reste donc relisable à l'identique.
+        """
+        titre = (titre or "").strip()
+        if not titre:
+            return
+        self.db.execute("UPDATE results SET title=? WHERE id=?", (titre, rid))
+        self._valider()
 
     def delete_result(self, rid: int):
         self.db.execute("DELETE FROM results WHERE id=?", (rid,))
-        self.db.commit()
+        self._valider()
 
     def enregistrer_sous(self, dest) -> "LilianProject":
         """Enregistre le projet ailleurs, AVEC son dossier de calculs.
@@ -243,3 +419,26 @@ class LilianProject:
         d = self.files_dir / "runs" / f"{time.strftime('%Y%m%d_%H%M%S')}_{label}"
         d.mkdir(parents=True, exist_ok=True)
         return d
+
+    def chemin_relatif(self, dossier) -> str:
+        """Chemin d'un dossier de calcul tel qu'il doit être ENREGISTRÉ : relatif au projet.
+
+        Il était enregistré en absolu. Un projet déplacé, renommé, ou simplement ouvert depuis un
+        autre ordinateur ne retrouvait donc plus un seul de ses calculs — et « Enregistrer sous »,
+        qui réécrit les chemins, les traitait déjà comme relatifs : les deux moitiés du programme ne
+        s'accordaient pas, et le résultat était qu'un double-clic sur un résultat ne rouvrait rien.
+        """
+        d = Path(dossier)
+        try:
+            return d.resolve().relative_to(self.files_dir.resolve()).as_posix()
+        except (ValueError, OSError):
+            return str(d)
+
+    def chemin_absolu(self, folder: str) -> Optional[Path]:
+        """Le dossier d'un résultat, là où il se trouve MAINTENANT. None s'il a disparu."""
+        if not folder:
+            return None
+        d = Path(folder)
+        if not d.is_absolute():
+            d = self.files_dir / folder
+        return d if d.exists() else None

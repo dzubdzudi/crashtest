@@ -449,7 +449,8 @@ def _frame(p: QPainter, rect: QRectF, extent, title: str, sub: str = "") -> None
                "%.1f Å ↔ %.1f Å dans le plan du contact" % (extent[0], extent[1]))
 
 
-def _atoms_on_plane(p: QPainter, cl: Dict, plane: Dict, rect: QRectF, extent, tol: float = 0.45):
+def _atoms_on_plane(p: QPainter, cl: Dict, plane: Dict, rect: QRectF, extent,
+                    tol: float = 0.45, etiquettes: bool = True):
     """Atomes de la coupe, et le SQUELETTE du ligand projeté derrière eux.
 
     Le dessin ne montrait que les atomes à moins d'un demi-ångström du plan : trois ou quatre ronds
@@ -498,58 +499,83 @@ def _atoms_on_plane(p: QPainter, cl: Dict, plane: Dict, rect: QRectF, extent, to
         p.drawEllipse(pt, r, r)
         p.setPen(QPen((INK if el == "H" else QColor(255, 255, 255)) if proche
                       else QColor(90, 96, 110, 120)))
-        p.drawText(QRectF(pt.x() - 14, pt.y() - 8, 28, 16), Qt.AlignCenter, el)
-        if not proche:
-            p.setFont(_font(8))
-            p.setPen(QPen(QColor(120, 126, 140, 170)))
-            p.drawText(QRectF(pt.x() - 22, pt.y() + 5, 44, 12), Qt.AlignCenter, "%.1f Å" % hors)
-            p.setFont(_font(11, True))
+        if etiquettes:
+            p.drawText(QRectF(pt.x() - 14, pt.y() - 8, 28, 16), Qt.AlignCenter, el)
+            if not proche:
+                p.setFont(_font(8))
+                p.setPen(QPen(QColor(120, 126, 140, 170)))
+                p.drawText(QRectF(pt.x() - 22, pt.y() + 5, 44, 12), Qt.AlignCenter, "%.1f Å" % hors)
+                p.setFont(_font(11, True))
     p.setBrush(Qt.NoBrush)
 
 
 def density_map(md, cl: Dict, plane: Dict, fields: Dict, path: str, scale: float = 1.0,
-                title: str = "Densité électronique", sous: str = "") -> str:
-    """Carte de ρ dans le plan du contact, avec les niveaux usuels en pointillés."""
+                title: str = "Densité électronique", sous: str = "", opts: Optional[Dict] = None) -> str:
+    """Carte de ρ dans le plan du contact, avec les niveaux usuels en pointillés.
+
+    `opts` : bornes de l'échelle, lignes de niveau, atomes, étiquettes, légende — voir
+    `OPTIONS_FIGURES["densite"]`. Les bornes sont le réglage qui compte : la densité d'un contact
+    faible vaut cent fois moins que celle d'une liaison covalente, si bien qu'une échelle réglée sur
+    les liaisons ne montre rien des contacts, qui sont pourtant le sujet de la figure.
+    """
+    o = options_figure("densite", opts)
+    lo, hi = float(o["rho_lo"]), float(o["rho_hi"])
+    if hi <= lo:                            # réglage incohérent : on revient aux bornes usuelles
+        lo, hi = 1e-3, 0.5
     img, p = _canvas(760, 560, scale)
     rect = QRectF(70, 70, 620, 420)
     ext = fields["extent"]
-    _draw_map(p, fields["rho"], ext, rect, lambda v: _log_color(v))
-    _contours(p, fields["rho"], ext, rect, [0.002, 0.01, 0.05, 0.1, 0.2],
-              QColor(40, 44, 54, 150), 0.9, dashed=True)
-    _atoms_on_plane(p, cl, plane, rect, ext)
-    _frame(p, rect, ext, title,
-           "échelle logarithmique ; niveaux 0,002 · 0,01 · 0,05 · 0,1 · 0,2 u.a."
-           + (" · " + sous if sous else ""))
-    _legend_log(p, QRectF(70, 510, 620, 16))
+    _draw_map(p, fields["rho"], ext, rect, lambda v: _log_color(v, lo, hi))
+    niveaux = [n for n in (0.002, 0.01, 0.05, 0.1, 0.2) if lo <= n <= hi]
+    if o["contours"] and niveaux:
+        _contours(p, fields["rho"], ext, rect, niveaux, QColor(40, 44, 54, 150), 0.9, dashed=True)
+    if o["atomes"]:
+        _atoms_on_plane(p, cl, plane, rect, ext, etiquettes=bool(o["etiquettes"]))
+    detail = ("échelle logarithmique de %g à %g u.a." % (lo, hi)
+              + (" ; niveaux " + " · ".join(("%g" % n).replace(".", ",") for n in niveaux)
+                 if o["contours"] and niveaux else ""))
+    _frame(p, rect, ext, title, detail + (" · " + sous if sous else ""))
+    if o["legende"]:
+        _legend_log(p, QRectF(70, 510, 620, 16), lo, hi)
     p.end()
     img.save(path)
     return path
 
 
 def laplacian_map(md, cl: Dict, plane: Dict, fields: Dict, path: str, scale: float = 1.0,
-                  sous: str = "") -> str:
+                  sous: str = "", opts: Optional[Dict] = None) -> str:
     """Carte de ∇²ρ. Le signe est l'information : négatif = charge concentrée (liaison covalente, paire
-    libre), positif = charge déplétée (liaison H, contact ionique)."""
+    libre), positif = charge déplétée (liaison H, contact ionique).
+
+    `opts["lap_lim"]` fixe la borne de l'échelle ; à 0, Lilian la déduit des données comme avant.
+    C'est le réglage décisif de cette carte : trop large, tout paraît neutre ; trop étroite, tout
+    sature. Aucune valeur ne convient à tous les systèmes, et c'est pourquoi elle se règle.
+    """
+    o = options_figure("laplacien", opts)
     img, p = _canvas(760, 560, scale)
     rect = QRectF(70, 70, 620, 420)
     ext = fields["extent"]
     lap = fields["lap"]
-    lim = field_limit(lap, plane, cl, fields)
+    lim = float(o["lap_lim"]) or field_limit(lap, plane, cl, fields)
     _draw_map(p, lap, ext, rect, lambda v: _diverge(v, lim))
-    _contours(p, lap, ext, rect, BADER_LEVELS, QColor(40, 44, 54, 110), 0.7)
-    _contours(p, lap, ext, rect, [0.0], QColor(20, 20, 20, 220), 1.5)
-    _atoms_on_plane(p, cl, plane, rect, ext)
+    if o["contours"]:
+        _contours(p, lap, ext, rect, BADER_LEVELS, QColor(40, 44, 54, 110), 0.7)
+    if o["zero"]:
+        _contours(p, lap, ext, rect, [0.0], QColor(20, 20, 20, 220), 1.5)
+    if o["atomes"]:
+        _atoms_on_plane(p, cl, plane, rect, ext, etiquettes=bool(o["etiquettes"]))
     _frame(p, rect, ext, "Laplacien de la densité ∇²ρ",
-           "rouge : charge concentrée (∇²ρ < 0) · bleu : déplétée (∇²ρ > 0) · niveaux ±2·10ⁿ, ±4·10ⁿ, ±8·10ⁿ"
+           "rouge : charge concentrée (∇²ρ < 0) · bleu : déplétée (∇²ρ > 0) · échelle ±%g u.a." % lim
            + (" · " + sous if sous else ""))
-    _legend_div(p, QRectF(70, 510, 620, 16), lim, "u.a.")
+    if o["legende"]:
+        _legend_div(p, QRectF(70, 510, 620, 16), lim, "u.a.")
     p.end()
     img.save(path)
     return path
 
 
 def deformation_map(md, cl: Dict, plane: Dict, fields: Dict, path: str, basis: str = "",
-                    scale: float = 1.0) -> str:
+                    scale: float = 1.0, opts: Optional[Dict] = None) -> str:
     """Densité de déformation : ρ(molécule) − Σ ρ(atomes libres), dans le même plan.
 
     Elle montre ce que la liaison a DÉPLACÉ, et non ce qui est là : c'est la figure qui répond à « où
@@ -566,13 +592,18 @@ def deformation_map(md, cl: Dict, plane: Dict, fields: Dict, path: str, basis: s
     # Un masque de 0,3 Å laisse passer la queue du pic nucléaire, qui vaut dix fois la déformation de
     # valence : l'échelle serait fixée par le cœur des atomes et la figure ne montrerait plus rien de la
     # liaison. À 0,5 Å on ne garde que la zone de valence, la seule que cette carte sert à lire.
-    lim = field_limit(diff, plane, cl, fields, skin=0.5)
+    o = options_figure("deformation", opts)
+    lim = float(o["def_lim"]) or field_limit(diff, plane, cl, fields, skin=0.5)
     _draw_map(p, diff, ext, rect, lambda v: _diverge(-v, lim))
-    _contours(p, diff, ext, rect, [0.0], QColor(30, 30, 30, 170), 1.2)
-    _atoms_on_plane(p, cl, plane, rect, ext)
+    if o["contours"]:
+        _contours(p, diff, ext, rect, [0.0], QColor(30, 30, 30, 170), 1.2)
+    if o["atomes"]:
+        _atoms_on_plane(p, cl, plane, rect, ext, etiquettes=bool(o["etiquettes"]))
     _frame(p, rect, ext, "Densité de déformation",
-           "ρ(agrégat) − Σ ρ(atomes libres) · rouge : densité gagnée · bleu : densité perdue")
-    _legend_div(p, QRectF(70, 510, 620, 16), lim, "u.a.", flip=True)
+           "ρ(agrégat) − Σ ρ(atomes libres) · rouge : densité gagnée · bleu : densité perdue "
+           "· échelle ±%g u.a." % lim)
+    if o["legende"]:
+        _legend_div(p, QRectF(70, 510, 620, 16), lim, "u.a.", flip=True)
     p.end()
     img.save(path)
     return path
@@ -616,18 +647,31 @@ def promolecule_density(cl: Dict, plane: Dict, fields: Dict, basis: str = "") ->
     return total.reshape(shape)
 
 
-def _legend_log(p: QPainter, rect: QRectF):
+def _legend_log(p: QPainter, rect: QRectF, lo: float = 1e-3, hi: float = 0.5):
+    """Barre de correspondance couleur / densité.
+
+    Les bornes sont passées : la barre annonçait « 0,001 … 0,5 » en dur, de sorte qu'une carte
+    resserrée sur les contacts faibles se lisait avec une échelle qui n'était pas la sienne — une
+    légende fausse est pire qu'une absence de légende.
+    """
+    l10, h10 = math.log10(max(lo, 1e-12)), math.log10(max(hi, lo * 10))
     for i in range(int(rect.width())):
-        t = i / max(1.0, rect.width() - 1)
-        v = 10 ** (math.log10(1e-3) + t * (math.log10(0.5) - math.log10(1e-3)))
-        p.setPen(QPen(QColor(*_log_color(v))))
+        u = i / max(1.0, rect.width() - 1)
+        v = 10 ** (l10 + u * (h10 - l10))
+        p.setPen(QPen(QColor(*_log_color(v, lo, hi))))
         p.drawLine(QPointF(rect.left() + i, rect.top()), QPointF(rect.left() + i, rect.bottom()))
     p.setBrush(Qt.NoBrush)
     p.setPen(QPen(INK, 1.0))
     p.drawRect(rect)
     p.setFont(_font(10))
-    for t, lab in ((0.0, "0,001"), (0.33, "0,01"), (0.66, "0,1"), (1.0, "0,5")):
-        p.drawText(QRectF(rect.left() + t * rect.width() - 24, rect.bottom() + 2, 48, 14),
+
+    def _ecrit(x: float) -> str:
+        s = ("%g" % float("%.3g" % x)).replace(".", ",")
+        return s
+
+    for u in (0.0, 0.33, 0.66, 1.0):
+        lab = _ecrit(10 ** (l10 + u * (h10 - l10)))
+        p.drawText(QRectF(rect.left() + u * rect.width() - 24, rect.bottom() + 2, 48, 14),
                    Qt.AlignHCenter, lab)
     p.drawText(QRectF(rect.left(), rect.bottom() + 16, rect.width(), 14), Qt.AlignHCenter,
                "ρ (u.a.)")
@@ -725,6 +769,164 @@ GRAPH_OPTIONS = [
 
 #: Tout est montré tant qu'on n'a rien décoché.
 GRAPH_DEFAUT = {k: True for k, _n, _e, _c in GRAPH_OPTIONS}
+
+
+# ===================================================================================================
+#  Réglages de CHAQUE figure
+# ===================================================================================================
+#: Ce que chaque figure accepte comme réglage.
+#:
+#: LE BOUTON « PERSONNALISER » NE CONCERNAIT QUE LE GRAPHE. Les huit autres figures ouvraient le même
+#: panneau — familles de points critiques, contacts, résidus — qui ne veut rien dire pour un
+#: diagramme NCI ou un graphe en bâtons. On réglait donc une figure en croyant en régler une autre,
+#: et les seules figures qu'on aurait vraiment voulu reprendre (les bornes d'une carte, l'isovaleur
+#: d'une surface, le seuil d'un graphe en bâtons) n'étaient pas réglables du tout.
+#:
+#: Chaque entrée : (clé, libellé, explication, type, défaut, mini, maxi, pas)
+#: Types : "bool" (case à cocher), "float" et "int" (valeur bornée), "choix" (liste, bornes = options).
+OPTIONS_FIGURES: Dict[str, List[Tuple]] = {
+    # Le graphe garde ses familles de points critiques : elles sont déjà dans GRAPH_OPTIONS, reprises
+    # telles quelles pour que le panneau soit construit de la même façon que les autres.
+    "graphe": [(k, n, e, "bool", True, 0, 0, 0) for k, n, e, _c in GRAPH_OPTIONS],
+
+    "densite": [
+        ("rho_lo", "Densité minimale affichée", "Borne basse de l'échelle, en u.a. Monter cette "
+         "valeur efface le fond diffus et ne garde que les zones denses.",
+         "float", 1e-3, 1e-5, 1e-1, 1e-4),
+        ("rho_hi", "Densité maximale affichée", "Borne haute, en u.a. La descendre sature le cœur "
+         "des liaisons et fait ressortir les contacts faibles, qui sont cent fois moins denses.",
+         "float", 0.5, 1e-2, 5.0, 1e-2),
+        ("contours", "Lignes de niveau", "Les niveaux usuels de la littérature, en pointillés.",
+         "bool", True, 0, 0, 0),
+        ("atomes", "Atomes du plan", "Les atomes à moins d'un demi-ångström du plan, en pastilles.",
+         "bool", True, 0, 0, 0),
+        ("etiquettes", "Noms des atomes", "L'élément et le numéro dans la pastille.",
+         "bool", True, 0, 0, 0),
+        ("legende", "Échelle de couleurs", "La barre de correspondance couleur / densité.",
+         "bool", True, 0, 0, 0),
+    ],
+
+    "laplacien": [
+        ("lap_lim", "Borne de l'échelle", "L'échelle va de −borne à +borne, en u.a. Trop large, "
+         "tout paraît neutre ; trop étroite, tout sature. C'est le réglage qui décide de ce qu'on "
+         "voit sur cette carte.", "float", 0.0, 0.0, 5.0, 0.01),
+        ("zero", "Contour ∇²ρ = 0", "La frontière entre charge concentrée et charge déplétée. "
+         "C'est la ligne qui sépare le covalent de l'électrostatique.", "bool", True, 0, 0, 0),
+        ("contours", "Autres lignes de niveau", "Les niveaux intermédiaires.", "bool", True, 0, 0, 0),
+        ("atomes", "Atomes du plan", "", "bool", True, 0, 0, 0),
+        ("etiquettes", "Noms des atomes", "", "bool", True, 0, 0, 0),
+        ("legende", "Échelle de couleurs", "", "bool", True, 0, 0, 0),
+    ],
+
+    "deformation": [
+        ("def_lim", "Borne de l'échelle", "En u.a. 0 laisse Lilian la choisir sur les données.",
+         "float", 0.0, 0.0, 1.0, 0.005),
+        ("contours", "Lignes de niveau", "", "bool", True, 0, 0, 0),
+        ("atomes", "Atomes du plan", "", "bool", True, 0, 0, 0),
+        ("etiquettes", "Noms des atomes", "", "bool", True, 0, 0, 0),
+        ("legende", "Échelle de couleurs", "", "bool", True, 0, 0, 0),
+    ],
+
+    "surface": [
+        ("iso", "Isovaleur", "En u.a. 0,02 est l'ordre de grandeur d'une liaison hydrogène ; "
+         "0,001 donne la surface de van der Waals, bien plus ample.",
+         "float", 0.02, 0.001, 0.30, 0.001),
+        ("step", "Pas de la grille", "En ångströms. Plus fin donne une surface plus lisse et coûte "
+         "le cube du gain : 0,12 Å coûte plus de trois fois 0,18 Å.",
+         "float", 0.18, 0.08, 0.40, 0.01),
+        ("elev", "Élévation", "Angle de vue au-dessus du plan, en degrés.",
+         "float", 18.0, -90.0, 90.0, 1.0),
+        ("azim", "Azimut", "Rotation autour de l'axe vertical, en degrés.",
+         "float", -40.0, -180.0, 180.0, 1.0),
+        ("cps", "Points de liaison d'interface", "Les points critiques des contacts, posés sur la "
+         "surface.", "bool", True, 0, 0, 0),
+        ("residus", "Noms des résidus", "Les acides aminés du site, écrits sur de grosses pastilles "
+         "vertes.", "bool", True, 0, 0, 0),
+        ("legende", "Légende", "", "bool", True, 0, 0, 0),
+    ],
+
+    "barres": [
+        ("n_max", "Nombre de contacts", "Les plus forts d'abord. Au-delà d'une quinzaine, les "
+         "bâtons deviennent des traits.", "int", 14, 3, 40, 1),
+        ("seuil", "Seuil d'énergie", "En kcal/mol : les contacts plus faibles que cela ne sont pas "
+         "tracés. 0 les garde tous.", "float", 0.0, 0.0, 20.0, 0.1),
+        ("valeurs", "Valeurs écrites", "Le nombre au bout de chaque bâton.", "bool", True, 0, 0, 0),
+        ("tri", "Tri", "Par énergie décroissante, ou dans l'ordre des atomes du ligand.",
+         "choix", "energie", ("energie", "ligand"), 0, 0),
+        ("couleur_type", "Couleur par type de contact", "Liaison H, halogène, van der Waals, "
+         "stérique — plutôt qu'une seule couleur.", "bool", True, 0, 0, 0),
+    ],
+
+    "correlation": [
+        ("ajustement", "Droite d'ajustement", "La régression sur les points, avec son coefficient.",
+         "bool", True, 0, 0, 0),
+        ("equation", "Équation et R²", "Écrites dans le coin de la figure.", "bool", True, 0, 0, 0),
+        ("etiquettes", "Noms des contacts", "À côté de chaque point. Utile en dessous d'une "
+         "vingtaine de contacts, illisible au-delà.", "bool", True, 0, 0, 0),
+        ("hbond_seul", "Liaisons hydrogène seules", "La corrélation ρ–E est établie pour les "
+         "liaisons hydrogène ; y mêler des contacts de van der Waals dégrade l'ajustement sans que "
+         "cela veuille dire quoi que ce soit.", "bool", False, 0, 0, 0),
+    ],
+
+    "nci": [
+        ("s_max", "Gradient réduit maximal", "Sans unité. Au-delà de 2, on ne voit plus que le "
+         "nuage de fond ; en dessous de 0,5, les pointes sont coupées.",
+         "float", 2.0, 0.3, 5.0, 0.1),
+        ("rho_max", "Densité maximale", "En u.a. Les interactions non covalentes vivent en dessous "
+         "de 0,05 ; au-delà on entre dans le covalent, qui n'a rien à faire sur ce diagramme.",
+         "float", 0.05, 0.01, 0.30, 0.005),
+        ("n_points", "Nombre de points tirés", "Le diagramme échantillonne un volume : plus de "
+         "points donne un nuage plus net et coûte proportionnellement.",
+         "int", 20000, 2000, 120000, 1000),
+        ("bandes", "Bandes des trois domaines", "Attractif, van der Waals, stérique, en fond.",
+         "bool", True, 0, 0, 0),
+        ("couleur_lambda", "Couleur par signe de λ₂", "Bleu, vert, rouge. Décoché, tout est gris et "
+         "seule la forme du nuage reste.", "bool", True, 0, 0, 0),
+    ],
+
+    "radar": [
+        ("normalise", "Normaliser chaque axe", "Chaque descripteur est ramené à l'étendue de la "
+         "campagne. Décoché, un descripteur qui vaut 40 écrase celui qui vaut 0,03.",
+         "bool", True, 0, 0, 0),
+        ("etiquettes", "Noms des molécules", "", "bool", True, 0, 0, 0),
+        ("valeurs", "Valeurs sur les axes", "Les graduations chiffrées.", "bool", False, 0, 0, 0),
+        ("remplir", "Polygones remplis", "Remplis à moitié, ou seulement contournés. Au-delà de "
+         "quatre molécules, le contour seul se lit mieux.", "bool", True, 0, 0, 0),
+    ],
+}
+
+
+def options_figure(cle: str, opts: Optional[Dict] = None) -> Dict:
+    """Complète les réglages d'une figure. Ce qui n'est pas dit prend sa valeur par défaut.
+
+    Les réglages inconnus sont ignorés plutôt que recopiés : un travail enregistré par une version
+    précédente peut porter des clés qui n'existent plus, et elles ne doivent pas se retrouver passées
+    à une fonction de dessin qui ne les attend pas.
+    """
+    spec = OPTIONS_FIGURES.get(cle, [])
+    o = {k: d for k, _n, _e, _t, d, _mi, _ma, _p in spec}
+    if opts:
+        for k, v in opts.items():
+            if k not in o:
+                continue
+            typ = next(s[3] for s in spec if s[0] == k)
+            try:
+                if typ == "bool":
+                    o[k] = bool(v)
+                elif typ == "int":
+                    o[k] = int(v)
+                elif typ == "float":
+                    o[k] = float(v)
+                else:
+                    o[k] = v
+            except (TypeError, ValueError):
+                pass                      # valeur illisible : on garde le défaut
+    return o
+
+
+def figures_reglables() -> List[str]:
+    """Les figures qui ont des réglages. Sert aux tests et au panneau."""
+    return sorted(OPTIONS_FIGURES)
 
 
 def options_graphe(opts: Optional[Dict] = None) -> Dict:
@@ -985,7 +1187,8 @@ RADAR_SHORT = {
 
 
 def radar(rows: Sequence[Dict], keys: Sequence[str], path: str, labels: Optional[Dict] = None,
-          scale: float = 1.0, title: str = "Comparaison des molécules") -> str:
+          scale: float = 1.0, title: str = "Comparaison des molécules",
+          opts: Optional[Dict] = None) -> str:
     """Graphe en radar : une molécule par polygone, un axe par descripteur.
 
     Chaque axe est normalisé séparément sur l'ensemble des molécules comparées. Sans cela, un descripteur
@@ -1003,11 +1206,19 @@ def radar(rows: Sequence[Dict], keys: Sequence[str], path: str, labels: Optional
     img, p = _canvas(820, 760, scale)
     cx, cy, R = 410.0, 400.0, 250.0
     n = len(keys)
+    o = options_figure("radar", opts)
     ang = [(-math.pi / 2 + 2 * math.pi * i / n) for i in range(n)]
     lo, hi = {}, {}
     for k in keys:
         vals = [v for v in (_num(r.get(k)) for r in rows) if v is not None]
-        lo[k], hi[k] = (min(vals), max(vals)) if vals else (0.0, 1.0)
+        if o["normalise"]:
+            lo[k], hi[k] = (min(vals), max(vals)) if vals else (0.0, 1.0)
+        else:
+            # SANS NORMALISATION, tous les axes partagent la même étendue : c'est exactement ce que
+            # la normalisation évite, et c'est pourquoi elle est cochée par défaut. On l'offre quand
+            # même, parce que comparer des descripteurs de même nature a un sens.
+            tous = [v for kk in keys for v in (_num(r.get(kk)) for r in rows) if v is not None]
+            lo[k], hi[k] = (min(tous), max(tous)) if tous else (0.0, 1.0)
         if hi[k] - lo[k] < 1e-12:
             hi[k] = lo[k] + 1.0
     # toile
@@ -1031,9 +1242,12 @@ def radar(rows: Sequence[Dict], keys: Sequence[str], path: str, labels: Optional
             f = 0.12 + 0.88 * min(1.0, max(0.0, f))        # un zéro au centre exact serait invisible
             pts.append(QPointF(cx + R * f * math.cos(ang[i]), cy + R * f * math.sin(ang[i])))
         poly = QPolygonF(pts)
-        fill = QColor(col)
-        fill.setAlpha(46)
-        p.setBrush(fill)
+        if o["remplir"]:
+            fill = QColor(col)
+            fill.setAlpha(46)
+            p.setBrush(fill)
+        else:
+            p.setBrush(Qt.NoBrush)
         p.setPen(QPen(col, 2.2))
         p.drawPolygon(poly)
         p.setBrush(col)
@@ -1059,7 +1273,8 @@ def radar(rows: Sequence[Dict], keys: Sequence[str], path: str, labels: Optional
         # Le sens est écrit sur l'axe : la valeur au centre, puis celle au bord. Un lecteur qui ne connaît
         # pas la convention la lit sur la figure au lieu de la supposer.
         a0, a1 = (hi[k], lo[k]) if k in BETTER_LOW else (lo[k], hi[k])
-        p.drawText(QRectF(x - 100, y + 6, 200, 14), al, "%.3g → %.3g" % (a0, a1))
+        if o["valeurs"]:
+            p.drawText(QRectF(x - 100, y + 6, 200, 14), al, "%.3g → %.3g" % (a0, a1))
         p.setFont(_font(11, True))
         p.setPen(QPen(QColor(60, 64, 76)))
     # titre et légende
@@ -1180,7 +1395,7 @@ def side_value(tris: np.ndarray, cl: Dict) -> np.ndarray:
 def density_surface(md, cl: Dict, iface: Sequence[Dict], cps: Sequence, path: str,
                     iso: float = 0.02, step: float = 0.18, w: int = 900, h: int = 700,
                     elev: float = 18.0, azim: float = -40.0, glb: str = "",
-                    scale: float = 1.0) -> Dict:
+                    scale: float = 1.0, opts: Optional[Dict] = None) -> Dict:
     """Surface d'isodensité de l'agrégat, teintée par fragment, avec les points de liaison d'interface.
 
     `iso = 0,02 u.a.` par défaut : c'est l'ordre de grandeur de la densité dans une liaison hydrogène, si
@@ -1191,6 +1406,17 @@ def density_surface(md, cl: Dict, iface: Sequence[Dict], cps: Sequence, path: st
     from lilian.qm import orbitals as O
     from lilian.qm import surfaces as S
     from lilian.ui import raster
+
+    # LES RÉGLAGES L'EMPORTENT SUR LES PARAMÈTRES. `iso`, `step`, `elev` et `azim` existaient déjà
+    # comme paramètres de la fonction ; ils sont maintenant aussi dans le panneau de personnalisation,
+    # et c'est le panneau qui doit gagner quand les deux sont donnés — sinon le réglage paraît
+    # n'avoir aucun effet, ce qui est le pire des cas.
+    _o_surf = options_figure("surface", opts)
+    if opts:
+        iso = float(_o_surf["iso"])
+        step = float(_o_surf["step"])
+        elev = float(_o_surf["elev"])
+        azim = float(_o_surf["azim"])
 
     rho, origin, st = density_grid(md, cl, 2.5, step)
     tris, nors = O.isosurface(rho, np.asarray(origin, float), float(st), float(iso), 1.0)
@@ -1278,7 +1504,7 @@ def density_surface(md, cl: Dict, iface: Sequence[Dict], cps: Sequence, path: st
     # la pastille sur le point, qui est la mesure, et l'on ne déplace que le texte, relié par un
     # trait fin quand il s'écarte.
     pastilles = []
-    for c in iface[:6]:
+    for c in (iface[:6] if _o_surf["cps"] else []):
         n = int(c["cp"])
         if not (0 <= n < len(cps)):
             continue
@@ -1301,14 +1527,40 @@ def density_surface(md, cl: Dict, iface: Sequence[Dict], cps: Sequence, path: st
             p.drawLine(QPointF(x + 6, y), QPointF(x + 9, ty))
         p.setPen(QPen(QColor(30, 32, 40)))
         p.drawText(QRectF(x + 11, ty - 9, 120, 18), Qt.AlignLeft, "%.4f" % rho)
+    # LES NOMS DES RÉSIDUS, sur de grosses pastilles vertes. Une surface d'isodensité montre une
+    # forme ; sans le nom des acides aminés qui la bordent, on ne sait pas de quelle poche il s'agit,
+    # ce qui est pourtant la première question qu'on se pose devant la figure.
+    if _o_surf["residus"]:
+        try:
+            Pall = np.asarray(cl["xyz"], float)
+            Secr, _zz = to_screen(Pall)
+            noms = _residue_labels(cl, Secr)
+            p.setFont(_font(12, True))
+            for nom_res, centre in sorted(noms.items()):
+                x, y = float(centre[0]), float(centre[1]) + 70.0
+                if not (0 <= x <= w and 70 <= y <= h + 70):
+                    continue
+                p.setBrush(QColor(74, 190, 118, 230))
+                p.setPen(QPen(QColor(24, 96, 56), 1.6))
+                p.drawEllipse(QPointF(x, y), 17.0, 17.0)
+                p.setBrush(Qt.NoBrush)
+                p.setPen(QPen(QColor(255, 255, 255)))
+                p.drawText(QRectF(x - 32, y - 9, 64, 18), Qt.AlignCenter, _short(nom_res, 7))
+        except Exception:
+            pass                       # une figure sans noms vaut mieux que pas de figure
+    p.setBrush(Qt.NoBrush)
     p.setFont(_font(16, True))
     p.setPen(QPen(INK))
     p.drawText(QRectF(24, 18, w - 48, 22), Qt.AlignLeft, "Surface d'isodensité ρ = %.3f u.a." % iso)
     p.setFont(_font(11))
     p.setPen(QPen(QColor(92, 97, 112)))
-    p.drawText(QRectF(24, 42, w - 48, 18), Qt.AlignLeft,
-               "teinte froide : côté site · teinte chaude : côté ligand · la couture marque le contact · "
-               "pastilles jaunes : points de liaison d'interface (valeur de ρ)")
+    if _o_surf["legende"]:
+        p.drawText(QRectF(24, 42, w - 48, 18), Qt.AlignLeft,
+                   "teinte froide : côté site · teinte chaude : côté ligand · la couture marque le "
+                   "contact"
+                   + (" · pastilles jaunes : points de liaison d'interface (valeur de ρ)"
+                      if _o_surf["cps"] else "")
+                   + (" · pastilles vertes : résidus du site" if _o_surf["residus"] else ""))
     p.setFont(_font(10))
     p.drawText(QRectF(24, h + 74, w - 48, 16), Qt.AlignLeft,
                "%d triangles · pas de grille %.2f Å" % (len(tris), st))
@@ -1398,7 +1650,8 @@ def lambda2(md, pts: np.ndarray, h: float = 0.02) -> np.ndarray:
     return out
 
 
-def nci_points(md, cl: Dict, pas: float = 0.20, marge: float = 2.6, budget: int = 260_000):
+def nci_points(md, cl: Dict, pas: float = 0.20, marge: float = 2.6, budget: int = 260_000,
+               rho_max: float = 0.06, s_max: float = 2.0, n_points: int = 6000):
     """Échantillonne le volume autour du ligand et rend les points qui portent une interaction.
 
     La boîte couvre le ligand et sa première couche de voisins : c'est là que se jouent les contacts,
@@ -1417,35 +1670,52 @@ def nci_points(md, cl: Dict, pas: float = 0.20, marge: float = 2.6, budget: int 
     pts = np.stack([X.ravel(), Y.ravel(), Z.ravel()], axis=1)
     rho, s = rdg_et_signe(md, pts)
     # On ne garde que le domaine des interactions faibles : densité basse, gradient réduit bas.
-    garde = (rho < 0.06) & (rho > 1e-4) & (s < 2.0)
+    garde = (rho < float(rho_max)) & (rho > 1e-4) & (s < float(s_max))
     pts, rho, s = pts[garde], rho[garde], s[garde]
-    if len(pts) > 6000:
+    if len(pts) > int(n_points):
         # AU HASARD, et non les plus bas. Garder les points de plus faible gradient réduit paraît
         # malin — ce sont eux qui forment les pointes — mais cela choisit l'échantillon d'après ce
         # qu'on veut y voir : les domaines les mieux fournis écrasent les autres, et le diagramme perd
         # justement les pointes attractives qu'on cherchait. Un tirage sans biais garde la forme.
-        pris = np.random.default_rng(0).choice(len(pts), 6000, replace=False)
+        pris = np.random.default_rng(0).choice(len(pts), int(n_points), replace=False)
         pts, rho, s = pts[pris], rho[pris], s[pris]
     l2 = lambda2(md, pts)
     return {"pts": pts, "rho": rho, "s": s, "l2": l2, "pas": float(pas)}
 
 
 def nci_diagram(data: Dict, path: str, scale: float = 1.0,
-                title: str = "Diagramme NCI — interactions non covalentes") -> str:
+                title: str = "Diagramme NCI — interactions non covalentes",
+                opts: Optional[Dict] = None) -> str:
     """Le diagramme classique : gradient réduit en fonction de sign(λ₂)·ρ.
 
     Trois domaines, de gauche à droite : attractif et dirigé (bleu), van der Waals (vert), stérique
     (rouge). Chaque pointe qui descend vers l'axe est une interaction ; sa position horizontale dit sa
     force, sa couleur dit sa nature.
     """
+    o = options_figure("nci", opts)
     img, p = _canvas(900, 640, scale)
     rect = QRectF(90, 80, 760, 480)
     x = np.sign(data["l2"]) * data["rho"]
     y = data["s"]
-    xm = max(0.05, float(np.abs(x).max()) * 1.05) if len(x) else 0.05
-    ym = 2.0
+    # Les bornes viennent des réglages et non plus des données : un nuage dont une poignée de points
+    # s'écarte étirait l'axe et tassait tout le reste contre l'origine.
+    xm = max(1e-3, float(o["rho_max"]))
+    ym = max(0.1, float(o["s_max"]))
     p.setPen(QPen(INK, 1.2))
     p.setBrush(Qt.NoBrush)
+    # Les bandes des trois domaines, EN FOND, avant la grille et les points.
+    if o["bandes"]:
+        for x0, x1, col in ((-xm, -0.02, QColor(40, 90, 210, 22)),
+                            (-0.02, 0.02, QColor(40, 160, 80, 22)),
+                            (0.02, xm, QColor(210, 50, 50, 22))):
+            a = rect.left() + (max(x0, -xm) + xm) / (2 * xm) * rect.width()
+            b = rect.left() + (min(x1, xm) + xm) / (2 * xm) * rect.width()
+            if b > a:
+                p.setPen(Qt.NoPen)
+                p.setBrush(col)
+                p.drawRect(QRectF(a, rect.top(), b - a, rect.height()))
+        p.setBrush(Qt.NoBrush)
+        p.setPen(QPen(INK, 1.2))
     p.drawRect(rect)
     for v in np.linspace(-xm, xm, 9):
         sx = rect.left() + (v + xm) / (2 * xm) * rect.width()
@@ -1467,7 +1737,9 @@ def nci_diagram(data: Dict, path: str, scale: float = 1.0,
         sx = rect.left() + (xi + xm) / (2 * xm) * rect.width()
         sy = rect.bottom() - yi / ym * rect.height()
         # Bleu : attractif et dirigé. Vert : van der Waals. Rouge : gêne stérique.
-        if li < -0.02:
+        if not o["couleur_lambda"]:
+            col = QColor(90, 96, 110)
+        elif li < -0.02:
             col = QColor(40, 90, 210)
         elif li > 0.02:
             col = QColor(210, 50, 50)
@@ -1483,8 +1755,10 @@ def nci_diagram(data: Dict, path: str, scale: float = 1.0,
     p.setFont(_font(11))
     p.setPen(QPen(QColor(92, 97, 112)))
     p.drawText(QRectF(rect.left(), 52, rect.width(), 18), Qt.AlignLeft,
-               "bleu : attractif et dirigé (λ₂ < 0) · vert : van der Waals (λ₂ ≈ 0) · "
-               "rouge : gêne stérique (λ₂ > 0)")
+               ("bleu : attractif et dirigé (λ₂ < 0) · vert : van der Waals (λ₂ ≈ 0) · "
+                "rouge : gêne stérique (λ₂ > 0)" if o["couleur_lambda"]
+                else "couleur par λ₂ désactivée : seule la forme du nuage est lisible")
+               + " · %d points" % len(x))
     p.setFont(_font(12, True))
     p.setPen(QPen(INK))
     p.drawText(QRectF(rect.left(), rect.bottom() + 24, rect.width(), 18), Qt.AlignCenter,
@@ -1500,13 +1774,27 @@ def nci_diagram(data: Dict, path: str, scale: float = 1.0,
 
 
 def contacts_barres(iface: Sequence[Dict], cl: Dict, path: str, scale: float = 1.0,
-                    title: str = "Énergie des contacts ligand–site") -> str:
+                    title: str = "Énergie des contacts ligand–site",
+                    opts: Optional[Dict] = None) -> str:
     """Un bâton par contact, trié du plus fort au plus faible.
 
     Le tableau donne les mêmes nombres ; le bâton donne la HIÉRARCHIE d'un coup d'œil, et c'est elle
     qu'on cherche quand on compare deux ligands.
+
+    `opts` : nombre de contacts, seuil d'énergie, tri, valeurs écrites, couleur par type. Le seuil et
+    le nombre ne sont pas du confort : une interface de protéine porte facilement quarante contacts,
+    dont trente sous le demi-kcal/mol, et les tracer tous écrase les cinq qui portent la liaison.
     """
-    rows = sorted(iface, key=lambda c: c["E_espinosa_kcal"])[:16]
+    o = options_figure("barres", opts)
+    seuil = float(o["seuil"])
+    gardes = [c for c in iface if abs(c["E_espinosa_kcal"]) >= seuil] if seuil > 0 else list(iface)
+    if not gardes:                 # le seuil a tout coupé : on garde le plus fort, pour dire pourquoi
+        gardes = sorted(iface, key=lambda c: c["E_espinosa_kcal"])[:1]
+    if o["tri"] == "ligand":
+        gardes = sorted(gardes, key=lambda c: int(c["i_lig"]))
+    else:
+        gardes = sorted(gardes, key=lambda c: c["E_espinosa_kcal"])
+    rows = gardes[:int(o["n_max"])]
     img, p = _canvas(900, max(320, 90 + 34 * len(rows) + 60), scale)
     # La barre s'arrête AVANT le bord : son libellé s'écrit à sa droite et doit tenir dans l'image.
     rect = QRectF(260, 70, 420, 34 * max(1, len(rows)))
@@ -1527,12 +1815,14 @@ def contacts_barres(iface: Sequence[Dict], cl: Dict, path: str, scale: float = 1
     p.setFont(_font(11))
     p.setPen(QPen(QColor(92, 97, 112)))
     p.drawText(QRectF(60, 50, 800, 16), Qt.AlignLeft,
-               "estimation d'Espinosa, E ≈ ½·V au point critique du contact · vert : allure de "
-               "liaison hydrogène")
+               "estimation d'Espinosa, E ≈ ½·V au point critique du contact"
+               + (" · vert : allure de liaison hydrogène" if o["couleur_type"] else "")
+               + (" · triés par atome du ligand" if o["tri"] == "ligand" else ""))
     for k, c in enumerate(rows):
         y = rect.top() + k * 34
         larg = abs(c["E_espinosa_kcal"]) / abs(emin) * rect.width()
-        col = QColor(28, 160, 90) if c["allure_liaison_H"] else QColor(214, 56, 56)
+        col = ((QColor(28, 160, 90) if c["allure_liaison_H"] else QColor(214, 56, 56))
+               if o["couleur_type"] else QColor(92, 104, 140))
         p.setPen(Qt.NoPen)
         p.setBrush(col)
         p.drawRoundedRect(QRectF(rect.left(), y + 6, max(2.0, larg), 20), 3, 3)
@@ -1541,16 +1831,31 @@ def contacts_barres(iface: Sequence[Dict], cl: Dict, path: str, scale: float = 1
         p.setFont(_font(11))
         p.drawText(QRectF(40, y + 6, 210, 20), Qt.AlignRight | Qt.AlignVCenter,
                    "%s ⋯ %s" % (nom(c["i_lig"]), nom(c["i_rec"])))
-        p.setFont(_font(11, True))
-        p.drawText(QRectF(rect.left() + larg + 8, y + 6, 180, 20), Qt.AlignLeft | Qt.AlignVCenter,
-                   "%.2f kcal/mol · %.2f Å" % (c["E_espinosa_kcal"], c["distance"]))
+        if o["valeurs"]:
+            p.setFont(_font(11, True))
+            p.drawText(QRectF(rect.left() + larg + 8, y + 6, 180, 20),
+                       Qt.AlignLeft | Qt.AlignVCenter,
+                       "%.2f kcal/mol · %.2f Å" % (c["E_espinosa_kcal"], c["distance"]))
+    # Dire ce qui a été écarté : une figure tronquée sans le dire est un mensonge par omission.
+    reste = len(gardes) - len(rows)
+    if reste > 0 or seuil > 0:
+        p.setFont(_font(10))
+        p.setPen(QPen(QColor(120, 126, 140)))
+        bouts = []
+        if seuil > 0:
+            bouts.append("contacts sous %.1f kcal/mol écartés" % seuil)
+        if reste > 0:
+            bouts.append("%d contact%s de plus non tracé%s" % (reste, "s" if reste > 1 else "",
+                                                               "s" if reste > 1 else ""))
+        p.drawText(QRectF(60, rect.bottom() + 14, 800, 16), Qt.AlignLeft, " · ".join(bouts))
     p.end()
     img.save(path)
     return path
 
 
 def correlation_rho_energie(iface: Sequence[Dict], path: str, scale: float = 1.0,
-                            title: str = "Densité au point critique et énergie du contact") -> str:
+                            title: str = "Densité au point critique et énergie du contact",
+                            opts: Optional[Dict] = None) -> str:
     """ρ contre E : la droite attendue, et ce qui s'en écarte.
 
     La relation entre la densité au point critique et l'énergie d'interaction est l'un des résultats
@@ -1558,10 +1863,16 @@ def correlation_rho_energie(iface: Sequence[Dict], path: str, scale: float = 1.0
     choses : vérifier que la série se tient, et repérer le contact qui sort du lot — lequel est
     souvent le plus intéressant.
     """
+    o = options_figure("correlation", opts)
+    # « Liaisons hydrogène seules » : la corrélation ρ–E est établie POUR ELLES. Y mêler des contacts
+    # de van der Waals dégrade l'ajustement sans que cela signifie quoi que ce soit sur le système.
+    points = [c for c in iface if c["allure_liaison_H"]] if o["hbond_seul"] else list(iface)
+    if o["hbond_seul"] and not points:
+        points = list(iface)                # aucune liaison H : on montre tout plutôt que rien
     img, p = _canvas(820, 620, scale)
     rect = QRectF(96, 80, 680, 460)
-    xs = np.array([c["rho"] for c in iface], float)
-    ys = np.array([abs(c["E_espinosa_kcal"]) for c in iface], float)
+    xs = np.array([c["rho"] for c in points], float)
+    ys = np.array([abs(c["E_espinosa_kcal"]) for c in points], float)
     if not len(xs):
         p.end()
         img.save(path)
@@ -1583,23 +1894,39 @@ def correlation_rho_energie(iface: Sequence[Dict], path: str, scale: float = 1.0
         p.drawText(QRectF(rect.left() - 52, sy - 8, 46, 16), Qt.AlignRight | Qt.AlignVCenter,
                    "%.1f" % (k / 5.0 * ym))
     # Droite des moindres carrés, quand il y a de quoi la tracer.
-    if len(xs) >= 3:
+    if len(xs) >= 3 and (o["ajustement"] or o["equation"]):
         a, b = np.polyfit(xs, ys, 1)
-        p.setPen(QPen(QColor(150, 158, 175), 1.6, Qt.DashLine))
-        x0, x1 = 0.0, xm
-        p.drawLine(QPointF(rect.left(), rect.bottom() - (a * x0 + b) / ym * rect.height()),
-                   QPointF(rect.right(), rect.bottom() - (a * x1 + b) / ym * rect.height()))
-        r = float(np.corrcoef(xs, ys)[0, 1])
-        p.setFont(_font(11))
-        p.setPen(QPen(QColor(110, 116, 130)))
-        p.drawText(QRectF(rect.left() + 12, rect.top() + 10, 320, 16), Qt.AlignLeft,
-                   "|E| ≈ %.1f·ρ %+.2f   ·   r = %.3f" % (a, b, r))
-    for c in iface:
+        if o["ajustement"]:
+            p.setPen(QPen(QColor(150, 158, 175), 1.6, Qt.DashLine))
+            x0, x1 = 0.0, xm
+            p.drawLine(QPointF(rect.left(), rect.bottom() - (a * x0 + b) / ym * rect.height()),
+                       QPointF(rect.right(), rect.bottom() - (a * x1 + b) / ym * rect.height()))
+        if o["equation"]:
+            r = float(np.corrcoef(xs, ys)[0, 1])
+            p.setFont(_font(11))
+            p.setPen(QPen(QColor(110, 116, 130)))
+            p.drawText(QRectF(rect.left() + 12, rect.top() + 10, 360, 16), Qt.AlignLeft,
+                       "|E| ≈ %.1f·ρ %+.2f   ·   r = %.3f   ·   R² = %.3f" % (a, b, r, r * r))
+    for c in points:
         sx = rect.left() + c["rho"] / xm * rect.width()
         sy = rect.bottom() - abs(c["E_espinosa_kcal"]) / ym * rect.height()
         p.setPen(QPen(QColor(255, 255, 255), 1.2))
         p.setBrush(QColor(28, 160, 90) if c["allure_liaison_H"] else QColor(214, 56, 56))
         p.drawEllipse(QPointF(sx, sy), 6, 6)
+        if o["etiquettes"]:
+            p.setBrush(Qt.NoBrush)
+            p.setPen(QPen(QColor(90, 96, 110)))
+            p.setFont(_font(9))
+            p.drawText(QRectF(sx + 8, sy - 8, 110, 14), Qt.AlignLeft,
+                       "%d⋯%d" % (int(c["i_lig"]) + 1, int(c["i_rec"]) + 1))
+    if o["hbond_seul"] and len(points) != len(iface):
+        p.setBrush(Qt.NoBrush)
+        p.setFont(_font(10))
+        p.setPen(QPen(QColor(120, 126, 140)))
+        p.drawText(QRectF(rect.left() + 12, rect.top() + 28, 420, 14), Qt.AlignLeft,
+                   "liaisons hydrogène seules — %d contact%s écarté%s"
+                   % (len(iface) - len(points), "s" if len(iface) - len(points) > 1 else "",
+                      "s" if len(iface) - len(points) > 1 else ""))
     p.setBrush(Qt.NoBrush)
     p.setFont(_font(16, True))
     p.setPen(QPen(INK))

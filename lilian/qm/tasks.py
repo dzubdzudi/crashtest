@@ -171,6 +171,111 @@ def xtb_orbitals(ctx: Ctx, s: xtb.XtbSettings, preopt: bool = True) -> Dict:
     return res
 
 
+def xtb_esp(ctx: Ctx, s: xtb.XtbSettings, preopt: bool = True, n_pot: int = 64) -> Dict:
+    """Carte du potentiel électrostatique au niveau GFN2.
+
+    POURQUOI C'EST NOUVEAU. L'ESP demandait PySCF, dont les intégrales à trois centres coûtent des
+    minutes. Ici la fonction d'onde arrive en une fraction de seconde et le potentiel se calcule par
+    convolution de Fourier sur la grille : la carte est là avant qu'on ait fini de la demander. Elle
+    est moins exacte qu'une carte DFT — GFN2 est semi-empirique — mais elle sort du même rendu, avec
+    la même échelle de couleurs, et elle suffit largement à voir OÙ la molécule est riche et où elle
+    est pauvre, ce qui est la question qu'on pose à une carte ESP.
+
+    Le résultat a exactement la forme de celui de PySCF : l'affichage n'a rien à savoir de la
+    différence.
+    """
+    from lilian.qm import xtb_esp as E
+    if preopt:
+        ctx.progress(-1, "Optimisation préalable…")
+        o = xtb_opt(ctx, s, molden=False)
+        if o.get("error"):
+            return o
+        ctx = Ctx(ctx.elements, o["coords"], ctx.bonds, ctx.workdir, ctx.log, ctx.progress,
+                  ctx.cancel, ctx.holder)
+    ctx.progress(-1, "Fonction d'onde (molden)…")
+    r = xtb.run(ctx.workdir, xtb.base_args(s, ctx.elements) + ["--molden"], _xyz(ctx), {}, s.cores,
+                ctx.log, ctx.cancel, ctx.holder)
+    f = ctx.workdir / "molden.input"
+    res = {"kind": "esp", "code": r.code, "out": r.out, "coords": ctx.coords}
+    res.update(_energies(r.out))
+    if r.code != 0 or not f.exists():
+        res["error"] = "Carte ESP : xtb n'a pas écrit de fonction d'onde. " + _fail(r)
+        return res
+    res["molden"] = f.read_text(encoding="utf-8", errors="replace")
+    from lilian.qm.orbitals import parse_molden
+    md = parse_molden(res["molden"])
+    if md is None:
+        res["error"] = "Carte ESP : fichier molden illisible."
+        return res
+    ctx.progress(-1, "Potentiel électrostatique…")
+    try:
+        carte = E.carte_esp(md, n_pot=int(n_pot), log=ctx.log)
+    except ValueError as e:
+        res["error"] = str(e)
+        return res
+    res["esp"] = E.ecrire(ctx.workdir, carte)
+    ctx.log("ESP GFN2 : de %.1f à %.1f kcal/mol sur la grille"
+            % (carte["pot_min"] * 627.5094740631, carte["pot_max"] * 627.5094740631))
+    ctx.log("Rappel : GFN2 est semi-empirique. La carte situe correctement les régions riches et "
+            "pauvres en électrons ; ses valeurs absolues ne valent pas celles d'un calcul DFT.")
+    return res
+
+
+def xtb_optts(ctx: Ctx, s: xtb.XtbSettings, maxiter: int = 300, verifier: bool = True,
+              irc: str = "") -> Dict:
+    """Recherche d'état de transition au niveau GFN2, puis vérification par les fréquences.
+
+    xtb ne sait pas chercher un point selle ; geomeTRIC, déjà embarqué, le sait. Ce sont les deux
+    que ce module fait parler ensemble. La hessienne de départ coûte 6N gradients, ce qui est
+    précisément ce que GFN2 rend abordable.
+
+    `verifier` enchaîne les fréquences : un état de transition non vérifié n'en est pas un. `irc`
+    vaut "", "forward", "backward" ou "both" pour descendre ensuite le chemin de réaction.
+    """
+    from lilian.qm import xtb_ts as T
+    ctx.progress(-1, "Recherche de l'état de transition…")
+    try:
+        found = T.chercher_ts(ctx.elements, ctx.coords, s, ctx.workdir / "ts",
+                              maxiter=int(maxiter), log=ctx.log, annule=ctx.cancel)
+    except Exception as e:
+        return {"kind": "optts", "code": 1, "out": "", "coords": ctx.coords,
+                "error": "Recherche d'état de transition : %s : %s" % (type(e).__name__, e)}
+    res = {"kind": "optts", "code": 0 if found["ok"] else 1, "out": found["message"],
+           "coords": found["xyz"] if found["ok"] else ctx.coords,
+           "E": found.get("energie"), "appels_xtb": found.get("appels"),
+           "iterations": found.get("iterations")}
+    if not found["ok"]:
+        res["error"] = "Recherche d'état de transition : " + found["message"]
+        return res
+    ctx.log(found["message"])
+    if verifier:
+        ctx.progress(-1, "Fréquences : est-ce vraiment un état de transition ?")
+        v = T.verifier_ts(ctx.elements, res["coords"], s, ctx.workdir / "ts",
+                          log=ctx.log, annule=ctx.cancel)
+        res["vibs"] = v.get("vibs") or []
+        res["n_imag"] = v.get("n_imag")
+        res["verdict"] = v.get("verdict")
+        ctx.log(v.get("verdict", ""))
+        # ON NE CACHE PAS UN ÉCHEC DE NATURE. Si le point n'a pas exactement une fréquence
+        # imaginaire, ce n'est pas un état de transition, et le dire est tout l'intérêt de la
+        # vérification. Le résultat reste consultable : la géométrie peut servir de départ ailleurs.
+        if v.get("n_imag") != 1:
+            res["avertissement"] = v.get("verdict")
+    if irc:
+        ctx.progress(-1, "Chemin de réaction (IRC)…")
+        p = T.descendre_irc(ctx.elements, res["coords"], s, ctx.workdir / "irc",
+                            direction=irc, log=ctx.log, annule=ctx.cancel)
+        if p.get("ok"):
+            res["irc"] = {"energies": p.get("energies"), "n_images": len(p.get("chemin") or [])}
+            ctx.log("IRC : " + p["message"])
+        else:
+            ctx.log("IRC non abouti : " + str(p.get("message")))
+    ctx.log("Rappel : un col GFN2 donne la TOPOLOGIE du chemin — quel col relie quels minima — pas "
+            "une barrière de référence. Refaire le point en DFT avant d'annoncer une énergie "
+            "d'activation.")
+    return res
+
+
 def xtb_fukui(ctx: Ctx, s: xtb.XtbSettings, preopt: bool = True, lobes: bool = True) -> Dict:
     n = len(ctx.elements)
     coords = ctx.coords

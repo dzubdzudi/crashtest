@@ -191,9 +191,13 @@ KEYWORDS: List[Keyword] = [
     Keyword("optts", "OptTS", "Optimisation d'état de transition",
             "Monte vers le point selle au lieu de descendre. Demande une géométrie de départ déjà "
             "proche du col, et doit TOUJOURS être suivie de Freq : un vrai état de transition a "
-            "exactement une fréquence imaginaire.",
+            "exactement une fréquence imaginaire — Lilian le vérifie et le dit. Disponible aussi en "
+            "GFN2 : la hessienne coûte 6N gradients, ce qui prend des secondes au lieu d'heures, et "
+            "l'on peut donc chercher un col, le vérifier et descendre son chemin de réaction avant "
+            "d'engager un calcul DFT. Un col GFN2 donne la topologie du chemin, pas une barrière de "
+            "référence.",
             task="optts", unlocks=("geom", "charges", "orbitals"),
-            excludes=("sp", "opt"), needs_pyscf=True),
+            excludes=("sp", "opt")),
     Keyword("freq", "Freq", "Fréquences de vibration",
             "Dérivées secondes : spectre infrarouge, énergie de point zéro, et vérification de la "
             "nature du point trouvé (aucune fréquence imaginaire pour un minimum, une seule pour un "
@@ -205,8 +209,11 @@ KEYWORDS: List[Keyword] = [
             unlocks=("nmr",), needs_pyscf=True),
     Keyword("esp", "ESP", "Potentiel électrostatique",
             "Carte du potentiel sur la surface d'isodensité : où la molécule est riche et où elle est "
-            "pauvre en électrons. Indisponible en semi-empirique.",
-            unlocks=("esp",), needs_pyscf=True),
+            "pauvre en électrons. Disponible aussi en GFN2, et c'est là qu'elle est la plus utile : "
+            "la fonction d'onde arrive en une fraction de seconde et le potentiel se calcule par "
+            "convolution de Fourier, si bien que la carte est là presque aussitôt. Moins exacte "
+            "qu'une carte DFT, mais elle situe correctement les régions riches et pauvres.",
+            unlocks=("esp",)),
     Keyword("fukui", "Fukui", "Fonctions de Fukui",
             "Trois calculs (N, N+1, N−1) pour situer les sites nucléophiles et électrophiles. En "
             "semi-empirique on obtient les indices condensés par atome, en DFT les lobes volumiques.",

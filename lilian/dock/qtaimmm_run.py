@@ -620,6 +620,11 @@ class Campaign:
                 "scale": max(1.0, float(getattr(self.s, "fig_dpi", 600)) / 96.0),
                 "basis": self.basis,
                 "opts": dict(getattr(self.s, "graph_options", None) or {}),
+                # LES RÉGLAGES DE CHAQUE FIGURE voyagent avec le travail : sans eux, une campagne
+                # relancée depuis un code de reproductibilité redessinait ses figures avec les
+                # valeurs d'origine, c'est-à-dire pas les figures qu'on avait réglées.
+                "fig_opts": {k: dict(v) for k, v in
+                             (getattr(self.s, "fig_opts", None) or {}).items()},
                 "plane": getattr(self.s, "graph_plane", None)}
         voulues = None if self.want_figures is None else set(self.want_figures)
         faites, perdus = {}, []

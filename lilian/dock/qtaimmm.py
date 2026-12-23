@@ -91,8 +91,20 @@ class Settings:
     n_threads: int = 0
     #: Résolution des figures en points par pouce. 600 pour l'impression et les articles.
     fig_dpi: int = 600
+    #: GRAINE DU DOCKING. Elle n'existait pas, et c'est le défaut qui rendait une campagne
+    #: irreproductible : Vina est stochastique, et sans graine deux exécutions des mêmes réglages ne
+    #: donnent ni les mêmes poses ni les mêmes scores. Toute l'analyse QTAIM qui suit porte donc sur
+    #: une pose qu'on ne sait pas retrouver. 0 = tirée au hasard, puis ÉCRITE dans le code.
+    seed: int = 0
+    #: Graine du plongement des conformères. Elle valait 7, en dur, dans `conformers_of` : la valeur
+    #: était reproductible mais invisible, donc impossible à faire varier pour vérifier qu'un
+    #: résultat ne tient pas au tirage.
+    conf_seed: int = 7
     #: Ce que le graphe QTAIM montre : voir GRAPH_OPTIONS dans qtaimmm_figs. Vide = tout.
     graph_options: dict = field(default_factory=dict)
+    #: Réglages de CHAQUE figure : {clé de figure: {réglage: valeur}}. Voir OPTIONS_FIGURES.
+    #: Ils changent ce que la figure MONTRE, donc ce qu'on en conclut : ils appartiennent au code.
+    fig_opts: dict = field(default_factory=dict)
     #: Angle de projection choisi à la main dans la vue 3D. None = celui qui étale le plus l'agrégat.
     graph_plane: Optional[dict] = None
     charge: int = 0
@@ -187,6 +199,8 @@ def read_smiles_csv(path, column: str = "") -> List[Tuple[str, str]]:
 
 
 def conformers_of(mol, n_max: int, rms: float, seed: int = 7) -> List[np.ndarray]:
+    # La graine vient des réglages (`Settings.conf_seed`) et non plus de ce défaut : elle doit
+    # pouvoir figurer dans le code de reproductibilité et varier pour contrôler un résultat.
     """Conformères élagués par RMSD. Réutilise la génération déjà employée par la RMN quantique."""
     from lilian.nmr import qmnmr
     if n_max <= 1:

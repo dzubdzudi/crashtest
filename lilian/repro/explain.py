@@ -77,6 +77,96 @@ FIELDS: Dict[str, Tuple[str, str]] = {
     "IN": ("empreinte du fichier d'entrée", "Témoin du CSV de départ, même rôle que XYZ."),
     "LIP": ("violations de Lipinski tolérées", "Nombre de règles que la molécule peut enfreindre."),
     "PAINS": ("filtre PAINS", "1 = retire les motifs connus pour fausser les tests."),
+    # ---- dock QTAIM/MM (campagne). Cette campagne n'avait aucun code jusqu'au lot 53.
+    "CSEED": ("graine des conformères",
+              "Graine du plongement des conformères. Elle valait 7 en dur : reproductible, mais "
+              "invisible, donc impossible à faire varier pour vérifier qu'un résultat ne tient pas "
+              "au tirage."),
+    "SRC": ("source des molécules", "« current » = la molécule dessinée, « csv » = un fichier."),
+    "GC": ("génération des conformères", "1 = Lilian les engendre, 0 = la géométrie telle quelle."),
+    "NC": ("nombre de conformères", "Combien sont engendrés avant élagage."),
+    "CRMS": ("élagage des conformères", "Deux conformères plus proches que cette valeur, en Å de "
+                                        "RMSD, comptent pour un seul."),
+    "BZ": ("pondération de Boltzmann", "1 = les poses sont pondérées par l'énergie du conformère."),
+    "ENG": ("moteur de docking",
+            "vina ou smina. smina lit directement un récepteur .pdb et un ligand .sdf, et accepte "
+            "une fonction de score personnalisée : c'est lui que Lilian emploie pour les "
+            "métalloprotéines, avec un terme de coordination explicite."),
+    "KEEP": ("composants conservés", "Les HETATM gardés dans le récepteur : eau, métaux, "
+                                     "cofacteurs, écrits « RESN|chaîne|numéro »."),
+    "DRMS": ("élagage des poses", "Deux poses plus proches que cette valeur en RMSD comptent pour "
+                                  "une seule."),
+    "QM": ("niveau de la région quantique", "gfn2, gfn1, gfnff ou un niveau PySCF."),
+    "MM": ("champ de forces de la région classique", "Celui qui décrit tout ce qui entoure la "
+                                                     "région QM."),
+    "RAD": ("rayon de la région QM", "En ångströms autour du ligand. C'est le réglage qui décide de "
+                                     "la taille du calcul, donc de sa durée."),
+    "SC": ("chaînes latérales entières", "1 = un résidu entre en QM avec toute sa chaîne latérale, "
+                                         "plutôt que coupé au rayon."),
+    "QMC": ("composants toujours en QM", "Métaux et cofacteurs forcés dans la région quantique."),
+    "QMODE": ("mode de la région QM", "« adaptative » = une région par pose ; « comparative » = "
+                                      "l'union des résidus de toutes les poses, la même pour "
+                                      "toutes, seule façon de comparer des poses entre elles."),
+    "DPI": ("résolution des figures", "600 pour l'impression et les articles."),
+    "GOPT": ("contenu du graphe QTAIM", "Les familles de points critiques et les éléments affichés, "
+                                        "« clé=0 » pour ce qui est masqué."),
+    "PLANE": ("plan de projection", "Origine et deux vecteurs, choisis à la main dans la vue 3D. "
+                                    "Sans lui, refaire la figure reprend le plan qui étale le plus "
+                                    "l'agrégat, qui n'est pas forcément celui sous lequel on avait "
+                                    "vu quelque chose."),
+    "FOPT": ("réglages de chaque figure",
+             "Écrit « figure[réglage=valeur|…] ». Ces réglages changent ce que la figure MONTRE — "
+             "les bornes d'une carte, le seuil d'un graphe en bâtons, les bornes d'un diagramme "
+             "NCI — donc ce qu'on en conclut : deux figures produites avec des bornes différentes "
+             "sous la même référence diraient deux choses."),
+    "COLS": ("colonnes du tableau final", "Les grandeurs retenues, dans l'ordre."),
+    # ---- dynamique : les réglages ajoutés au lot 53
+    "SHAPE": ("forme de la boîte", "dodecahedron, octahedron ou cube. Le dodécaèdre contient la "
+                                   "même sphère de solvatation qu'un cube avec environ 29 % de "
+                                   "volume en moins, donc autant d'eau en moins à intégrer."),
+    "SOFT": ("départ en douceur", "1 = montée en température par paliers, le soluté retenu puis "
+                                  "relâché, au lieu de lâcher tout le système à pleine énergie "
+                                  "cinétique au premier pas."),
+    "KWAT": ("eau cristallographique conservée", "1 = l'eau du fichier est gardée."),
+    "KCOF": ("cofacteurs conservés", "1 = hème, NAD, FAD et autres HETATM non solvants sont gardés."),
+    "LED": ("ligand pris dans l'éditeur", "1 = le ligand dessiné dans Lilian, 0 = le fichier donné."),
+    "RES": ("contraintes supplémentaires",
+            "Ressorts ajoutés entre paires d'atomes, « i-j=k@d » : les indices, la constante de "
+            "force et la longueur d'équilibre. Sans elles dans le code, deux calculs portant la "
+            "même référence pouvaient tirer sur des atomes différents."),
+    "CNM": ("distance de contact", "En nanomètres : en deçà, un contact est compté dans l'analyse."),
+    "HBO": ("occupation minimale", "Fraction du temps au-delà de laquelle une liaison hydrogène est "
+                                   "retenue."),
+    "SKIP": ("début de trajectoire ignoré", "En nanosecondes : l'équilibrage résiduel qu'on écarte "
+                                            "de l'analyse."),
+    "USSMD": ("fenêtres prises sur le tirage", "1 = les points de départ de l'umbrella sampling "
+                                               "viennent de la trajectoire SMD."),
+    "WTOL": ("tolérance de WHAM", "Critère d'arrêt de l'itération auto-cohérente."),
+    # ---- tags qui n'avaient jamais eu d'explication. Un code qu'on ne sait pas lire ne sert à
+    # rien : c'est tout l'objet de cette page.
+    "TASK": ("tâche de dynamique", "md, smd, umbrella ou pmf."),
+    "PDB": ("structure de départ", "Nom du fichier .pdb. Le chemin complet n'y figure pas : il ne "
+                                   "regarde personne et changerait d'une machine à l'autre."),
+    "CSV": ("fichier de molécules", "Nom du CSV lu, sans son chemin."),
+    "COL": ("colonne des SMILES", "Vide = la première colonne qui ressemble à des SMILES."),
+    "INT": ("intégrateur", "LangevinMiddle, Langevin, NoseHoover ou Verlet."),
+    "GAM": ("frottement", "En ps⁻¹ : le couplage au thermostat de Langevin."),
+    "P": ("pression", "En bars, pour l'équilibrage NPT."),
+    "CUT": ("rayon de coupure", "En nanomètres, pour les interactions non liées."),
+    "MIN": ("pas de minimisation", "Nombre maximal d'itérations avant la dynamique."),
+    "G1": ("premier groupe tiré", "« ligand », « protein », ou une sélection de résidus."),
+    "G2": ("second groupe tiré", "L'autre extrémité du ressort de tirage."),
+    "V": ("vitesse de tirage", "En nm/ps. Un tirage rapide biaise l'estimation de Jarzynski."),
+    "KS": ("raideur du ressort de tirage", "En kJ/mol/nm²."),
+    "D": ("distance de tirage", "En nanomètres : le déplacement total imposé."),
+    "USLO": ("début de la coordonnée", "En nanomètres : la première fenêtre d'umbrella sampling."),
+    "USHI": ("fin de la coordonnée", "La dernière fenêtre."),
+    "USN": ("nombre de fenêtres", "Des fenêtres qui ne se recouvrent pas donnent un PMF sans sens ; "
+                                  "Lilian mesure ce recouvrement et le signale."),
+    "USK": ("raideur des fenêtres", "En kJ/mol/nm² : elle décide de la largeur de chaque fenêtre."),
+    "USEQ": ("équilibrage par fenêtre", "En picosecondes, avant de commencer à compter."),
+    "USPR": ("production par fenêtre", "En picosecondes : c'est elle qui remplit l'histogramme."),
+    "BINS": ("classes de WHAM", "Nombre de classes de l'histogramme reconstruit."),
 }
 
 EXAMPLES: List[Tuple[str, str, str]] = [
@@ -94,6 +184,14 @@ EXAMPLES: List[Tuple[str, str, str]] = [
     ("Criblage virtuel",
      "LIL1,SCREEN,CSV,RUN,STEPS:csv>standardise>lipinski>pains,LIP:1,PAINS:1,IN:7b2c9f01",
      "Chaîne de filtres appliquée à un fichier de molécules : nettoyage, Lipinski, puis PAINS."),
+    ("Dock QTAIM/MM",
+     "LIL1,QTAIMMM,gfn2,CAMP,SRC:current,GC:1,NC:10,CRMS:0.5,CSEED:7,BZ:1,T:298.15,ENG:smina,"
+     "PDB:1IEP.pdb,KEEP:ZN%7CA%7C401,CTR:12.5;-3.25;8,BOX:22,EXH:16,NP:9,PH:7.4,SEED:1234567890,"
+     "DRMS:1.5,QM:gfn2,MM:amber14-all.xml,RAD:4,SC:1,QMODE:comparative,CHG:0,MULT:1,DPI:600,"
+     "FOPT:nci%5Bs_max=1.2%7Cbandes=0%5D",
+     "Une campagne entière : conformères, docking avec sa graine, région QM comparative de 4 Å, et "
+     "les bornes du diagramme NCI. C'est le code le plus long de Lilian, et c'est voulu — la "
+     "campagne est son calcul le plus coûteux, et le seul qu'on ne pouvait pas refaire avant."),
 ]
 
 

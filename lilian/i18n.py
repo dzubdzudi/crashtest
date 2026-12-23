@@ -42,6 +42,16 @@ STR = {
     "dev_text": ("Logiciel programmé avec l'aide de Claude (Anthropic).",
                  "Software programmed with the help of Claude (Anthropic)."),
     "restart": ("La langue sera appliquée au prochain démarrage.", "Language applies at next start."),
+    # Licence. La distinction que porte ce texte n'est pas cosmétique : le CODE de Lilian est sous
+    # MIT, l'INSTALLATION est une collection sous licences mixtes. Confondre les deux, c'est
+    # annoncer une licence qu'on n'a pas le droit d'annoncer.
+    "licence_line": (
+        "{auteur} — code sous licence <b>MIT</b>. Les logiciels embarqués restent sous leurs "
+        "licences respectives (deux d'entre eux, smina et Open Babel, sont sous GPL-2.0) : voir le "
+        "tableau ci-dessous et l'onglet <b>Journal et crédits</b>.",
+        "{auteur} — Lilian's own code is under the <b>MIT</b> license. The bundled programs remain "
+        "under their own licenses (two of them, smina and Open Babel, are under GPL-2.0): see the "
+        "table below and the <b>Changelog and credits</b> tab."),
 }
 
 

@@ -60,6 +60,8 @@ def decode(code: str) -> Dict:
         return decode_dock(t)
     if t[1].upper() == "MD":
         return decode_md(t)
+    if t[1].upper() == "QTAIMMM":
+        return decode_qtaimmm(t)
     if t[1].upper() == "SCREEN":
         return decode_screen(t)
     if t[3].upper() == "NMR":
@@ -162,28 +164,88 @@ def decode_nmr(t: List[str]) -> Dict:
 
 
 # ------------------------------------------------------------ dynamique moléculaire (OpenMM)
-# Les réglages de MD sont nombreux : le code en liste les clés qui changent le résultat, sous la forclé:valeur.
-MD_KEYS = [("task", "TASK", str), ("pdb", "PDB", str), ("ligand_sdf", "LIG", str), ("ph", "PH", float),
+#: Les réglages de MD qui changent le résultat, sous la forme clé:valeur.
+#:
+#: CETTE LISTE DOIT COUVRIR TOUT CE QUI CHANGE LE RÉSULTAT. Douze réglages y manquaient — la forme de
+#: la boîte, la répartition de la masse des hydrogènes, le départ en douceur, l'eau et les cofacteurs
+#: conservés, les contraintes supplémentaires, les réglages d'analyse — et un code incomplet est pire
+#: qu'une absence de code : il donne l'assurance d'une reproductibilité qu'il ne garantit pas.
+#: `tests/test_lot53.py` dérive la liste des champs de `MdSettings` moins `SANS_EFFET` et vérifie
+#: qu'aucun ne manque, de sorte qu'un réglage ajouté plus tard et oublié ici fait échouer la suite.
+MD_KEYS = [("task", "TASK", str), ("pdb", "PDB", str), ("ligand_sdf", "LIG", str),
+           ("ligand_from_editor", "LED", bool), ("ph", "PH", float),
+           ("keep_water", "KWAT", bool), ("keep_cofactors", "KCOF", bool),
            ("protein_ff", "FF", str), ("water_model", "WAT", str), ("ligand_ff", "LFF", str),
-           ("box_padding", "PAD", float), ("ion_concentration", "ION", float), ("integrator", "INT", str),
+           ("box_padding", "PAD", float), ("box_shape", "SHAPE", str),
+           ("ion_concentration", "ION", float), ("integrator", "INT", str),
            ("timestep_fs", "DT", float), ("temperature", "T", float), ("friction", "GAM", float),
-           ("pressure_bar", "P", float), ("constraints", "CONS", str), ("nonbonded_cutoff", "CUT", float),
+           ("pressure_bar", "P", float), ("constraints", "CONS", str),
+           ("nonbonded_cutoff", "CUT", float),
+           ("hydrogen_mass_repartition", "HMR", bool), ("soft_start", "SOFT", bool),
            ("minimize_steps", "MIN", int), ("nvt_ps", "NVT", float), ("npt_ps", "NPT", float),
            ("production_ns", "PROD", float), ("seed", "SEED", int),
+           ("contact_nm", "CNM", float), ("hbond_occupancy", "HBO", float),
+           ("skip_ns", "SKIP", float),
            ("smd_group1", "G1", str), ("smd_group2", "G2", str), ("smd_velocity", "V", float),
            ("smd_spring", "KS", float), ("smd_distance", "D", float), ("smd_repeats", "REP", int),
            ("us_min", "USLO", float), ("us_max", "USHI", float), ("us_windows", "USN", int),
            ("us_spring", "USK", float), ("us_equil_ps", "USEQ", float), ("us_prod_ps", "USPR", float),
-           ("wham_bins", "BINS", int)]
+           ("us_from_smd", "USSMD", bool),
+           ("wham_bins", "BINS", int), ("wham_tolerance", "WTOL", float),
+           # Les contraintes supplémentaires sont une LISTE de quadruplets (i, j, k, d₀) : elles ont
+           # leur propre encodage, « RES:i-j=k@d;i-j=k@d ». Sans elles, deux calculs portant le même
+           # code pouvaient tirer sur des atomes différents.
+           ("extra_restraints", "RES", "restraints")]
+
+
+def _enc_restraints(v) -> str:
+    """(i, j, k, d₀) → « i-j=k@d », séparés par des points-virgules."""
+    bouts = []
+    for r in (v or []):
+        try:
+            i, j, k, d = r
+        except (TypeError, ValueError):
+            continue
+        bouts.append("%d-%d=%g@%g" % (int(i), int(j), float(k), float(d)))
+    return ";".join(bouts)
+
+
+def _dec_restraints(s: str):
+    out = []
+    for bout in str(s).split(";"):
+        bout = bout.strip()
+        if not bout:
+            continue
+        try:
+            paire, reste = bout.split("=", 1)
+            i, j = paire.split("-", 1)
+            k, d = reste.split("@", 1)
+            out.append((int(i), int(j), float(k), float(d)))
+        except (ValueError, IndexError):
+            continue                   # un bout illisible ne doit pas perdre les autres
+    return out
 
 
 def encode_md(o: Dict) -> str:
     """LIL1,MD,<tâche>,MD,TASK:smd,T:310.00,DT:2.00,… — tout ce qui change le résultat d'une simulation."""
     parts = [TAG, "MD", str(o.get("task", "md")).upper(), "MD"]
     for key, tag, typ in MD_KEYS:
-        if key not in o or o[key] in ("", None):
+        if key not in o or o[key] is None:
             continue
         v = o[key]
+        if typ == "restraints":
+            s = _enc_restraints(v)
+            if s:                                  # une liste vide n'encombre pas le code
+                parts.append(f"{tag}:{s}")
+            continue
+        # LES BOOLÉENS SONT ÉCRITS MÊME QUAND ILS SONT FAUX. Les sauter — ce que faisait le test
+        # `in ("", None)` étendu aux valeurs fausses — rendait « eau non conservée » et « réglage
+        # absent du code » indistinguables, donc le code ne disait plus ce qui avait été fait.
+        if typ is bool:
+            parts.append(f"{tag}:{_b(v)}")
+            continue
+        if v == "":
+            continue
         if typ is float:
             parts.append(f"{tag}:{float(v):g}")
         elif typ is int:
@@ -204,7 +266,17 @@ def decode_md(t: List[str]) -> Dict:
         if k.upper() not in by_tag:
             continue
         key, typ = by_tag[k.upper()]
-        o[key] = typ(v) if typ is not str else v.replace("~", " ")
+        if typ == "restraints":
+            o[key] = _dec_restraints(v)
+        elif typ is bool:
+            o[key] = v == "1"
+        elif typ is str:
+            o[key] = v.replace("~", " ")
+        else:
+            try:
+                o[key] = typ(v)
+            except (TypeError, ValueError):
+                pass                   # valeur abîmée : on garde le défaut plutôt que de planter
     return {"engine": "MD", "task": str(o.get("task", t[2].lower())).lower(), "level": t[2], "md_options": o,
             "solvent": ["", o.get("water_model", "")], "xyz": ""}
 
@@ -399,3 +471,265 @@ def decode_dock(t: List[str]) -> Dict:
             xyz = v
     return {"engine": t[1].upper(), "targets": t[2].split(";"), "mode": TAG_MODE.get(t[3].upper(), "simple"),
             "dock_options": o, "xyz": xyz, "task": "dock", "level": t[2]}
+
+
+# ------------------------------------------------------------ dock QTAIM/MM (campagne)
+#: Les réglages d'une campagne QTAIM/MM qui changent le résultat.
+#:
+#: CETTE CAMPAGNE N'AVAIT AUCUN CODE. C'était la plus coûteuse de Lilian — conformères, docking,
+#: découpe de la région QM, topologie de la densité, figures — et la seule dont on ne pouvait rien
+#: refaire. Pire : elle ne passait AUCUNE graine à Vina, qui est stochastique, de sorte que deux
+#: exécutions des mêmes réglages donnaient des poses différentes et que l'analyse QTAIM portait sur
+#: une pose impossible à retrouver.
+#:
+#: `tests/test_lot53.py` dérive la liste des champs de `Settings` et vérifie qu'aucun ne manque ici.
+QTAIMMM_KEYS = [
+    # molécules et conformères
+    ("source", "SRC", str), ("csv_path", "CSV", str), ("smiles_column", "COL", str),
+    ("gen_conformers", "GC", bool), ("n_conf", "NC", int), ("conf_rms", "CRMS", float),
+    ("conf_seed", "CSEED", int), ("boltzmann", "BZ", bool), ("temperature", "T", float),
+    # docking
+    ("engine", "ENG", str), ("pdb", "PDB", str), ("keep", "KEEP", "liste"),
+    ("center", "CTR", "triplet"), ("box", "BOX", float), ("exhaustiveness", "EXH", int),
+    ("n_poses", "NP", int), ("ph", "PH", float), ("seed", "SEED", int),
+    ("dedup_rmsd", "DRMS", float),
+    # région QM
+    ("qm_level", "QM", str), ("mm_forcefield", "MM", str), ("qm_radius", "RAD", float),
+    ("whole_sidechains", "SC", bool), ("qm_components", "QMC", "liste"), ("qm_mode", "QMODE", str),
+    ("charge", "CHG", int), ("multiplicity", "MULT", int),
+    # figures
+    ("fig_dpi", "DPI", int), ("graph_options", "GOPT", "options"),
+    ("graph_plane", "PLANE", "plan"), ("fig_opts", "FOPT", "figures"),
+    # tableau
+    ("columns", "COLS", "liste"),
+]
+
+#: Réglages qui ne changent AUCUN résultat : où écrire, et avec combien de cœurs.
+QTAIMMM_SANS_EFFET = ("out_dir", "n_threads")
+
+
+def _enc_liste(v) -> str:
+    return ";".join(_escape(str(x)) for x in (v or []))
+
+
+def _dec_liste(s: str) -> List[str]:
+    return [_unescape(x) for x in str(s).split(";") if x]
+
+
+def _enc_options(v) -> str:
+    """Un dictionnaire de cases à cocher : « clé=0;clé=1 », trié pour que le code soit stable."""
+    return ";".join("%s=%s" % (_escape(k), _b(x)) for k, x in sorted((v or {}).items()))
+
+
+def _dec_options(s: str) -> Dict:
+    out = {}
+    for bout in str(s).split(";"):
+        if "=" in bout:
+            k, _, x = bout.partition("=")
+            out[_unescape(k)] = x == "1"
+    return out
+
+
+def _enc_figures(v) -> str:
+    """Les réglages de CHAQUE figure : « figure[clé=valeur|clé=valeur]figure[…] ».
+
+    Ils changent ce que la figure MONTRE — les bornes d'une carte, le seuil d'un graphe en bâtons,
+    les bornes d'un diagramme NCI — donc ce qu'on en conclut. Une figure refaite avec d'autres
+    bornes et le même code dirait deux choses différentes sous la même référence.
+    """
+    bouts = []
+    for figure, reglages in sorted((v or {}).items()):
+        if not reglages:
+            continue
+        dedans = "|".join("%s=%s" % (_escape(k), _enc_val(x))
+                          for k, x in sorted(reglages.items()))
+        bouts.append("%s[%s]" % (_escape(figure), dedans))
+    return "".join(bouts)
+
+
+def _enc_val(x) -> str:
+    if isinstance(x, bool):
+        return _b(x)
+    if isinstance(x, float):
+        return "%g" % x
+    return _escape(str(x))
+
+
+def _types_figures() -> Dict[str, Dict[str, str]]:
+    """Le type attendu de chaque réglage, par figure. Vide si la table n'est pas chargeable.
+
+    Le code ne porte que des caractères : « 0 » peut être le nombre zéro ou le booléen faux, et
+    seule la table sait lequel. Sans cette relecture, un réglage booléen revenait en entier et
+    `options_figure` le laissait tel quel — ce qui marche par hasard pour une case à cocher, mais
+    fait mentir une comparaison entre le code écrit et le code relu.
+    """
+    try:
+        from lilian.dock.qtaimmm_figs import OPTIONS_FIGURES
+    except Exception:
+        return {}
+    return {figure: {o[0]: o[3] for o in spec} for figure, spec in OPTIONS_FIGURES.items()}
+
+
+def _dec_figures(s: str) -> Dict:
+    types = _types_figures()
+    out: Dict[str, Dict] = {}
+    reste = str(s)
+    while "[" in reste and "]" in reste:
+        figure, _, apres = reste.partition("[")
+        dedans, _, reste = apres.partition("]")
+        nom = _unescape(figure)
+        attendu = types.get(nom, {})
+        reglages = {}
+        for bout in dedans.split("|"):
+            if "=" not in bout:
+                continue
+            k, _, v = bout.partition("=")
+            cle = _unescape(k)
+            brut = _unescape(v)
+            typ = attendu.get(cle)
+            if typ == "bool":
+                reglages[cle] = brut == "1"
+            elif typ == "int":
+                try:
+                    reglages[cle] = int(float(brut))
+                except ValueError:
+                    reglages[cle] = _dec_val(brut)
+            elif typ == "float":
+                try:
+                    reglages[cle] = float(brut)
+                except ValueError:
+                    reglages[cle] = _dec_val(brut)
+            elif typ == "choix":
+                reglages[cle] = brut
+            else:
+                reglages[cle] = _dec_val(brut)
+        if nom:
+            out[nom] = reglages
+    return out
+
+
+def _dec_val(v: str):
+    """Rend un nombre quand c'en est un, sinon le texte. Les booléens sont relus par la table des
+    réglages, qui seule connaît le type attendu."""
+    try:
+        return int(v)
+    except ValueError:
+        pass
+    try:
+        return float(v)
+    except ValueError:
+        return v
+
+
+def _enc_plan(v) -> str:
+    """Le plan de projection choisi à la main : origine et deux vecteurs, six décimales.
+
+    Sans lui, refaire une figure sous « le plan qui étale le plus » ne redonne pas l'angle sous
+    lequel on avait vu quelque chose — et c'est précisément pour cela qu'on l'avait choisi.
+    """
+    if not v:
+        return ""
+    try:
+        import numpy as _np
+        bouts = []
+        for cle in ("origin", "u", "v"):
+            a = _np.asarray(v[cle], float).ravel()
+            bouts.append(";".join("%.6f" % float(x) for x in a[:3]))
+        return "|".join(bouts)
+    except Exception:
+        return ""
+
+
+def _dec_plan(s: str) -> Optional[Dict]:
+    if not s:
+        return None
+    try:
+        import numpy as _np
+        o, u, vv = (x.split(";") for x in str(s).split("|"))
+        plan = {"origin": _np.array([float(x) for x in o]),
+                "u": _np.array([float(x) for x in u]),
+                "v": _np.array([float(x) for x in vv])}
+        plan["n"] = _np.cross(plan["u"], plan["v"])
+        return plan
+    except Exception:
+        return None
+
+
+def encode_qtaimmm(s) -> str:
+    """LIL1,QTAIMMM,<niveau QM>,CAMP,… — tout ce qui change le résultat d'une campagne QTAIM/MM.
+
+    `s` est un `Settings` de `lilian.dock.qtaimmm`, ou son dictionnaire.
+    """
+    o = s if isinstance(s, dict) else dict(getattr(s, "__dict__", {}))
+    parts = [TAG, "QTAIMMM", str(o.get("qm_level", "gfn2")), "CAMP"]
+    for key, tag, typ in QTAIMMM_KEYS:
+        if key not in o or o[key] is None:
+            continue
+        v = o[key]
+        if typ is bool:
+            parts.append(f"{tag}:{_b(v)}")
+        elif typ == "liste":
+            s2 = _enc_liste(v)
+            if s2:
+                parts.append(f"{tag}:{s2}")
+        elif typ == "options":
+            s2 = _enc_options(v)
+            if s2:
+                parts.append(f"{tag}:{s2}")
+        elif typ == "figures":
+            s2 = _enc_figures(v)
+            if s2:
+                parts.append(f"{tag}:{s2}")
+        elif typ == "plan":
+            s2 = _enc_plan(v)
+            if s2:
+                parts.append(f"{tag}:{s2}")
+        elif typ == "triplet":
+            parts.append(f"{tag}:" + ";".join("%g" % float(x) for x in v))
+        elif v == "":
+            continue
+        elif typ is float:
+            parts.append(f"{tag}:{float(v):g}")
+        elif typ is int:
+            parts.append(f"{tag}:{int(v)}")
+        else:
+            val = str(v)
+            if tag in ("PDB", "CSV"):
+                val = Path(val).name                # le chemin complet ne regarde personne
+            parts.append(f"{tag}:{_escape(val)}")
+    return ",".join(parts)
+
+
+def decode_qtaimmm(t: List[str]) -> Dict:
+    """Rend un dictionnaire de réglages, prêt à être posé sur un `Settings`."""
+    by_tag = {tag: (key, typ) for key, tag, typ in QTAIMMM_KEYS}
+    o: Dict = {}
+    for tok in t[4:]:
+        k, _, v = tok.partition(":")
+        if k.upper() not in by_tag:
+            continue
+        key, typ = by_tag[k.upper()]
+        if typ is bool:
+            o[key] = v == "1"
+        elif typ == "liste":
+            o[key] = _dec_liste(v)
+        elif typ == "options":
+            o[key] = _dec_options(v)
+        elif typ == "figures":
+            o[key] = _dec_figures(v)
+        elif typ == "plan":
+            o[key] = _dec_plan(v)
+        elif typ == "triplet":
+            try:
+                o[key] = tuple(float(x) for x in v.split(";"))
+            except ValueError:
+                pass
+        elif typ is str:
+            o[key] = _unescape(v)
+        else:
+            try:
+                o[key] = typ(v)
+            except (TypeError, ValueError):
+                pass
+    o.setdefault("qm_level", t[2])
+    return {"engine": "QTAIMMM", "task": "camp", "level": t[2], "qtaimmm": o, "xyz": ""}

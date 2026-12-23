@@ -797,7 +797,7 @@ def dock_one(spec, job, k, n, folder):
 
 
 def run_smina(job, receptor_pdb, lig_sdf, center, size, work, out_sdf):
-    """Docking par smina (fork libre d'AutoDock Vina, Apache-2.0).
+    """Docking par smina (fork libre d'AutoDock Vina ; smina est sous GPL-2.0, la base Vina sous Apache-2.0).
 
     smina lit directement un récepteur .pdb et un ligand .sdf : pas de conversion PDBQT, donc pas de Meeko.
     La fonction de score vient de `job["scoring_file"]` (base Vina ou Vinardo, plus le terme de coordination

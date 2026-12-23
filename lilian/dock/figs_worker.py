@@ -89,6 +89,18 @@ def run_payload(path: str) -> int:
         cl["is_ligand"] = np.asarray(cl["is_ligand"], bool)
         cps, iface, sub = job["cps"], job["iface"], job["dir"]
         want, ech = job.get("want"), float(job.get("scale", 1.0))
+        # RÉGLAGES PAR FIGURE. `job["opts"]` reste les réglages du graphe, pour que les travaux
+        # enregistrés par une version précédente continuent de s'ouvrir ; `job["fig_opts"]` porte un
+        # dictionnaire par figure. Une figure sans entrée garde ses valeurs par défaut.
+        fo = job.get("fig_opts") or {}
+
+        def ropt(nom):
+            """Réglages de la figure `nom`, en reprenant l'ancien emplacement pour le graphe."""
+            if nom == "graphe":
+                base = dict(job.get("opts") or {})
+                base.update(fo.get("graphe") or {})
+                return base
+            return fo.get(nom) or {}
 
         def essai(nom, fn):
             if want is not None and nom not in want:
@@ -103,16 +115,21 @@ def run_payload(path: str) -> int:
 
         j = lambda n: os.path.join(sub, n)
         essai("graphe", lambda: G.qtaim_graph(cl, cps, iface, j("graphe_qtaim.png"), scale=ech,
-                                              plane=job.get("plane"), opts=job.get("opts")))
+                                              plane=job.get("plane"), opts=ropt("graphe")))
         if iface:
-            essai("barres", lambda: G.contacts_barres(iface, cl, j("contacts_barres.png"), scale=ech))
+            essai("barres", lambda: G.contacts_barres(iface, cl, j("contacts_barres.png"),
+                                                      scale=ech, opts=ropt("barres")))
             essai("correlation", lambda: G.correlation_rho_energie(
-                iface, j("correlation_rho_energie.png"), scale=ech))
+                iface, j("correlation_rho_energie.png"), scale=ech, opts=ropt("correlation")))
         if "nci" in want:
-            essai("nci", lambda: G.nci_diagram(G.nci_points(md, cl), j("diagramme_nci.png"),
-                                               scale=ech))
+            onci = G.options_figure("nci", ropt("nci"))
+            essai("nci", lambda: G.nci_diagram(
+                G.nci_points(md, cl, rho_max=float(onci["rho_max"]), s_max=float(onci["s_max"]),
+                             n_points=int(onci["n_points"])),
+                j("diagramme_nci.png"), scale=ech, opts=ropt("nci")))
         essai("surface", lambda: G.density_surface(md, cl, iface, cps, j("surface_densite.png"),
-                                                   glb=j("surface_densite.glb"), scale=ech))
+                                                   glb=j("surface_densite.glb"), scale=ech,
+                                                   opts=ropt("surface")))
         if iface:
             plane = job["plane"] if job.get("plane_impose") and job.get("plane") \
                 else G.contact_plane(cl, iface[0], cps)
@@ -135,12 +152,14 @@ def run_payload(path: str) -> int:
             nres = int(max(200, min(340, 240 * cadre["half_u"] / 3.2)))
             fields = G.plane_fields(md, plane, half_u=cadre["half_u"], half_v=cadre["half_v"], n=nres)
             essai("densite", lambda: G.density_map(md, cl, plane, fields, j("carte_densite.png"),
-                                                   scale=ech, sous=sous))
+                                                   scale=ech, sous=sous, opts=ropt("densite")))
             essai("laplacien", lambda: G.laplacian_map(md, cl, plane, fields,
-                                                       j("carte_laplacien.png"), scale=ech, sous=sous))
+                                                       j("carte_laplacien.png"), scale=ech,
+                                                       sous=sous, opts=ropt("laplacien")))
             essai("deformation", lambda: G.deformation_map(md, cl, plane, fields,
                                                            j("carte_deformation.png"),
-                                                           basis=job.get("basis", "6-31G*"), scale=ech))
+                                                           basis=job.get("basis", "6-31G*"),
+                                                           scale=ech, opts=ropt("deformation")))
     except Exception as e:
         sortie["echecs"].append(["*", "%s: %s\n%s" % (type(e).__name__, e, traceback.format_exc())])
     with open(path + ".out", "w", encoding="utf-8") as f:

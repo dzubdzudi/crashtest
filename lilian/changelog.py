@@ -33,6 +33,10 @@ class Software:
     reference: str
     role: str
     bundled: bool = True
+    #: Où trouver le code source du composant. Ce n'est pas une politesse : la GPL-2.0 exige que
+    #: celui qui redistribue un binaire indique où en obtenir la source correspondante. Vide est
+    #: toléré pour un composant non embarqué, jamais pour un composant embarqué.
+    source: str = ""
 
 
 # ----------------------------------------------------------------------------- logiciels tiers
@@ -40,7 +44,9 @@ SOFTWARE: List[Software] = [
     Software("RDKit", "voir Info", "BSD-3-Clause", "Greg Landrum et collaborateurs",
              "G. Landrum et al., RDKit: Open-source cheminformatics, https://www.rdkit.org",
              "dessin 2D, perception chimique, MMFF94/UFF, conformères ETKDGv3, SMILES, descripteurs, PAINS"),
-    Software("Qt for Python (PySide6)", "voir Info", "LGPL-3.0", "The Qt Company et le projet Qt",
+    Software("Qt for Python (PySide6)", "voir Info",
+             "LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only — Lilian retient LGPL-3.0",
+             "The Qt Company et le projet Qt",
              "https://doc.qt.io/qtforpython/", "toute l'interface graphique"),
     Software("NumPy", "voir Info", "BSD-3-Clause", "Charles R. Harris et collaborateurs",
              "C. R. Harris et al., Nature 2020, 585, 357–362", "calcul numérique (géométrie, grilles, maillages)"),
@@ -49,7 +55,7 @@ SOFTWARE: List[Software] = [
     Software("xtb", "6.8.0", "LGPL-3.0", "Stefan Grimme, Christoph Bannwarth, Sebastian Ehlert et collaborateurs",
              "C. Bannwarth et al., WIREs Comput. Mol. Sci. 2021, 11, e1493 ; GFN2-xTB : J. Chem. Theory Comput. "
              "2019, 15, 1652–1671", "méthodes semi-empiriques GFN-FF, GFN1-xTB, GFN2-xTB ; solvatation ALPB"),
-    Software("PySCF", "≥ 2.15", "Apache-2.0", "Qiming Sun et collaborateurs",
+    Software("PySCF", "2.15.1", "Apache-2.0", "Qiming Sun et collaborateurs",
              "Q. Sun et al., J. Chem. Phys. 2020, 153, 024109",
              "HF, DFT, MP2, CCSD(T), fréquences, thermochimie, écrans RMN GIAO, solvatation PCM/COSMO"),
     Software("pyscf-properties", "0.1.0", "Apache-2.0", "projet PySCF",
@@ -65,7 +71,7 @@ SOFTWARE: List[Software] = [
              "Diogo Santos-Martins, Andreas F. Tillack, Stefano Forli",
              "O. Trott, A. J. Olson, J. Comput. Chem. 2010, 31, 455–461 ; J. Eberhardt et al., J. Chem. Inf. Model. "
              "2021, 61, 3891–3898", "docking (exécutable officiel embarqué)"),
-    Software("smina", "2020.12.10", "Apache-2.0", "David Ryan Koes, Matthew P. Baumgartner, Carlos J. Camacho",
+    Software("smina", "2020.12.10", "GPL-2.0", "David Ryan Koes, Matthew P. Baumgartner, Carlos J. Camacho",
              "D. R. Koes et al., J. Chem. Inf. Model. 2013, 53, 1893–1904",
              "docking des métalloprotéines : fork de Vina acceptant une fonction de score personnalisée "
              "(c'est lui qui permet le terme de coordination métallique de Lilian)"),
@@ -77,10 +83,13 @@ SOFTWARE: List[Software] = [
              "lecture des formats chimiques par smina (PDB, SDF, MOL2)"),
     Software("Meeko", "0.8", "LGPL-2.1", "Forli Lab (Scripps Research)",
              "https://github.com/forlilab/Meeko", "préparation du récepteur et du ligand en PDBQT pour Vina"),
-    Software("PDBFixer", "1.9+", "MIT", "Peter Eastman et le projet OpenMM",
+    Software("PDBFixer", "1.12.0", "MIT", "Peter Eastman et le projet OpenMM",
              "https://github.com/openmm/pdbfixer",
              "complétion des structures, résidus non standard, protonation au pH demandé"),
-    Software("OpenMM", "8.6", "MIT / LGPL", "Peter Eastman, Vijay S. Pande et collaborateurs",
+    Software("OpenMM", "8.6.1",
+             "MIT (API, plateformes Reference et CPU) ; LGPL-3.0-or-later (plateformes CUDA, "
+             "OpenCL, HIP — ce sont celles que Lilian emploie pour la dynamique sur carte graphique)",
+             "Peter Eastman, Vijay S. Pande et collaborateurs",
              "P. Eastman et al., PLoS Comput. Biol. 2017, 13, e1005659",
              "dynamique moléculaire, SMD, umbrella sampling"),
     Software("OpenFF Interchange", "0.5", "MIT", "Open Force Field Initiative",
@@ -98,7 +107,65 @@ Software("micromamba / conda-forge", "—", "BSD-3-Clause", "QuantStack, Mamba e
              "https://pyinstaller.org", "fabrication de l'exécutable Windows"),
     Software("Inno Setup", "6", "licence Inno Setup (libre d'usage)", "Jordan Russell",
              "https://jrsoftware.org/isinfo.php", "fabrication de l'installeur"),
+    # --- paquets installés par l'installateur mais absents de cette table jusqu'ici -------------
+    Software("openmmforcefields", "0.16.0", "MIT", "John D. Chodera, Peter Eastman et collaborateurs",
+             "https://github.com/openmm/openmmforcefields",
+             "générateur de modèle de résidu SMIRNOFF pour le ligand dans OpenMM"),
+    Software("OpenFF NAGL", "voir Info", "MIT", "Open Force Field Initiative",
+             "https://github.com/openforcefield/openff-nagl",
+             "charges partielles du ligand par réseau de neurones, quand AM1-BCC est indisponible"),
+    Software("lxml", "6.1.3", "BSD-3-Clause", "Stefan Behnel et collaborateurs",
+             "https://lxml.de", "écriture du modèle de résidu, exigée par openmmforcefields"),
+    Software("TinyDB", "voir Info", "MIT", "Markus Siemens",
+             "https://github.com/msiemens/tinydb", "dépendance de Meeko"),
+    Software("validators", "voir Info", "MIT", "Konsta Vesterinen et collaborateurs",
+             "https://github.com/python-validators/validators", "dépendance de Meeko"),
+    Software("importlib_resources", "voir Info", "Apache-2.0", "Jason R. Coombs et la Python Packaging Authority",
+             "https://github.com/python/importlib_resources", "dépendance de Meeko"),
 ]
+
+# ----------------------------------------------------------------------------- où trouver la source
+#: Adresse du code source de chaque composant embarqué.
+#:
+#: La GPL-2.0 n'autorise la redistribution d'un binaire qu'accompagnée de la source correspondante,
+#: ou d'une offre écrite de la fournir. Lilian embarque deux composants sous GPL-2.0 — smina et
+#: Open Babel — et c'est à ces deux lignes-là que l'obligation s'applique. Les autres y figurent
+#: parce qu'un utilisateur qui veut vérifier un résultat a besoin de savoir d'où vient chaque
+#: morceau, ce qui est le fond du sujet dans un logiciel scientifique.
+SOURCES = {
+    "RDKit": "https://github.com/rdkit/rdkit",
+    "Qt for Python (PySide6)": "https://code.qt.io/cgit/pyside/pyside-setup.git/",
+    "NumPy": "https://github.com/numpy/numpy",
+    "SciPy": "https://github.com/scipy/scipy",
+    "xtb": "https://github.com/grimme-lab/xtb",
+    "PySCF": "https://github.com/pyscf/pyscf",
+    "pyscf-properties": "https://github.com/pyscf/properties",
+    "simple-dftd3": "https://github.com/dftd3/simple-dftd3",
+    "geomeTRIC": "https://github.com/leeping/geomeTRIC",
+    "AutoDock Vina": "https://github.com/ccsb-scripps/AutoDock-Vina",
+    "smina": "https://github.com/mwojcikowski/smina",
+    "Vinardo (fonction de score)": "https://github.com/mwojcikowski/smina",
+    "Open Babel": "https://github.com/openbabel/openbabel",
+    "Meeko": "https://github.com/forlilab/Meeko",
+    "PDBFixer": "https://github.com/openmm/pdbfixer",
+    "OpenMM": "https://github.com/openmm/openmm",
+    "OpenFF Interchange": "https://github.com/openforcefield/openff-interchange",
+    "OpenFF Toolkit": "https://github.com/openforcefield/openff-toolkit",
+    "MDTraj": "https://github.com/mdtraj/mdtraj",
+    "micromamba / conda-forge": "https://github.com/mamba-org/mamba",
+    "PyInstaller": "https://github.com/pyinstaller/pyinstaller",
+    "Inno Setup": "https://github.com/jrsoftware/issrc",
+    "openmmforcefields": "https://github.com/openmm/openmmforcefields",
+    "OpenFF NAGL": "https://github.com/openforcefield/openff-nagl",
+    "lxml": "https://github.com/lxml/lxml",
+    "TinyDB": "https://github.com/msiemens/tinydb",
+    "validators": "https://github.com/python-validators/validators",
+    "importlib_resources": "https://github.com/python/importlib_resources",
+}
+
+for _s in SOFTWARE:
+    _s.source = SOURCES.get(_s.name, "")
+del _s
 
 # Logiciels dont Lilian IMITE la présentation sans en utiliser le code : à dire clairement.
 INSPIRED: List[Tuple[str, str]] = [
@@ -114,6 +181,460 @@ INSPIRED: List[Tuple[str, str]] = [
 
 # ----------------------------------------------------------------------------- journal des versions
 CHANGELOG: List[Release] = [
+    Release(
+        "0.47.0", "2026-12-23",
+        "Finition : trois choses qui existaient à moitié — et une fonctionnalité à moitié déployée "
+        "est pire qu'une absente, parce qu'on apprend à compter dessus",
+        added=[
+            "<b>L'onglet « Files » dans tout le logiciel.</b> Il n'était que dans le calcul quantique "
+            "et la dynamique ; il est maintenant aussi dans la RMN, le criblage virtuel et le docking "
+            "QTAIM/MM. C'est la même fenêtre partout, bâtie par une seule fonction : trois variantes "
+            "auraient fini par diverger, et l'une d'elles serait restée en arrière.",
+            "<b>Dix-huit fichiers de plus sont nommés pour ce qu'ils sont.</b> L'état de transition, "
+            "le chemin IRC, les deux grilles de la carte ESP, le gradient Turbomole, les points "
+            "critiques, les poses, les molécules écartées du criblage, les conformères, le code de "
+            "reproductibilité. Un dossier de calcul contient des dizaines de fichiers et la moitié "
+            "ne servent qu'au moteur : savoir lesquels regarder fait la différence entre un résultat "
+            "vérifiable et une boîte noire.",
+            "<b>Les fiches « À quoi sert cette figure » en anglais.</b> Les neuf figures du docking "
+            "QTAIM/MM en avaient une, en français seulement, alors que les pages Info sont bilingues "
+            "depuis l'étape 52. Ce sont pourtant les textes qui expliquent COMMENT LIRE une carte de "
+            "laplacien ou un diagramme NCI : les laisser dans une seule langue revenait à livrer les "
+            "figures sans leur mode d'emploi. Les seuils et les symboles sont vérifiés identiques "
+            "d'une langue à l'autre, pour que la fiche anglaise n'enseigne pas autre chose.",
+            "<b>Rapport d'incident en un bouton.</b> Les renseignements qu'on réclame toujours à qui "
+            "signale une panne — version de Lilian, système, architecture, versions des "
+            "bibliothèques, état des moteurs embarqués, dernier calcul lancé avec son code de "
+            "reproductibilité, fin des journaux, trace Python — vivaient dans quatre endroits "
+            "différents qu'il fallait aller chercher un par un. Le bouton est dans la boîte d'erreur "
+            "et dans l'onglet Info, parce qu'une panne ne se manifeste pas toujours par une "
+            "exception : un calcul qui ne rend rien, un moteur introuvable, une figure vide. "
+            "<b>Le rapport ne contient aucun chemin de fichier personnel</b> — seulement les noms de "
+            "dossiers — car il est fait pour être collé dans un message public.",
+        ],
+        fixed=[
+            "<b>Le calcul en cours n'était connu qu'une fois terminé.</b> Le dernier calcul était "
+            "noté à l'enregistrement du résultat, donc un plantage PENDANT un calcul — le cas le "
+            "plus fréquent — produisait un rapport qui n'en mentionnait aucun. Il est maintenant "
+            "noté au lancement.",
+            "<b>Un motif général l'emportait sur un motif précis dans la liste des fichiers.</b> "
+            "La table était lue dans l'ordre et prenait la première correspondance : "
+            "<code>esp_pot.npy</code> héritait de « grille volumique » parce que <code>*.npy</code> "
+            "était écrit avant. Réordonner la table aurait marché une fois ; le prochain motif "
+            "précis serait retombé dedans sans qu'on le voie, puisque le résultat reste plausible. "
+            "C'est maintenant le motif le plus précis qui gagne, quel que soit son rang.",
+            "<b>Les nouveaux fichiers se classaient après les journaux.</b> L'ordre de la table est "
+            "l'ordre de pertinence — le résumé d'abord, les journaux en dernier, parce que c'est "
+            "l'ordre dans lequel on les ouvre — et ajouter une entrée à la fin la plaçait donc après "
+            "eux. La table est réorganisée par familles et un test vérifie le classement.",
+        ],
+    ),
+    Release(
+        "0.46.0", "2026-12-23",
+        "Carte ESP et recherche d'état de transition au niveau GFN2-xTB — les deux demandaient "
+        "PySCF, et aucun des deux n'avait à le demander",
+        added=[
+            "<b>Carte ESP en GFN2.</b> xtb écrit déjà sa fonction d'onde en Molden ; la densité en "
+            "découle, et le potentiel se calcule par convolution de Fourier avec le noyau 1/r — "
+            "O(N log N) au lieu de O(N²). Sur une grille de 64³ points, une somme directe "
+            "demanderait sept cents milliards d'opérations, la convolution en demande dix millions. "
+            "La carte sort du même rendu que la carte DFT, avec la même échelle de couleurs et le "
+            "même export 600 dpi : l'affichage n'a rien à savoir de la différence. Elle est moins "
+            "exacte — GFN2 est semi-empirique — mais elle arrive assez vite pour qu'on la regarde en "
+            "dessinant, ce qui était tout l'intérêt.",
+            "<b>Recherche d'état de transition en GFN2, l'équivalent de l'OptTS d'ORCA.</b> xtb ne "
+            "sait pas chercher un point selle ; <b>geomeTRIC</b>, embarqué depuis le début, le sait. "
+            "Il manquait seulement un moteur pour faire parler les deux : geomeTRIC a des moteurs "
+            "pour Psi4, Gaussian et QChem, aucun pour xtb. Lilian en fournit un, qui lance xtb pour "
+            "chaque énergie et chaque gradient ; les coordonnées internes, la hessienne par "
+            "différences finies, le suivi de mode et les critères de convergence restent le travail "
+            "de geomeTRIC.",
+            "<b>Vérification automatique du col.</b> Un point selle d'ordre un a exactement UNE "
+            "fréquence imaginaire. Les fréquences sont calculées après chaque recherche et le "
+            "verdict est énoncé : zéro veut dire qu'on est retombé dans un minimum, deux ou plus "
+            "qu'on est sur un col d'ordre supérieur, qui ne relie rien de chimiquement sensé. "
+            "Présenter un minimum comme un état de transition est l'erreur qui se voit tout de suite "
+            "quand quelqu'un refait le calcul.",
+            "<b>Chemin de réaction (IRC)</b> des deux côtés du col, que geomeTRIC sait aussi faire. "
+            "C'est la vérification qui compte vraiment : une fréquence imaginaire dit qu'on est sur "
+            "un col, l'IRC dit sur le col de QUELLE réaction.",
+        ],
+        fixed=[
+            "<b>Les mots-clés ESP et OptTS annonçaient « indisponible en semi-empirique ».</b> "
+            "C'était vrai, et ce ne l'est plus. Le message d'erreur qui envoyait vers PySCF a été "
+            "corrigé lui aussi : un message faux envoie l'utilisateur dans le mur.",
+        ],
+        limits=[
+            "<b>Le piège de la densité de valence, et il est sérieux.</b> La fonction d'onde de GFN2 "
+            "ne porte pas d'électrons de cœur. Employer le numéro atomique dans le terme nucléaire "
+            "donnerait une molécule massivement positive — +8 sur l'oxygène au lieu de +6. Lilian "
+            "emploie la charge de cœur effective et ne croit pas sa table sur parole : elle la "
+            "compare au nombre d'électrons que porte le fichier et refuse la carte plutôt que d'en "
+            "dessiner une fausse.",
+            "Conséquence du même fait : une densité TOUS ÉLECTRONS a un pic aigu sur chaque noyau "
+            "qu'une grille régulière rate. Mesuré sur l'eau, une grille de potentiel à 48 points n'en "
+            "capture que 9,1 électrons sur 10 ; une densité de valence, lisse, en capture 7,989 sur "
+            "8,000. C'est pourquoi PySCF intègre analytiquement et pourquoi la convolution de grille "
+            "convient à xtb. L'intégrale est mesurée sur chaque carte et écrite dans le journal.",
+            "<b>Un col GFN2 n'est pas un état de transition de référence.</b> Ses barrières sont "
+            "couramment fausses de plusieurs kcal/mol et la géométrie du col peut être déplacée. Ce "
+            "qu'il donne de fiable est la topologie du chemin — quel col relie quels minima — et un "
+            "point de départ pour un calcul DFT. C'est écrit dans le compte rendu de chaque "
+            "recherche.",
+            "Les deux ont été vérifiés contre des réponses connues, faute de xtb dans "
+            "l'environnement de développement : la convolution contre le potentiel analytique d'une "
+            "charge gaussienne (0,1 à 0,2 % d'écart, décroissant quand la grille s'affine) et contre "
+            "une sommation directe (3·10⁻⁹ u.a., soit la précision machine) ; la recherche de col "
+            "contre une surface analytique dont le point selle est connu exactement, avec un faux "
+            "xtb (retour au col à 2·10⁻⁵ bohr près, et une seule valeur propre négative).",
+        ],
+    ),
+    Release(
+        "0.45.0", "2026-12-23",
+        "Le dock QTAIM/MM a enfin une graine et un code · le code de MD était incomplet de douze "
+        "réglages · les réglages de chaque figure entrent dans le code",
+        fixed=[
+            "<b>Le dock QTAIM/MM ne passait AUCUNE graine à Vina.</b> C'est le défaut le plus grave "
+            "trouvé depuis longtemps, parce qu'il ne se voit pas : Vina est stochastique, donc deux "
+            "campagnes aux mêmes réglages ne donnaient ni les mêmes poses ni les mêmes scores — et "
+            "toute l'analyse QTAIM qui suit, qui coûte des heures, portait sur une pose impossible à "
+            "retrouver. Un champ « Graine du docking » apparaît à côté de l'exhaustivité ; laissé "
+            "vide, il tire une valeur, l'écrit dans le champ et la conserve pour toute la campagne. "
+            "La graine du plongement des conformères, qui valait 7 en dur, est réglable elle aussi.",
+            "<b>Le code de reproductibilité de la dynamique était incomplet de douze réglages</b> : "
+            "la forme de la boîte, la répartition de la masse des hydrogènes, le départ en douceur, "
+            "l'eau et les cofacteurs conservés, le ligand pris dans l'éditeur, les contraintes "
+            "supplémentaires, les fenêtres prises sur le tirage, la tolérance de WHAM et les trois "
+            "réglages d'analyse. Un code incomplet est pire qu'une absence de code : il donne "
+            "l'assurance d'une reproductibilité qu'il ne garantit pas.",
+            "<b>Les booléens faux n'étaient pas écrits</b> dans le code de MD : « eau non "
+            "conservée » et « réglage absent du code » devenaient indistinguables, et le code ne "
+            "disait plus ce qui avait été fait.",
+            "<b>Vingt-et-un tags n'avaient aucune explication</b> dans la page Reproducibility — "
+            "l'intégrateur, le frottement, la pression, les six réglages d'umbrella sampling, les "
+            "cinq du tirage. Un code qu'on ne sait pas lire ne sert à rien, et c'est tout l'objet de "
+            "cette page.",
+        ],
+        added=[
+            "<b>Un code de reproductibilité pour la campagne QTAIM/MM</b>, qui n'en avait aucun — "
+            "c'était le calcul le plus coûteux de Lilian et le seul qu'on ne pouvait pas refaire. "
+            "Il contient les deux graines, la source des molécules, le nombre de conformères et leur "
+            "élagage, la pondération de Boltzmann, le moteur, la structure, les composants "
+            "conservés, la boîte, l'exhaustivité, le pH, l'élagage des poses, le niveau QM, le champ "
+            "de forces, le rayon et le mode de la région QM, la charge, la multiplicité, les "
+            "colonnes du tableau, le plan de projection choisi à la main et les réglages de chaque "
+            "figure.",
+            "<b>Les réglages de figures entrent dans le code.</b> Ils changent ce que la figure "
+            "MONTRE — les bornes d'une carte, le seuil d'un graphe en bâtons, les bornes d'un "
+            "diagramme NCI — donc ce qu'on en conclut : deux figures produites avec des bornes "
+            "différentes sous la même référence diraient deux choses. Régler une figure met le code "
+            "à jour, et refaire une campagne depuis un code redessine les figures comme elles "
+            "étaient.",
+            "<b>Bouton « Code… »</b> à côté du lancement du docking, et le code est déposé dans "
+            "<code>code_reproductibilite.txt</code> au départ de la campagne : une campagne de "
+            "plusieurs heures dont on ne retrouverait pas les réglages n'aurait servi à rien. Coller "
+            "un code repose les champs de la fenêtre.",
+        ],
+        changed=[
+            "<b>Les tests dérivent maintenant la liste des réglages depuis les classes</b> "
+            "elles-mêmes — les champs de <code>MdSettings</code> et de <code>Settings</code> moins "
+            "ceux qui ne changent aucun résultat — au lieu de la répéter à la main. C'est ce qui a "
+            "permis de trouver les douze réglages manquants, et c'est ce qui empêchera qu'un réglage "
+            "ajouté plus tard soit oublié dans le code : la suite échouera.",
+        ],
+        limits=[
+            "Le code de campagne fait environ cinq cents caractères, et davantage avec les réglages "
+            "de figures. C'est long, et c'était attendu : la campagne a trente-deux réglages qui "
+            "changent le résultat. Un code court ne les contiendrait pas.",
+            "Coller un code dans la fenêtre repose les champs numériques, les cases et les réglages "
+            "de figures, mais ni la structure PDB ni le fichier CSV : le code ne garde que leur nom, "
+            "pas leur chemin, qui changerait d'une machine à l'autre. Il faut donc les rouvrir à la "
+            "main.",
+            "Les réglages de figures ne sont pas encore relus depuis le travail enregistré d'une "
+            "pose quand on rouvre un résultat : ils le sont depuis la fenêtre et depuis le code.",
+        ],
+    ),
+    Release(
+        "0.44.0", "2026-12-23",
+        "Les pages d'Info passent en anglais · une image s'importe dans l'éditeur 2D · "
+        "chaque figure du dock QTAIM/MM a ses propres réglages",
+        added=[
+            "<b>Le corps des pages d'Info est traduit.</b> Onglets, libellés et boutons passaient en "
+            "anglais depuis le lot 50, mais pas le texte des pages : c'est du HTML construit dans le "
+            "code, que la traduction au moment de l'affichage n'atteint pas. Les trois pages — "
+            "Infos, Crédits et surtout Détails, soit plus de onze mille mots — existent désormais en "
+            "deux versions et la langue décide. Un test compare les numéros de section ET tous les "
+            "nombres des deux versions : un seuil ou un facteur de conversion qui divergerait d'une "
+            "langue à l'autre serait une erreur scientifique, pas une nuance de traduction, et c'est "
+            "exactement le genre de chose qu'on ne verrait jamais à l'œil.",
+            "<b>Importer une image dans l'éditeur 2D</b> (Fichier → Importer une image, ou le bouton "
+            "+IMG). PNG et JPEG, posés DERRIÈRE le dessin : on décalque une figure d'article ou une "
+            "photo de cahier, puis on retire l'image. Huit poignées — quatre coins et quatre milieux "
+            "de bord — de sorte qu'on peut n'étirer qu'un seul côté ; Maj sur un coin garde les "
+            "proportions ; Suppr efface ; les crochets changent l'ordre de superposition. L'image a "
+            "son propre historique d'annulation, distinct de celui de la molécule.",
+            "<b>Chaque figure du dock QTAIM/MM a ses propres réglages</b>, construits depuis une "
+            "table déclarative : les bornes de l'échelle pour la carte de densité, la borne du "
+            "laplacien et son contour zéro, l'isovaleur et le pas de grille de la surface, le seuil "
+            "et le nombre de bâtons avec leur tri, la droite d'ajustement et le filtre « liaisons "
+            "hydrogène seules » de la corrélation, les bornes et le nombre de points du diagramme "
+            "NCI, la normalisation du radar. Rouvrir le panneau montre les réglages de la dernière "
+            "fois, pas les valeurs d'origine — sinon on défait son propre travail sans s'en "
+            "apercevoir.",
+            "<b>Les noms des résidus sur la surface d'isodensité</b>, en grosses pastilles vertes. "
+            "Une surface montre une forme ; sans les acides aminés qui la bordent, on ne sait pas de "
+            "quelle poche il s'agit.",
+        ],
+        fixed=[
+            "<b>Le bouton « Personnaliser cette figure » ne personnalisait qu'une figure sur neuf.</b> "
+            "Il ouvrait les réglages du graphe QTAIM — familles de points critiques, contacts, "
+            "résidus — quelle que soit la figure affichée. On réglait donc une figure en croyant en "
+            "régler une autre, et les réglages qui comptent vraiment n'existaient pas du tout. Le "
+            "panneau suit maintenant la figure sous les yeux.",
+            "<b>La légende de la carte de densité annonçait une échelle qui n'était pas la "
+            "sienne</b> : les bornes « 0,001 … 0,5 » étaient écrites en dur. Une légende fausse est "
+            "pire qu'une absence de légende.",
+            "<b>Un graphe en bâtons tronqué ne le disait pas.</b> Il gardait les seize contacts les "
+            "plus forts sans l'écrire. Le nombre gardé et le seuil appliqué sont maintenant "
+            "réglables, et ce qui a été écarté est écrit sous la figure.",
+            "<b>Quatre annotations de références étaient restées en français</b> dans la page "
+            "anglaise (pKa, smina, simple-dftd3, référence TMS). Le reste de la liste est "
+            "bibliographique et ne se traduit pas.",
+        ],
+        changed=[
+            "<b>Méthode, à partir de maintenant : l'anglais s'écrit en premier, le français "
+            "ensuite.</b> Les sections 1 à 17 de la page Détails ont été traduites depuis le "
+            "français existant, qui reste donc l'original pour celles-là ; tout ce qui s'ajoutera "
+            "partira de l'anglais.",
+        ],
+        limits=[
+            "Les deux versions de la page Détails vivent côte à côte dans deux fichiers. C'est ce "
+            "qui permet de ne pas remuer un texte qui marche, mais cela veut dire qu'une correction "
+            "doit être portée deux fois. Les tests comparent les sections et les nombres, pas la "
+            "prose : une phrase corrigée d'un seul côté passerait inaperçue.",
+            "Les réglages d'une figure ne sont pas encore dans le code de reproductibilité : refaire "
+            "une figure avec d'autres bornes ne laisse pas de trace dans le code, seulement dans le "
+            "travail enregistré de la pose.",
+            "L'image importée n'est pas enregistrée dans le projet : elle vit le temps de la "
+            "session. Elle sert à décalquer, pas à être conservée — mais il faudra le faire si "
+            "quelqu'un s'en sert comme d'une annotation.",
+        ],
+    ),
+    Release(
+        "0.43.0", "2026-12-23",
+        "La carte QTAIM ne colle plus aux doigts · l'onglet Info remanié · "
+        "les détails expliquent les unités et comment vérifier",
+        fixed=[
+            "<b>La carte QTAIM pilotable ramait.</b> Le défaut n'était pas dans le calcul, comme on "
+            "pouvait le croire, mais dans le DESSIN. Mesuré sur une poche de six cents atomes : "
+            "56 ms par repeinture, soit dix-sept images par seconde — la carte collait aux doigts. "
+            "Trois causes. Chaque atome déclenchait deux changements d'état du peintre et une "
+            "conversion de coordonnées qui recalculait le cadre entier à chaque point. Les lignes "
+            "de niveau partaient segment par segment, 482 appels de dessin pour une molécule d'eau "
+            "et plusieurs milliers pour une région QM. Et les liaisons covalentes — une comparaison "
+            "de toutes les paires d'atomes, cent quatre-vingt mille distances sur six cents "
+            "atomes — étaient recalculées à chaque image, alors que ni les coordonnées ni les "
+            "éléments ne bougent. Après correction : <b>6 ms, cent soixante images par seconde, "
+            "neuf fois plus rapide</b>, et le rendu est inchangé au pixel près.",
+            "<b>Le recalcul pendant un geste est étranglé.</b> Une main produit soixante évènements "
+            "de souris par seconde et Lilian relançait une grille dès que la précédente était "
+            "finie : vingt-neuf fils pour un geste d'une seconde. Elle mesure maintenant ce que la "
+            "grille coûte vraiment et n'en relance une qu'après ce délai, donc jamais plus de la "
+            "moitié du processeur, quel que soit le système. Le geste reste fluide sans elles : "
+            "l'image déjà calculée est replacée d'après son étendue à chaque repeinture.",
+            "<b>Cinq numéros de section en double</b> dans le sous-onglet Détails — « 9 decies », "
+            "« 9.9 » et « 9.10 » apparaissaient chacun deux fois. Les sections vont maintenant de 1 "
+            "à 17, sans trou ni répétition.",
+        ],
+        added=[
+            "<b>Onglet Info remanié.</b> La partie « inspirations » est retirée. Les logiciels "
+            "intégrés sont listés avec leur <b>version</b> — celle réellement installée, lue sur le "
+            "disque et affichée en gras, pas celle que Lilian déclare embarquer : c'est celle-là "
+            "qu'il faut écrire dans un article. La lecture se fait dans un fil, la fenêtre ne se "
+            "fige pas à l'ouverture.",
+            "<b>Un sous-onglet « Crédits » à lui seul</b> : tous les logiciels avec leurs auteurs, "
+            "leur licence, leur rôle, l'adresse de leur code source et la référence à citer. Le "
+            "journal des versions n'y est plus — il encombrait la seule page qu'on consulte en "
+            "cherchant une référence à mettre dans un article — et il a désormais son propre "
+            "onglet.",
+            "<b>Boutons « aller voir ».</b> Depuis une explication, on ouvre directement le panneau "
+            "dont elle parle : calcul quantique, docking, dynamique. Lire comment le docking "
+            "fonctionne et devoir ensuite refermer, rouvrir un menu et retrouver le bon panneau, "
+            "c'était perdre le fil entre l'explication et la chose expliquée.",
+            "<b>Les moteurs de calcul ont quitté le menu DFT</b> pour devenir un sous-onglet "
+            "d'Info. Ce panneau ne sert pas à calculer : il dit ce que Lilian a sous le capot, ce "
+            "qui est exactement la question d'Info. Tous les messages qui renvoyaient vers l'ancien "
+            "menu ont été corrigés — un message qui envoie dans un menu disparu est pire que pas de "
+            "message.",
+            "<b>Quatre sections neuves dans Détails</b>, qui répondent à « comment les xyz sont "
+            "notés, envoyés, calculés, comment vérifier, quelle unité ». <i>Unités et facteurs de "
+            "conversion</i> : les sept facteurs employés avec leur valeur exacte telle qu'elle "
+            "figure dans le code, et le piège des nanomètres d'OpenMM face aux ångströms de tout le "
+            "reste. <i>Ce qui est écrit, envoyé, calculé et relu</i> : pour xtb, PySCF, le docking, "
+            "la dynamique, le scan relaxé et le QTAIM, ce que contient chaque fichier, la commande "
+            "exacte lancée, ce qui revient, dans quelles unités, et comment refaire le même calcul "
+            "ailleurs. <i>Pourquoi deux exécutions peuvent différer</i> : graine, version des "
+            "moteurs, nombre de cœurs, carte graphique, ordre des atomes. <i>Comment contrôler un "
+            "résultat</i> : six vérifications, de la plus rapide à la plus sérieuse.",
+        ],
+        limits=[
+            "La repeinture a été mesurée sur des poches synthétiques de 3 à 600 atomes, avec une "
+            "vraie fonction d'onde pour la densité. Il n'y a ni carte graphique ni Windows dans "
+            "l'environnement de développement : les chiffres valent pour le dessin, qui se fait de "
+            "toute façon sur le processeur.",
+            "L'arrondi de l'opacité des atomes a été essayé pour réunir les groupes de dessin : "
+            "mesuré, il ne rapportait rien (6,4 ms contre 7,4 ms, dans le bruit) et modifiait le "
+            "rendu. Il a été retiré, et un test interdit d'y revenir sans mesure à l'appui.",
+            "Le texte de l'onglet Info est du HTML construit à la volée : les libellés, onglets et "
+            "boutons passent en anglais, le corps des pages reste en français. Les traduire "
+            "demandera de les sortir du code, ce qui n'est pas fait.",
+            "L'import d'image dans l'éditeur 2D reste à faire, et les figures du dock QTAIM/MM "
+            "n'ont toujours qu'un seul panneau de personnalisation.",
+        ],
+    ),
+    Release(
+        "0.42.1", "2026-12-23",
+        "Licences : le code passe sous MIT, deux licences fausses sont corrigées, "
+        "un composant sous AGPL est retiré",
+        added=[
+            "<b>Fichier LICENSE.</b> Il n'y en avait aucun. Sans lui, le code n'était sous AUCUNE "
+            "licence et personne n'avait le droit de le redistribuer — exactement l'inverse du but. "
+            "Le code de Lilian est désormais sous licence MIT, au nom de Lilian Rouillé.",
+            "<b>THIRD-PARTY-LICENSES.md</b> : les vingt-huit composants tiers, chacun avec sa "
+            "version, sa licence, ses auteurs, son rôle et <b>l'adresse de son code source</b> — "
+            "cette dernière n'est pas une politesse, la GPL-2.0 exige de qui redistribue un binaire "
+            "qu'il dise où trouver la source correspondante. Le fichier est produit par "
+            "<code>tools/gen_licences.py</code> depuis la même table que l'onglet Info, et un test "
+            "échoue s'il diverge : il ne peut plus vieillir en silence.",
+            "<b>Les textes de licence voyagent maintenant avec les binaires.</b> La compilation les "
+            "recueille dans <code>engines/licenses/</code>, un dossier par paquet.",
+        ],
+        fixed=[
+            "<b>smina était annoncé sous Apache-2.0. Il est sous GPL-2.0.</b> L'erreur venait de sa "
+            "base AutoDock Vina, qui est bien sous Apache-2.0 et dont certains canaux de paquets "
+            "reprennent l'étiquette ; mais le projet smina se déclare sous GPL-2.0 et c'est cette "
+            "licence qui gouverne l'ensemble distribué. C'était faux à six endroits du code, dont "
+            "le fichier livré à l'intérieur de l'installateur — l'endroit précis où ça compte.",
+            "<b>Le README annonçait GPL-3.0</b> et l'onglet Info aussi, alors que le code part sous "
+            "MIT. Les deux disent maintenant la même chose, et la distinction qui compte est "
+            "écrite : le CODE est sous MIT, une INSTALLATION est une collection sous licences "
+            "mixtes où chaque pièce garde la sienne.",
+            "<b>Un composant sous AGPL-3.0 était importé.</b> "
+            "<code>lilian/ui/learning.py</code> tentait <code>import fitz</code> (PyMuPDF) pour "
+            "afficher les fiches. L'AGPL s'étend à tout programme qui édite un lien avec la "
+            "bibliothèque : Lilian entière aurait dû passer sous AGPL-3.0. Le chemin est retiré. "
+            "Qt PDF, déjà livré avec PySide6 et sous LGPL-3.0, rend les dix pages aussi bien — "
+            "vérifié, les deux fiches s'affichent entièrement.",
+            "<b>La compilation recensait les licences après les avoir effacées.</b> "
+            "<code>prune()</code> supprime <code>share/doc</code> pour gagner de la place, et le "
+            "cache conda — où conda range les textes de licence, dans "
+            "<code>info/licenses</code> — était supprimé juste avant le recensement. On obtenait "
+            "donc une liste de noms de licences sans aucun des textes qu'elles obligent à joindre. "
+            "La récolte passe maintenant avant les deux suppressions, et un test vérifie cet ordre.",
+            "<b>Licences imprécises corrigées.</b> OpenMM n'est pas « MIT / LGPL » en vrac : l'API "
+            "et les plateformes Reference et CPU sont sous MIT, les plateformes CUDA, OpenCL et HIP "
+            "sous LGPL-3.0 — et ce sont celles que Lilian emploie depuis que la dynamique sait se "
+            "servir d'une carte graphique. PySide6 est au choix LGPL-3.0, GPL-2.0 ou GPL-3.0 ; "
+            "Lilian retient LGPL-3.0, la seule compatible avec une distribution sous MIT.",
+            "<b>Six paquets manquaient à la table</b> alors que l'installateur les pose : "
+            "openmmforcefields, OpenFF NAGL, lxml, TinyDB, validators, importlib_resources.",
+        ],
+        limits=[
+            "Lilian n'édite de lien avec aucun composant sous GPL : elle lance <code>smina</code> "
+            "et <code>obabel</code> dans des processus séparés et communique par fichiers, usage que "
+            "la FAQ d'Open Babel désigne comme permis. Un test vérifie à chaque exécution qu'aucun "
+            "<code>import openbabel</code> n'est apparu : c'est lui qui maintient vraie cette phrase.",
+            "smina et Open Babel ne se séparent pas : smina lie Open Babel pour lire PDB, SDF et "
+            "MOL2. Une installation sans aucun composant GPL reste possible "
+            "(<code>paquets_a_installer(sans_gpl=True)</code>), au prix du docking des "
+            "métalloprotéines et des rattrapages de préparation.",
+            "Ce travail porte sur les licences, pas sur les fonctions : l'onglet Info n'a toujours "
+            "pas été remanié, l'import d'image en 2D reste à faire, et les figures du dock QTAIM/MM "
+            "n'ont toujours qu'un seul panneau de personnalisation.",
+        ],
+    ),
+    Release(
+        "0.42.0", "2026-12-23",
+        "Le fichier n'est plus écrit sans qu'on le demande · les résultats se rouvrent · "
+        "l'interface est en anglais · la dynamique emploie la carte graphique",
+        fixed=[
+            "<b>Quitter sans enregistrer écrivait quand même.</b> Chaque opération validait "
+            "directement dans le .lilian : ouvrir un projet, supprimer des sessions et quitter sans "
+            "sauvegarder suffisait à les perdre, puisque la suppression était déjà écrite. Lilian "
+            "travaille désormais sur une COPIE. Elle reçoit tout immédiatement — un calcul de "
+            "quatre heures ne risque rien — et le fichier ne change qu'au moment où on enregistre. "
+            "La copie survit aussi à un arrêt brutal, et Lilian propose de la récupérer au "
+            "démarrage suivant.",
+            "<b>Rouvrir un résultat ne marchait pas.</b> Deux causes : un seul panneau savait "
+            "relire son dossier, et le chemin était enregistré en absolu alors que la moitié du "
+            "programme le traitait comme relatif — un projet déplacé ne retrouvait donc plus aucun "
+            "de ses calculs. Les quatre panneaux (quantique, docking, dynamique, RMN) rouvrent "
+            "maintenant leurs résultats par le même affichage qu'à la fin du calcul.",
+            "<b>La dynamique forçait le processeur.</b> Lilian écartait les cartes graphiques par "
+            "précaution. Elle essaie désormais CUDA, HIP puis OpenCL, en montant un vrai contexte "
+            "et en vérifiant que l'énergie et les forces sont finies ; une carte en mauvais état "
+            "est écartée sur preuve, pas sur soupçon. Le barostat passe d'un essai tous les 25 pas "
+            "à tous les 100 : mesuré, 22 % du temps de calcul contre 7 %, pour le même volume "
+            "d'équilibre.",
+            "<b>Changer la durée de production périmait tout le reste.</b> Chaque étape se "
+            "comparait à la TOTALITÉ des réglages. Après deux heures d'équilibration, modifier un "
+            "nombre qui ne concerne qu'une étape pas encore lancée faisait passer la préparation, "
+            "la minimisation, le chauffage et l'équilibration en « relance-les ». Une étape ne "
+            "dépend plus que de ce qui entre dans son calcul.",
+            "<b>L'optimisation 3D superposait les molécules.</b> Avec plusieurs molécules dans le "
+            "dessin, RDKit en plonge chacune indépendamment, toutes centrées sur l'origine : on en "
+            "récupérait trois au même endroit. Chacune est maintenant relaxée pour elle-même puis "
+            "replacée où elle était.",
+            "<b>La reprise d'une dynamique ignorait le dossier choisi.</b> Rouvrir le .pdb le "
+            "lendemain et désigner le même dossier de résultats ne retrouvait rien, alors que les "
+            "étapes y étaient. Le dossier désigné l'emporte désormais.",
+        ],
+        added=[
+            "<b>Toute l'interface en anglais.</b> Plus de huit cents textes traduits : boutons, "
+            "menus, onglets, infobulles, tableaux, messages. La traduction se fait au moment de "
+            "l'affichage et repasse sur ce qui est réécrit en marchant, si bien que les messages "
+            "composés pendant un calcul le sont aussi. Un texte inconnu traverse intact : un nom de "
+            "molécule, un symbole chimique ou un chemin de fichier ne risquent rien.",
+            "<b>Onglet « Files » après chaque calcul.</b> Tous les fichiers produits, chacun avec "
+            "ce qu'il est et à quoi il sert : fonction d'onde Molden, géométries de départ et "
+            "d'arrivée, PDBQT, récepteur préparé, trajectoire, journaux, grilles. Enregistrement un "
+            "par un ou en archive, et un résumé en texte fabriqué à la volée qui rassemble le code "
+            "de reproductibilité, tous les réglages employés et la liste des fichiers.",
+            "<b>Les résultats se renomment</b> (clic droit, ou F2) : « scan 1 » ou « ESP du "
+            "cation » plutôt que « xtb opt ». Le code de reproductibilité et les paramètres ne "
+            "bougent pas.",
+            "<b>Le panneau Projet se replie</b> en une bande de la largeur d'une flèche, et "
+            "la flèche inverse le rouvre tel qu'il était. Les boutons détacher et fermer restent "
+            "accessibles.",
+            "<b>Capture d'écran de qualité publication</b>, touche P. On trace un rectangle et la "
+            "zone est REDESSINÉE à 600 dpi — textes et courbes recalculés à cette résolution, non "
+            "agrandis — puis enregistrée en PNG et copiée dans le presse-papiers.",
+            "<b>Le scan relaxé s'exporte</b> : les valeurs en CSV (distance, énergie relative, "
+            "fréquences imaginaires) et le graphe en PNG 600 dpi, sans les repères qui disent où en "
+            "est l'animation.",
+            "<b>Menu Learning</b> : les fiches d'apprentissage en français et en anglais, affichées "
+            "page après page dans Lilian, avec téléchargement du PDF.",
+        ],
+        limits=[
+            "<b>Licence.</b> Les deux seuls composants sous GPL sont smina et Open Babel, et ils "
+            "vont ensemble : smina lit les formats chimiques en éditant un lien avec Open Babel, de "
+            "sorte que retirer l'un sans l'autre ne sert à rien. Lilian, elle, n'édite de lien avec "
+            "aucun des deux — elle lance les exécutables dans des processus séparés et communique "
+            "par fichiers, ce que la FAQ d'Open Babel désigne comme un usage permis. Une "
+            "installation sans aucun composant GPL est possible : elle perd le docking des "
+            "métalloprotéines et les rattrapages de préparation, et garde tout le reste.",
+            "Les figures du dock QTAIM/MM n'ont toujours qu'un seul panneau de personnalisation, "
+            "celui du graphe ; les nouvelles figures (NCI, corrélation, bâtons) ne sont pas encore "
+            "réglables une à une.",
+            "L'onglet Info n'a pas encore été remanié : la partie « inspiration » est toujours là, "
+            "les versions des moteurs ne sont pas listées, et le sous-onglet « détails » n'a pas "
+            "été étoffé.",
+            "L'import d'image dans l'éditeur 2D reste à faire.",
+            "La vitesse de la dynamique n'a pas pu être mesurée sur carte graphique ici : il n'y en "
+            "a pas dans l'environnement de développement. Le journal écrit maintenant la plateforme "
+            "retenue, la précision et le débit en ns/jour, de quoi vérifier en un coup d'œil.",
+        ],
+    ),
     Release(
         "0.41.0", "2026-12-21",
         "Les cartes QTAIM se promènent · le tableau et la vue 3D se répondent · la figure de surface revient",

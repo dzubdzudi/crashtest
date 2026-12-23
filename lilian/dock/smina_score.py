@@ -1,6 +1,6 @@
 """Fonctions de score pour smina, dont le terme de coordination métallique de Lilian.
 
-smina (fork libre d'AutoDock Vina, Apache-2.0) accepte un fichier de score personnalisé : une ligne par terme, sous la
+smina (fork libre d'AutoDock Vina ; la base de Vina est sous Apache-2.0, smina lui-même sous GPL-2.0) accepte un fichier de score personnalisé : une ligne par terme, sous la
 forme « poids terme(paramètres) ». Les poids de base reproduits ici sont **exactement ceux qu'imprime smina** pour Vina
 et pour Vinardo, de sorte qu'une fonction « métallo » ne diffère de Vina que par le terme ajouté.
 

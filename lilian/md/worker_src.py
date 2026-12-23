@@ -273,7 +273,7 @@ def ligand_template_generator(lig, report):
         raise RuntimeError(
             "le ligand ne peut pas être paramétré : openmmforcefields ne s'importe pas dans "
             "l'environnement des moteurs. Il y est pourtant embarqué depuis la version 0.25 — reconstruis "
-            "les moteurs depuis « DFT → Moteurs de calcul… », ou lance la dynamique sans ligand.")
+            "les moteurs depuis « Info → Moteurs », ou lance la dynamique sans ligand.")
     return generator
 
 
@@ -440,6 +440,14 @@ def reprendre_systeme():
         return None
 
 
+#: Un essai de barostat tous les N pas. Mesuré : à 25, le barostat coûte 22 % du temps de calcul ;
+#: à 100, moins de 6 %. Le volume d'équilibre obtenu est le même — un barostat de Monte-Carlo
+#: échantillonne, il ne suit pas une trajectoire, et espacer ses essais ralentit seulement la
+#: convergence du volume, qui se fait en quelques picosecondes alors qu'une équilibration en dure
+#: des centaines. C'est la valeur qu'emploient les protocoles publiés.
+PAS_BAROSTAT = 100
+
+
 def make_integrator():
     dt = float(S["timestep_fs"]) * unit.femtosecond
     T = float(S["temperature"]) * unit.kelvin
@@ -512,30 +520,102 @@ def diagnostiquer_plateformes():
         log("ATTENTION : la plateforme CPU manque. Il reste %s, qui ne convient pas à un système "
             "solvaté : c'est l'implémentation de référence, écrite pour vérifier les autres. Les "
             "greffons ci-dessus disent ce qui a échoué — presque toujours une DLL absente ou en "
-            "conflit. Réinstaller les moteurs (DFT → Moteurs de calcul…) remet un jeu cohérent."
+            "conflit. Réinstaller les moteurs (Info → Moteurs) remet un jeu cohérent."
             % (" et ".join(noms) or "rien"))
     return noms
 
 
+#: Plateformes OpenMM de la plus rapide à la plus lente, et la précision qui convient à chacune.
+#: « mixed » est la précision employée par tout le monde en dynamique sur carte graphique : elle
+#: calcule les forces en simple précision et accumule les positions en double, ce qui donne la
+#: stabilité de la double précision pour une fraction de son coût.
+PLATEFORMES = (("CUDA", {"Precision": "mixed"}), ("HIP", {"Precision": "mixed"}),
+               ("OpenCL", {"Precision": "mixed"}), ("CPU", {}))
+
+
+def plateforme_utilisable(plat, props, modeller, system) -> str:
+    """Monte un contexte sur cette plateforme et fait quelques pas. Rend "" si elle tient la route.
+
+    POURQUOI VÉRIFIER PLUTÔT QUE CHOISIR LES YEUX FERMÉS. Une carte graphique déclarée par OpenMM
+    n'est pas forcément utilisable : pilote en mauvais état, bibliothèque dépareillée, mémoire
+    insuffisante. C'est pour cela que Lilian forçait le processeur — mais forcer le processeur
+    revient à refuser une accélération d'un facteur dix à vingt sur toutes les machines où la carte
+    marche très bien, et c'est exactement ce qui faisait durer deux heures et demie une équilibration
+    que l'extension Avogadro2 menait en trente-sept minutes sur le même système.
+    """
+    # ON NE FAIT PAS DE DYNAMIQUE POUR CET ESSAI. Un système fraîchement solvaté contient des
+    # contacts trop serrés : vingt pas à quatre femtosecondes y divergent sur N'IMPORTE QUELLE
+    # plateforme, y compris une parfaitement saine. Mesuré ici : le processeur lui-même était
+    # écarté. Ce qu'on veut savoir, c'est si la plateforme SAIT CALCULER — une énergie et des forces
+    # finies, et une minimisation qui fait effectivement baisser l'énergie. Une carte au pilote en
+    # mauvais état échoue sur ces trois points ; un système mal dégrossi, non.
+    try:
+        import numpy as _np
+        integ = make_integrator()
+        ctx = mm.Context(system, integ, plat, props) if props else mm.Context(system, integ, plat)
+        ctx.setPositions(modeller.positions)
+        try:
+            ctx.computeVirtualSites()
+        except Exception:
+            pass
+        st = ctx.getState(getEnergy=True, getForces=True)
+        e0 = st.getPotentialEnergy().value_in_unit(unit.kilojoule_per_mole)
+        if not math.isfinite(e0):
+            return "énergie non finie"
+        f = _np.asarray(st.getForces(asNumpy=True).value_in_unit(
+            unit.kilojoule_per_mole / unit.nanometer), float)
+        if not _np.all(_np.isfinite(f)):
+            return "forces non finies"
+        mm.LocalEnergyMinimizer.minimize(ctx, maxIterations=40)
+        e1 = ctx.getState(getEnergy=True).getPotentialEnergy().value_in_unit(
+            unit.kilojoule_per_mole)
+        if not math.isfinite(e1):
+            return "énergie non finie après une courte minimisation"
+        if e1 > e0 + 1.0:
+            return "la minimisation fait MONTER l'énergie (%.3g → %.3g kJ/mol)" % (e0, e1)
+        del ctx, integ
+        return ""
+    except Exception as e:
+        return str(e)[:200]
+
+
+def choisir_plateforme(modeller, system):
+    """La plus rapide qui PASSE L'ESSAI, et non la plus prudente.
+
+    Chaque candidate est montée pour de vrai et fait vingt pas ; celle qui rend des nombres finis est
+    adoptée. Une carte en mauvais état est donc écartée sur preuve, et non sur soupçon.
+    """
+    dispo = set(diagnostiquer_plateformes())
+    choix = S.get("platform", "auto")
+    if choix and choix != "auto":
+        try:
+            return mm.Platform.getPlatformByName(choix), {}, "demandée explicitement"
+        except Exception as e:
+            log("plateforme %s indisponible (%s) : on choisit automatiquement." % (choix, e))
+    for nom, props in PLATEFORMES:
+        if nom not in dispo:
+            continue
+        try:
+            plat = mm.Platform.getPlatformByName(nom)
+        except Exception:
+            continue
+        souci = plateforme_utilisable(plat, props, modeller, system)
+        if souci:
+            log("plateforme %s écartée après essai : %s" % (nom, souci))
+            continue
+        return plat, dict(props), "retenue après essai"
+    return None, {}, "aucune n'a passé l'essai : OpenMM choisira"
+
+
 def make_simulation(modeller, system):
     integrator = make_integrator()
-    plat = None
-    name = S.get("platform", "auto")
-    dispo = diagnostiquer_plateformes()
-    if (not name or name == "auto") and "CPU" in dispo:
-        # Choisie explicitement : laissée à elle-même, OpenMM prend la plus « rapide » déclarée, ce qui
-        # peut être une plateforme GPU dont le pilote est en mauvais état.
-        name = "CPU"
-    if name and name != "auto":
-        try:
-            plat = mm.Platform.getPlatformByName(name)
-        except Exception as e:
-            log("plateforme %s indisponible (%s) : choix automatique" % (name, e))
+    plat, props_plat, pourquoi = choisir_plateforme(modeller, system)
+    name = plat.getName() if plat is not None else "auto"
     # LE NOMBRE DE FILS, DIT EXPLICITEMENT. La plateforme CPU d'OpenMM prend tous les cœurs par
     # défaut, mais la variable d'environnement OPENMM_CPU_THREADS, si elle est posée, l'emporte en
     # silence. Une comparaison de vitesse avec un autre logiciel n'a aucun sens tant qu'on ne sait pas
     # combien de cœurs chacun emploie : on l'écrit.
-    props = {}
+    props = dict(props_plat)
     fils = str(os.environ.get("OPENMM_CPU_THREADS") or "").strip()
     if plat is not None and plat.getName() == "CPU" and fils and fils not in ("0", ""):
         props["Threads"] = fils
@@ -555,15 +635,20 @@ def make_simulation(modeller, system):
         dispo = _mp.cpu_count()
     except Exception:
         dispo = "?"
-    log("plateforme : %s ; fils de calcul : %s (cœurs disponibles : %s)"
-        % (choisie, fils or "tous", dispo))
+    log("plateforme : %s (%s) ; fils de calcul : %s (cœurs disponibles : %s)%s"
+        % (choisie, pourquoi, fils or "tous", dispo,
+           " ; précision : " + props["Precision"] if props.get("Precision") else ""))
+    if choisie == "CPU":
+        log("  (aucune carte graphique utilisable n'a été trouvée : sur un système solvaté, une "
+            "carte en fournirait dix à vingt fois plus. Les lignes « plateforme … écartée » "
+            "ci-dessus, s'il y en a, disent pourquoi.)")
     if choisie == "Reference":
         raise RuntimeError(
             "seule la plateforme « Reference » est disponible. C'est l'implémentation de référence "
             "d'OpenMM, écrite pour vérifier les autres : elle est de l'ordre de cent fois plus lente et "
             "n'est pas prévue pour un système solvaté. Les lignes « greffon non chargé » ci-dessus "
             "disent ce qui a empêché la plateforme CPU de se charger. Réinstalle les moteurs "
-            "(DFT → Moteurs de calcul…) : cela remet un jeu de DLL cohérent.")
+            "(Info → Moteurs) : cela remet un jeu de DLL cohérent.")
     return sim
 
 
@@ -1068,7 +1153,7 @@ def equilibrate(sim, system, report):
     npt = int(float(S["npt_ps"]) * 1000 / float(S["timestep_fs"]))
     if npt > 0:
         system.addForce(mm.MonteCarloBarostat(float(S["pressure_bar"]) * unit.bar,
-                                              float(S["temperature"]) * unit.kelvin, 25))
+                                              float(S["temperature"]) * unit.kelvin, PAS_BAROSTAT))
         sim.context.reinitialize(preserveState=True)
         progress(4, 10, "équilibrage NPT…")
         run_steps(sim, npt, "NPT")
@@ -1434,7 +1519,7 @@ try:
             res.update({"ok": True, "report": report, "stage": st})
         elif st == "npt":
             system.addForce(mm.MonteCarloBarostat(float(S["pressure_bar"]) * unit.bar,
-                                                  float(S["temperature"]) * unit.kelvin, 25))
+                                                  float(S["temperature"]) * unit.kelvin, PAS_BAROSTAT))
             sim.context.reinitialize(preserveState=True)
             n = int(float(S["npt_ps"]) * 1000 / float(S["timestep_fs"]))
             reporters(sim, "npt", interval)

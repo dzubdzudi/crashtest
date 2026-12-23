@@ -1,27 +1,46 @@
 # Lilian (PC)
 
 Logiciel libre de chimie quantique et de modélisation moléculaire (dessin 2D/3D, QM, docking, dynamique, criblage),
-version Windows. Auteur : Lilian Rouillé — licence GPL-3.0.
+version Windows. Auteur : Lilian Rouillé.
 
-## État : étape 27 — carte graphique réparée, résultats préservés, barre 3D rangée
+**Licence.** Le code source de Lilian est distribué sous licence **MIT** (voir `LICENSE`). Lilian embarque des
+logiciels tiers qui restent soumis à leurs licences respectives, listées dans
+[`THIRD-PARTY-LICENSES.md`](THIRD-PARTY-LICENSES.md) avec leurs auteurs, leur version et l'adresse de leur code
+source. Lilian ne lie aucun de ces logiciels : elle les exécute dans des **processus séparés** et communique avec
+eux par fichiers. Deux d'entre eux — smina et Open Babel — sont sous GPL-2.0 ; qui redistribue un installateur doit
+donc joindre leur licence et proposer leur source. Une installation **sans aucun composant sous GPL** est possible
+(`paquets_a_installer(sans_gpl=True)`), au prix du docking des métalloprotéines.
 
-**La carte graphique ne pouvait pas servir.** Deux uniformes étaient passés comme des nombres isolés, forme
-que `setUniformValue` n'accepte pas avec un nom en texte selon la version de PySide6 : l'appel échouait, le
-repli l'attrapait, et le rendu repartait sur le processeur. L'éclairage voyage maintenant dans un vecteur,
-les noms sont essayés en texte puis en octets, et un échec nomme l'uniforme fautif.
+## État : étape 55 — finition : l'onglet Files partout, les fiches de figures en anglais, un rapport d'incident
 
-**Un calcul terminé disparaissait quand on déplaçait le panneau.** Qt émet `visibilityChanged(False)` à
-chaque déplacement d'un panneau ancré, et la remise à zéro y était branchée — six minutes de calcul ESP
-perdues par un glissement de fenêtre. Elle écoute désormais l'événement de fermeture.
+Trois manques relevés en faisant le tour du logiciel, et aucun n'était une fonctionnalité absente : c'étaient
+trois choses faites à moitié.
 
-**Autres corrections** : deux onglets « IR » (le code renommait l'onglet d'indice 0, qui est « Résultats ») ;
-panneau quantique impossible à rétrécir sous 917 pixels à cause d'étiquettes non enroulées, ramené à 519 ;
-poignée de séparation qui ne bougeait pas ; carte ESP trop pâle (centiles 5/95, blanc central resserré,
-extrêmes volontairement clairs) ; diagnostic du rendu désormais sélectionnable et copiable.
+**L'onglet « Files » ne couvrait que la moitié du logiciel.** Il était dans le calcul quantique et la
+dynamique ; il manquait à la RMN, au criblage et au docking QTAIM/MM. Une fonctionnalité à moitié déployée
+est pire qu'une absente, parce qu'on apprend à compter dessus. Il est partout, et c'est la même fenêtre,
+bâtie par une seule fonction. **Dix-huit fichiers de plus sont nommés pour ce qu'ils sont** : l'état de
+transition, le chemin IRC, les deux grilles de la carte ESP, les points critiques, les molécules écartées du
+criblage, le code de reproductibilité. Un dossier de calcul contient des dizaines de fichiers dont la moitié
+ne servent qu'au moteur ; savoir lesquels regarder fait la différence entre un résultat vérifiable et une
+boîte noire.
 
-**Barre 3D rangée** : un bouton « Outils » regroupe couleurs, palettes, style de rendu, tableau périodique,
-diagnostic et le nouvel **export des surfaces en .glb**. Le bouton « Lobes » est retiré, le tableau périodique
-passe en bas de la liste des éléments.
+**Les fiches « À quoi sert cette figure » étaient restées en français.** Les pages Info sont bilingues depuis
+l'étape 52, mais pas les neuf fiches qui expliquent comment lire une carte de laplacien ou un diagramme NCI —
+justement les textes dont un lecteur non francophone a le plus besoin. Un test vérifie que les seuils et les
+symboles sont identiques d'une langue à l'autre, pour que la fiche anglaise n'enseigne pas autre chose.
+
+**Aucun rapport d'incident.** Les renseignements qu'on réclame toujours à qui signale une panne — version,
+système, bibliothèques, état des moteurs, dernier calcul avec son code de reproductibilité, fin des journaux,
+trace Python — vivaient dans quatre endroits qu'il fallait aller chercher un par un. Un bouton les rassemble,
+dans la boîte d'erreur **et** dans l'onglet Info, parce qu'une panne ne se manifeste pas toujours par une
+exception. Le rapport ne contient **aucun chemin de fichier personnel** : il est fait pour être collé dans un
+message public.
+
+**Corrections** : le dernier calcul n'était noté qu'à la fin, donc un plantage pendant un calcul produisait
+un rapport qui n'en mentionnait aucun — il est noté au lancement ; un motif général l'emportait sur un motif
+précis (`*.npy` avant `esp_pot.npy`), c'est désormais le plus précis qui gagne quel que soit son rang ; les
+nouveaux fichiers se classaient après les journaux, la table est réorganisée par familles.
 
 - **3D** : outils en icônes (navigation, crayon, gomme, sélection de zone, déplacement, mesure — inspirés d'Avogadro 2),
   sphère armillaire à 3 anneaux + bouton Auto, liaisons en cylindres, focus automatique, Relax global (conformères

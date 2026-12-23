@@ -23,7 +23,39 @@ MAMBA_URL = ("https://github.com/mamba-org/micromamba-releases/releases/latest/d
              + ("micromamba-win-64" if IS_WIN else "micromamba-linux-64"))
 # Secours pour un lancement depuis les sources. La vraie construction est tools/build_engines.py, qui résout
 # tout d'un coup : installer les paquets un par un dans un environnement déjà peuplé par pip casse le solveur.
-PACKAGES = ["numpy", "scipy", "xtb", "smina", "openbabel", "openmm", "pdbfixer", "openff-toolkit", "meeko", "mdtraj"]
+PACKAGES = ["numpy", "scipy", "xtb", "smina", "openmm", "pdbfixer", "openff-toolkit", "meeko", "mdtraj"]
+
+#: Composants FACULTATIFS, et pourquoi ils le sont.
+#:
+#: CE SONT LES DEUX SEULS COMPOSANTS SOUS GPL, et ils vont ensemble : smina lit les formats
+#: chimiques EN ÉDITANT UN LIEN avec Open Babel. Retirer Open Babel sans retirer smina ne sert donc
+#: à rien — la distribution conda de smina le réinstallerait aussitôt comme dépendance. L'un ne part
+#: pas sans l'autre.
+#:
+#: Lilian, elle, n'édite de lien avec aucun des deux : elle LANCE `smina` et `obabel` dans des
+#: processus séparés et communique par fichiers. C'est l'usage que la FAQ d'Open Babel désigne
+#: explicitement comme permis sans contaminer le logiciel appelant, et il reste permis quelle que
+#: soit la licence de Lilian. Les livrer n'oblige qu'à une chose : joindre leur licence et proposer
+#: leur source, ce que fait l'onglet Info.
+#:
+#: Le choix existe néanmoins, pour qui veut une installation sans aucun composant GPL. Ce qu'on perd
+#: est écrit ici, et non découvert au moment où un calcul échoue.
+GPL_FACULTATIFS = {
+    "smina": ("smina", "GPL-2.0",
+              "Docking des métalloprotéines, avec un terme de coordination explicite. Sans lui, "
+              "AutoDock Vina (licence Apache, conservé) fait tout le reste du docking."),
+    "openbabel": ("Open Babel", "GPL-2.0",
+                  "Lecture et écriture des formats chimiques. smina s'en sert pour lire PDB et SDF ; "
+                  "Lilian seulement en dernier recours, si Meeko refuse une structure ou si PDBFixer "
+                  "est absent. Sans lui, ces cas-là échouent au lieu d'être rattrapés."),
+}
+
+
+def paquets_a_installer(sans_gpl: bool = False) -> list:
+    """Les paquets à installer. `sans_gpl` écarte smina ET Open Babel, qui ne se séparent pas."""
+    if not sans_gpl:
+        return list(PACKAGES) + ["openbabel"]
+    return [p for p in PACKAGES if p not in GPL_FACULTATIFS]
 # lxml : exigé par openmmforcefields pour écrire le modèle de résidu du ligand (`convert_system_to_ffxml`
 # l'importe), mais absent de ses dépendances puisqu'on l'installe avec --no-deps. Sans lui, la préparation
 # d'une dynamique avec ligand s'arrête sur « ModuleNotFoundError: No module named 'lxml' », après la
@@ -94,7 +126,7 @@ def vina_exe() -> Optional[Path]:
 
 
 def smina_exe() -> Optional[Path]:
-    """smina : fork libre d'AutoDock Vina (Apache-2.0), installé par conda-forge dans l'environnement."""
+    """smina : fork libre d'AutoDock Vina (GPL-2.0), installé par conda-forge dans l'environnement."""
     e = env_dir()
     found = _first([e / "Library" / "bin" / ("smina.exe" if IS_WIN else "smina"),
                     e / "Scripts" / "smina.exe", e / "bin" / "smina"])
