@@ -23,6 +23,13 @@ from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPainterPath, QPen, Q
 
 from lilian.qm import qtaim
 
+def _tr(s: str) -> str:
+    """Traduit un texte PEINT. Le parcours des widgets ne voit pas `drawText` :
+    ce texte n'est le texte d'aucun widget, il est tracé à chaque repeinture."""
+    from lilian.traduction import tr_riche
+    return tr_riche(s) or s
+
+
 BG = QColor(255, 255, 255)
 INK = QColor(26, 28, 34)
 GRID = QColor(214, 218, 226)
@@ -446,7 +453,7 @@ def _frame(p: QPainter, rect: QRectF, extent, title: str, sub: str = "") -> None
     p.setFont(_font(10))
     p.setPen(QPen(QColor(92, 97, 112)))
     p.drawText(QRectF(rect.left(), rect.bottom() + 3, rect.width(), 16), Qt.AlignHCenter,
-               "%.1f Å ↔ %.1f Å dans le plan du contact" % (extent[0], extent[1]))
+               _tr("%.1f Å ↔ %.1f Å dans le plan du contact") % (extent[0], extent[1]))
 
 
 def _atoms_on_plane(p: QPainter, cl: Dict, plane: Dict, rect: QRectF, extent,
@@ -878,8 +885,15 @@ OPTIONS_FIGURES: Dict[str, List[Tuple]] = {
         ("n_points", "Nombre de points tirés", "Le diagramme échantillonne un volume : plus de "
          "points donne un nuage plus net et coûte proportionnellement.",
          "int", 20000, 2000, 120000, 1000),
-        ("bandes", "Bandes des trois domaines", "Attractif, van der Waals, stérique, en fond.",
-         "bool", True, 0, 0, 0),
+        # ÉTEINTES PAR DÉFAUT. Elles inondaient tout le fond de bleu, de vert et de rouge, alors
+        # que l'information qu'elles portent — où sont les trois domaines — est déjà dans la couleur
+        # des POINTS, qui vient du même signe de λ₂. Le fond teinté ne faisait donc que répéter la
+        # figure en plus pâle, et il écrasait le nuage, qui est ce qu'on vient regarder. Les
+        # diagrammes NCI publiés ont un fond blanc et des points colorés : c'est ce qu'on rend.
+        ("bandes", "Bandes des trois domaines",
+         "Teinte le fond en bleu, vert et rouge derrière les trois domaines. Le fond reste blanc "
+         "par défaut : la couleur des points dit déjà la même chose.",
+         "bool", False, 0, 0, 0),
         ("couleur_lambda", "Couleur par signe de λ₂", "Bleu, vert, rouge. Décoché, tout est gris et "
          "seule la forme du nuage reste.", "bool", True, 0, 0, 0),
     ],
@@ -1061,8 +1075,8 @@ def qtaim_graph(cl: Dict, cps: Sequence, iface: Sequence[Dict], path: str, plane
     p.setFont(_font(11))
     p.setPen(QPen(QColor(92, 97, 112)))
     p.drawText(QRectF(rect.left(), 54, rect.width() + largeur_leg - 20, 18), Qt.AlignLeft,
-               "ligand en couleurs usuelles, contour sombre · site en vert, d'autant plus foncé que "
-               "l'élément est électronégatif")
+               _tr("ligand en couleurs usuelles, contour sombre · site en vert, d'autant plus "
+                   "foncé que l'élément est électronégatif"))
     if o["legende"]:
         _graph_legend(p, QRectF(rect.right() + 24, rect.top(), largeur_leg - 44, rect.height()),
                       iface, cps, o)
@@ -1284,8 +1298,9 @@ def radar(rows: Sequence[Dict], keys: Sequence[str], path: str, labels: Optional
     p.setFont(_font(10))
     p.setPen(QPen(QColor(92, 97, 112)))
     p.drawText(QRectF(40, 46, 740, 16), Qt.AlignLeft,
-               "chaque axe est normalisé sur les molécules comparées et orienté « vers l'extérieur = "
-               "meilleur » · les rayons se comparent entre molécules, jamais entre axes")
+               _tr("chaque axe est normalisé sur les molécules comparées et orienté « vers "
+                   "l'extérieur = meilleur » · les rayons se comparent entre molécules, jamais "
+                   "entre axes"))
     p.setFont(_font(11))
     for idx, r in enumerate(rows[:8]):
         col = QColor(*palette[idx % len(palette)])
@@ -1551,7 +1566,7 @@ def density_surface(md, cl: Dict, iface: Sequence[Dict], cps: Sequence, path: st
     p.setBrush(Qt.NoBrush)
     p.setFont(_font(16, True))
     p.setPen(QPen(INK))
-    p.drawText(QRectF(24, 18, w - 48, 22), Qt.AlignLeft, "Surface d'isodensité ρ = %.3f u.a." % iso)
+    p.drawText(QRectF(24, 18, w - 48, 22), Qt.AlignLeft, _tr("Surface d'isodensité ρ = %.3f u.a.") % iso)
     p.setFont(_font(11))
     p.setPen(QPen(QColor(92, 97, 112)))
     if _o_surf["legende"]:
@@ -1563,7 +1578,7 @@ def density_surface(md, cl: Dict, iface: Sequence[Dict], cps: Sequence, path: st
                    + (" · pastilles vertes : résidus du site" if _o_surf["residus"] else ""))
     p.setFont(_font(10))
     p.drawText(QRectF(24, h + 74, w - 48, 16), Qt.AlignLeft,
-               "%d triangles · pas de grille %.2f Å" % (len(tris), st))
+               _tr("%d triangles · pas de grille %.2f Å") % (len(tris), st))
     p.end()
     img.save(path)
     out = {"path": path, "triangles": int(len(tris)), "iso": float(iso), "step": float(st)}
@@ -1766,7 +1781,7 @@ def nci_diagram(data: Dict, path: str, scale: float = 1.0,
     p.save()
     p.translate(rect.left() - 62, rect.center().y())
     p.rotate(-90)
-    p.drawText(QRectF(-120, -16, 240, 18), Qt.AlignCenter, "gradient réduit s")
+    p.drawText(QRectF(-120, -16, 240, 18), Qt.AlignCenter, _tr("gradient réduit s"))
     p.restore()
     p.end()
     img.save(path)
@@ -1924,7 +1939,7 @@ def correlation_rho_energie(iface: Sequence[Dict], path: str, scale: float = 1.0
         p.setFont(_font(10))
         p.setPen(QPen(QColor(120, 126, 140)))
         p.drawText(QRectF(rect.left() + 12, rect.top() + 28, 420, 14), Qt.AlignLeft,
-                   "liaisons hydrogène seules — %d contact%s écarté%s"
+                   _tr("liaisons hydrogène seules — %d contact%s écarté%s")
                    % (len(iface) - len(points), "s" if len(iface) - len(points) > 1 else "",
                       "s" if len(iface) - len(points) > 1 else ""))
     p.setBrush(Qt.NoBrush)
@@ -1933,7 +1948,7 @@ def correlation_rho_energie(iface: Sequence[Dict], path: str, scale: float = 1.0
     p.drawText(QRectF(rect.left(), 28, rect.width(), 22), Qt.AlignLeft, title)
     p.setFont(_font(12, True))
     p.drawText(QRectF(rect.left(), rect.bottom() + 24, rect.width(), 18), Qt.AlignCenter,
-               "ρ au point critique (u.a.)")
+               _tr("ρ au point critique (u.a.)"))
     p.save()
     p.translate(rect.left() - 66, rect.center().y())
     p.rotate(-90)

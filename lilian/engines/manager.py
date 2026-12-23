@@ -471,8 +471,50 @@ def diagnostic() -> str:
     return "\n".join(lines)
 
 
+# Les paquets qui tournent dans le python de LILIAN LUI-MÊME, et non dans celui des moteurs.
+# Les lire par sous-processus était la cause des « ? » : `versions()` n'interrogeait que
+# l'environnement des moteurs, et il n'y a ni NumPy ni PySide6 là-dedans — ce sont les paquets de
+# l'application. En prime, ce relevé-ci est instantané et marche même quand les moteurs ne sont pas
+# construits, c'est-à-dire précisément quand on ouvre Info pour comprendre pourquoi.
+MODULES_LOCAUX = {
+    "numpy": "numpy",
+    "scipy": "scipy",
+    "PySide6": "PySide6",
+    "rdkit": "rdkit",
+    "geometric": "geometric",
+    "matplotlib": "matplotlib",
+}
+
+
+def _version_module(mod: str) -> str:
+    """La version d'un paquet importable ici. `importlib.metadata` d'abord : elle répond sans
+    importer le paquet, ce qui évite de charger RDKit en entier pour lire un numéro."""
+    import importlib.metadata as md
+    for nom in (mod, mod.replace("_", "-")):
+        try:
+            return md.version(nom)
+        except Exception:
+            pass
+    try:
+        m = __import__(mod)
+        v = getattr(m, "__version__", None) or getattr(m, "version", None)
+        if v is None and mod == "PySide6":
+            from PySide6 import __version__ as v
+        return str(v) if v else "absent"
+    except Exception:
+        return "absent"
+
+
+def versions_locales() -> Dict[str, str]:
+    """Les versions lisibles sans sortir du processus. Aucun sous-processus, aucun délai."""
+    return {cle: _version_module(mod) for cle, mod in MODULES_LOCAUX.items()}
+
+
 def versions(with_pyscf: bool = True) -> Dict[str, str]:
-    out: Dict[str, str] = {}
+    # Les paquets de l'application d'abord : ils répondent toujours. Ceux des moteurs viennent
+    # ensuite et l'emportent, car pour un paquet présent des deux côtés (RDKit, geomeTRIC) c'est
+    # celui des moteurs qui fait réellement le calcul.
+    out: Dict[str, str] = versions_locales()
     s = smina_exe()
     if s:
         try:
@@ -498,7 +540,10 @@ def versions(with_pyscf: bool = True) -> Dict[str, str]:
     py = python_exe()
     if with_pyscf and py and pyscf_ok():
         code = ("import json;d={}\n"
-                "for n in ('pyscf','rdkit','openmm','meeko','mdtraj','openff.toolkit','dftd3'):\n"
+                # geometric, pdbfixer, openbabel et scipy manquaient à cette liste : ils figurent
+                # dans le tableau d'Info, donc ils s'y affichaient « ? » sans que rien ne les lise.
+                "for n in ('pyscf','rdkit','openmm','meeko','mdtraj','openff.toolkit','dftd3',\n"
+                "          'geometric','pdbfixer','openbabel','numpy','scipy'):\n"
                 "    try:\n"
                 "        m=__import__(n); d[n]=getattr(m,'__version__','?')\n"
                 "    except Exception as e:\n"

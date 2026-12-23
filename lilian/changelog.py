@@ -182,6 +182,107 @@ INSPIRED: List[Tuple[str, str]] = [
 # ----------------------------------------------------------------------------- journal des versions
 CHANGELOG: List[Release] = [
     Release(
+        "0.48.0", "2026-12-23",
+        "La version anglaise est en anglais — 884 textes y étaient restés en français, parce que "
+        "le test ne regardait qu'une fenêtre sur dix",
+        added=[
+            "<b>Toute l'interface en anglais.</b> Le test de traduction ouvrait la fenêtre "
+            "principale, parcourait les widgets VISIBLES, et s'arrêtait là : un onglet non "
+            "sélectionné, un panneau jamais ouvert, une info-bulle n'étaient jamais examinés. "
+            "C'est exactement là que tout le français était resté. En ouvrant chaque panneau et en "
+            "lisant aussi ce qui est caché, il en restait <b>884</b> : le dock QTAIM/MM presque "
+            "entier, le calcul quantique, la dynamique, le criblage, les deux catalogues du dessin "
+            "2D, l'onglet Info et les moteurs.",
+            "<b>Trois familles de textes échappaient au parcours des widgets</b>, et chacune a "
+            "maintenant son filet. Le texte <b>peint</b> (<code>drawText</code>) n'est le texte "
+            "d'aucun widget : il est tracé à chaque repeinture, et c'est là que vivaient les axes "
+            "des spectres — « Transmittance », « Nombre d'onde ». Les <b>chaînes de format</b> "
+            "(« %d poses retenues ») produisent un texte différent à chaque appel : seul le format "
+            "peut figurer dans un dictionnaire, et il est donc traduit avant d'être rempli. Les "
+            "<b>messages de journal</b>, enfin, sont écrits depuis une centaine d'endroits dans "
+            "<code>screen/</code>, <code>dock/</code>, <code>qm/</code> et <code>nmr/</code> : ils "
+            "convergent tous vers les puits de journal de l'interface, où ils sont traduits d'un "
+            "seul endroit. Le prochain message ajouté suivra le même chemin.",
+            "<b>Trois scanners, et non trois relectures.</b> Un relevé à la main aurait raté la "
+            "moitié des textes et n'aurait rien dit du suivant. Les trois parcourent "
+            "respectivement les widgets de tous les panneaux, les appels de peinture, et les "
+            "messages de journal ; ils sont devenus les tests du lot, et un texte français ajouté "
+            "demain les fera échouer.",
+            "<b>Le docking QTAIM/MM apparaît dans « Results ».</b> Sa fenêtre était la seule à ne "
+            "recevoir aucun collecteur de résultats : le calcul le plus long du logiciel était le "
+            "seul dont il ne restait aucune trace dans le projet. Un double-clic le rouvre, et la "
+            "galerie se remplit <b>depuis le disque</b> — les figures y sont déjà, il n'y a aucune "
+            "raison de refaire une heure d'analyse pour les revoir.",
+            "<b>Les graduations des axes du scan suivent l'étendue balayée.</b> Elles étaient "
+            "figées à 0,5 Å et à 50 kJ/mol, ce qui est juste pour l'étendue qu'on avait en tête en "
+            "l'écrivant et faux pour les autres : un scan de 2,5 à 1,5 Å ne pouvait donner que "
+            "trois traits, et une barrière de 20 kJ/mol aucune graduation du tout. Le pas est "
+            "choisi parmi des valeurs qu'un lecteur reconnaît au premier coup d'œil — 1, 2, 2,5 et "
+            "5, et leurs multiples par une puissance de dix.",
+        ],
+        fixed=[
+            "<b>RDKit, PySide6, NumPy et SciPy affichaient « ? » au lieu de leur version.</b> "
+            "<code>versions()</code> n'interrogeait que le python des MOTEURS, et il n'y a ni "
+            "NumPy ni PySide6 là-dedans : ce sont les paquets de l'application. Ils se lisent "
+            "maintenant dans le processus même de Lilian, sans sous-processus — donc "
+            "instantanément, et même quand les moteurs ne sont pas construits, c'est-à-dire "
+            "précisément quand on ouvre Info pour comprendre pourquoi. PySide6 n'avait en outre "
+            "aucune entrée dans la table des clés, et celle d'OpenFF Toolkit portait un tiret là "
+            "où le paquet a un point.",
+            "<b>La figure NCI manquait sans laisser de trace.</b> Elle était la seule gardée par "
+            "un <code>if \"nci\" in want:</code> écrit à la main au lieu de passer par le "
+            "garde-fou commun. Or cette liste vaut <code>None</code> quand on demande TOUTES les "
+            "figures : <code>\"nci\" in None</code> lève alors une erreur, et comme elle "
+            "survenait AVANT le try/except qui consigne les échecs, le processus de la figure "
+            "mourait sans que rien ne soit inscrit. La figure la plus attendue d'une étude "
+            "d'interface était donc absente, en silence, exactement dans le cas « produis tout ».",
+            "<b>Le fond du diagramme NCI n'est plus teinté.</b> Les bandes bleue, verte et rouge "
+            "inondaient tout le fond pour dire où sont les trois domaines — ce que la couleur des "
+            "POINTS dit déjà, à partir du même signe de λ₂. Le fond répétait donc la figure en "
+            "plus pâle tout en écrasant le nuage, qui est ce qu'on vient regarder. Fond blanc par "
+            "défaut, comme les diagrammes publiés ; l'option reste, pour qui la veut.",
+            "<b>Le double-clic sur un résultat ne le rouvrait pas.</b> Deux défauts dans trois "
+            "lignes. Le premier : tout était sous <code>if r.get(\"code\")</code>, si bien qu'un "
+            "résultat sans code de reproductibilité ne faisait STRICTEMENT RIEN — ni message, ni "
+            "refus. Le second, plus trompeur : les DEUX signaux partaient, le résultat se rouvrait "
+            "puis le code était appliqué par-dessus, ce qui remet les réglages et peut remplacer "
+            "la molécule dessinée. La réouverture marchait donc, et était défaite dans la foulée.",
+            "<b>Renommer un résultat ne faisait rien, le supprimer plantait.</b> Les deux "
+            "lisaient la donnée attachée à la ligne comme un identifiant, alors que c'est le "
+            "DICTIONNAIRE complet du résultat : le renommage cherchait une ligne dont "
+            "l'identifiant serait un dictionnaire, n'en trouvait aucune et sortait en silence — on "
+            "croyait le menu décoratif ; la suppression, elle, levait une TypeError.",
+            "<b>L'optimisation de la vue 3D refaisait la molécule au lieu de la relaxer.</b> Elle "
+            "replongeait seize conformères depuis le dessin 2D, gardait le plus bas et le "
+            "superposait sur la position d'arrivée : la conformation posée à la main était perdue, "
+            "la liste des atomes réordonnée — donc toute sélection ou contrainte repérée par "
+            "numéro désignait ensuite autre chose — et, sans dessin 2D, le résultat n'avait plus "
+            "de rapport avec ce qui était à l'écran. Elle minimise désormais la géométrie actuelle "
+            "en MMFF94, sans rien réordonner : une chaîne de six carbones passe de 1,785 ± 0,733 Å "
+            "à 1,525 ± 0,004 Å en 14 ms, dix fois plus vite qu'avant. <b>Et elle dit ce qu'elle a "
+            "fait</b> : sans compte rendu, un échec de paramétrage retombait en silence sur les "
+            "ressorts, qui ne corrigent presque rien, et le bouton paraissait ne rien faire.",
+            "<b>Le journal du scan restait affiché après la fin du calcul.</b> Deux défauts d'un "
+            "coup : il se lisait en double, puisque celui du bas est là aussi, et ses cent douze "
+            "pixels étaient pris sur la courbe — c'est-à-dire sur la seule chose qu'on regarde une "
+            "fois le scan terminé.",
+            "<b>Quitter sans enregistrer demandait deux clics.</b> Une seconde boîte s'ouvrait "
+            "pour dire que les dossiers de calcul restaient sur le disque : la réponse à une "
+            "question qu'on n'avait pas posée, au moment où l'on en avait le moins envie. La "
+            "première boîte le dit maintenant d'avance en une ligne, et les chemins sont écrits "
+            "dans un fichier à côté des calculs.",
+            "<b>Un texte indenté n'était jamais traduit.</b> Les explications des réglages de "
+            "figure sont alignées sous leur case par huit espaces ; la correspondance étant "
+            "exacte, la même phrase traduite ailleurs ne se retrouvait plus — et le texte du "
+            "dictionnaire paraissait pourtant identique, à huit espaces invisibles près. "
+            "L'indentation est retirée pour chercher, puis remise telle quelle.",
+            "<b>« Info → Moteurscalcul… »</b> : un reste du renommage de l'onglet, que la coupure "
+            "du littéral en deux morceaux masquait — chaque moitié paraissait juste.",
+            "<b>Les fichiers nouvellement décrits se classaient après les journaux</b>, et la "
+            "colonne « À quoi ça sert » s'appelle maintenant <b>Rôle</b>.",
+        ],
+    ),
+    Release(
         "0.47.0", "2026-12-23",
         "Finition : trois choses qui existaient à moitié — et une fonctionnalité à moitié déployée "
         "est pire qu'une absente, parce qu'on apprend à compter dessus",

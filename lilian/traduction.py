@@ -30,8 +30,23 @@ _SUFFIXES = ("…", "...", " :", ":", " ?", "?", " !", "!", " ")
 
 
 def _decouper(s: str):
+    """Sépare ce qui entoure un texte de son noyau. Rend (avant, noyau, après).
+
+    L'ESPACE DE TÊTE COMPTE PARMI CE QUI ENTOURE. Les libellés de réglage sont indentés de huit
+    espaces pour aligner l'explication sous sa case à cocher ; la correspondance étant exacte, la
+    même phrase traduite ailleurs ne se retrouvait plus ici, et les explications des figures
+    restaient en français sans qu'on voie pourquoi — le texte du dictionnaire paraissait pourtant
+    identique, à huit espaces invisibles près. L'indentation est retirée pour chercher, puis remise
+    telle quelle : l'alignement à l'écran ne change pas.
+    """
     avant, apres = "", ""
     t = s
+    tete = len(t) - len(t.lstrip(" \t"))
+    if tete and t.strip():
+        avant, t = t[:tete], t[tete:]
+    queue = len(t) - len(t.rstrip(" \t"))
+    if queue:
+        apres, t = t[-queue:], t[:-queue]
     change = True
     while change:
         change = False
@@ -1675,4 +1690,20 @@ FR_EN.update({
     "Ouvrir dans le lecteur du système": "Open in the system reader",
     "Aucune fiche n'accompagne cette installation": "No sheet ships with this installation",
 })
+_reclasser()
+
+# ===================================================================================================
+#  Les panneaux
+# ===================================================================================================
+# Le dictionnaire ci-dessus couvrait la fenêtre principale, parce que le test ne regardait qu'elle.
+# `traduction_panneaux` apporte les textes de chaque panneau — dock QTAIM/MM, calcul quantique,
+# docking, dynamique, criblage, dessin 2D, Info — relevés en ouvrant chacun d'eux.
+from lilian import traduction_panneaux as _panneaux  # noqa: E402
+
+for _groupe in _panneaux.TOUS:
+    FR_EN.update(_groupe)
+# Les morceaux : pour les phrases fabriquées à l'exécution, dont le texte entier ne peut pas figurer
+# dans un dictionnaire (« 6 résidu(s) », la liste des moteurs manquants).
+MORCEAUX.update(_panneaux.MORCEAUX_PANNEAUX)
+MORCEAUX.update(_panneaux.MORCEAUX_JOURNAUX)
 _reclasser()

@@ -11,36 +11,46 @@ eux par fichiers. Deux d'entre eux — smina et Open Babel — sont sous GPL-2.0
 donc joindre leur licence et proposer leur source. Une installation **sans aucun composant sous GPL** est possible
 (`paquets_a_installer(sans_gpl=True)`), au prix du docking des métalloprotéines.
 
-## État : étape 55 — finition : l'onglet Files partout, les fiches de figures en anglais, un rapport d'incident
+## État : étape 56 — la version anglaise est en anglais
 
-Trois manques relevés en faisant le tour du logiciel, et aucun n'était une fonctionnalité absente : c'étaient
-trois choses faites à moitié.
+**884 textes étaient restés en français**, et la raison tient en une phrase : le test de traduction
+ouvrait la fenêtre principale, parcourait les widgets **visibles**, et s'arrêtait là. Un onglet non
+sélectionné, un panneau jamais ouvert, une info-bulle : jamais examinés. C'est exactement là que
+tout le français s'était accumulé — le dock QTAIM/MM presque entier, le calcul quantique, la
+dynamique, le criblage, les catalogues du dessin 2D, l'onglet Info et les moteurs.
 
-**L'onglet « Files » ne couvrait que la moitié du logiciel.** Il était dans le calcul quantique et la
-dynamique ; il manquait à la RMN, au criblage et au docking QTAIM/MM. Une fonctionnalité à moitié déployée
-est pire qu'une absente, parce qu'on apprend à compter dessus. Il est partout, et c'est la même fenêtre,
-bâtie par une seule fonction. **Dix-huit fichiers de plus sont nommés pour ce qu'ils sont** : l'état de
-transition, le chemin IRC, les deux grilles de la carte ESP, les points critiques, les molécules écartées du
-criblage, le code de reproductibilité. Un dossier de calcul contient des dizaines de fichiers dont la moitié
-ne servent qu'au moteur ; savoir lesquels regarder fait la différence entre un résultat vérifiable et une
-boîte noire.
+**Trois familles de textes échappent au parcours des widgets**, et chacune a maintenant son filet.
+Le texte **peint** (`drawText`) n'est le texte d'aucun widget : il est tracé à chaque repeinture, et
+c'est là que vivaient « Transmittance » et « Nombre d'onde ». Les **chaînes de format** (« %d poses
+retenues ») produisent un texte différent à chaque appel : seul le format peut figurer dans un
+dictionnaire, il est donc traduit avant d'être rempli. Les **messages de journal**, écrits depuis
+une centaine d'endroits dans `screen/`, `dock/`, `qm/` et `nmr/`, convergent vers les puits de
+journal de l'interface, où ils sont traduits d'un seul endroit : le prochain message ajouté suivra
+le même chemin.
 
-**Les fiches « À quoi sert cette figure » étaient restées en français.** Les pages Info sont bilingues depuis
-l'étape 52, mais pas les neuf fiches qui expliquent comment lire une carte de laplacien ou un diagramme NCI —
-justement les textes dont un lecteur non francophone a le plus besoin. Un test vérifie que les seuils et les
-symboles sont identiques d'une langue à l'autre, pour que la fiche anglaise n'enseigne pas autre chose.
+Trois **scanners** ont fait le relevé, et sont devenus les tests du lot : un texte français ajouté
+demain les fera échouer.
 
-**Aucun rapport d'incident.** Les renseignements qu'on réclame toujours à qui signale une panne — version,
-système, bibliothèques, état des moteurs, dernier calcul avec son code de reproductibilité, fin des journaux,
-trace Python — vivaient dans quatre endroits qu'il fallait aller chercher un par un. Un bouton les rassemble,
-dans la boîte d'erreur **et** dans l'onglet Info, parce qu'une panne ne se manifeste pas toujours par une
-exception. Le rapport ne contient **aucun chemin de fichier personnel** : il est fait pour être collé dans un
-message public.
+**Versions affichées.** RDKit, PySide6, NumPy et SciPy montraient « ? » : `versions()` n'interrogeait
+que le python des **moteurs**, où aucun de ces paquets ne se trouve — ce sont ceux de l'application.
+Ils se lisent maintenant dans le processus même de Lilian, sans sous-processus, donc instantanément
+et même quand les moteurs ne sont pas construits. Le journal des versions a quitté l'onglet Info.
 
-**Corrections** : le dernier calcul n'était noté qu'à la fin, donc un plantage pendant un calcul produisait
-un rapport qui n'en mentionnait aucun — il est noté au lancement ; un motif général l'emportait sur un motif
-précis (`*.npy` avant `esp_pot.npy`), c'est désormais le plus précis qui gagne quel que soit son rang ; les
-nouveaux fichiers se classaient après les journaux, la table est réorganisée par familles.
+**La figure NCI manquait sans laisser de trace.** Elle était la seule gardée par un
+`if "nci" in want:` écrit à la main plutôt que par le garde-fou commun. Cette liste vaut `None`
+quand on demande *toutes* les figures : l'erreur survenait avant le try/except qui consigne les
+échecs, le processus mourait, et rien n'était inscrit. Le fond du diagramme n'est plus teinté en
+bleu, vert et rouge : la couleur des points dit déjà la même chose, et le fond blanc est celui des
+figures publiées.
+
+**Autres corrections** : le double-clic sur un résultat le rouvre vraiment (deux défauts — un garde
+sur le code de reproductibilité, et les deux signaux qui partaient, le second défaisant le premier) ;
+renommer un résultat ne faisait rien et le supprimer plantait, les deux lisant un dictionnaire comme
+un identifiant ; le docking QTAIM/MM apparaît dans « Results » et sa galerie se relit depuis le
+disque ; l'optimisation 3D relaxe en MMFF94 **en place** au lieu de replonger la molécule depuis le
+dessin 2D, et dit ce qu'elle a fait ; les graduations du scan suivent l'étendue balayée ; le journal
+du scan se referme à la fin ; quitter sans enregistrer ne demande plus qu'un clic ; un texte indenté
+est enfin traduit.
 
 - **3D** : outils en icônes (navigation, crayon, gomme, sélection de zone, déplacement, mesure — inspirés d'Avogadro 2),
   sphère armillaire à 3 anneaux + bouton Auto, liaisons en cylindres, focus automatique, Relax global (conformères

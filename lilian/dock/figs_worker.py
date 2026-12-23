@@ -121,12 +121,26 @@ def run_payload(path: str) -> int:
                                                       scale=ech, opts=ropt("barres")))
             essai("correlation", lambda: G.correlation_rho_energie(
                 iface, j("correlation_rho_energie.png"), scale=ech, opts=ropt("correlation")))
-        if "nci" in want:
+        # LA FIGURE NCI MANQUAIT SANS LAISSER DE TRACE.
+        #
+        # Elle était la seule à être gardée par un `if "nci" in want:` écrit à la main, au lieu de
+        # passer par `essai`, qui filtre déjà sur `want`. Or `want` vaut None quand le travail ne
+        # demande pas de liste — c'est-à-dire « toutes les figures » : `"nci" in None` lève alors une
+        # TypeError. Et comme elle survenait AVANT l'appel à `essai`, elle échappait au try/except
+        # qui consigne les échecs : le processus de la figure NCI mourait, aucun échec n'était
+        # inscrit, et la galerie n'avait donc rien à signaler. La figure la plus attendue d'une étude
+        # d'interface était absente, en silence, exactement dans le cas « produis tout ».
+        #
+        # Le filtre est rendu à `essai`, et le calcul des réglages passe dans la fonction différée,
+        # pour qu'un réglage illisible soit lui aussi consigné comme un échec de CETTE figure.
+        def _nci():
             onci = G.options_figure("nci", ropt("nci"))
-            essai("nci", lambda: G.nci_diagram(
+            return G.nci_diagram(
                 G.nci_points(md, cl, rho_max=float(onci["rho_max"]), s_max=float(onci["s_max"]),
                              n_points=int(onci["n_points"])),
-                j("diagramme_nci.png"), scale=ech, opts=ropt("nci")))
+                j("diagramme_nci.png"), scale=ech, opts=ropt("nci"))
+
+        essai("nci", _nci)
         essai("surface", lambda: G.density_surface(md, cl, iface, cps, j("surface_densite.png"),
                                                    glb=j("surface_densite.glb"), scale=ech,
                                                    opts=ropt("surface")))

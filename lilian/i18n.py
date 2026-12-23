@@ -48,10 +48,10 @@ STR = {
     "licence_line": (
         "{auteur} — code sous licence <b>MIT</b>. Les logiciels embarqués restent sous leurs "
         "licences respectives (deux d'entre eux, smina et Open Babel, sont sous GPL-2.0) : voir le "
-        "tableau ci-dessous et l'onglet <b>Journal et crédits</b>.",
+        "tableau ci-dessous et l'onglet <b>Crédits</b>.",
         "{auteur} — Lilian's own code is under the <b>MIT</b> license. The bundled programs remain "
         "under their own licenses (two of them, smina and Open Babel, are under GPL-2.0): see the "
-        "table below and the <b>Changelog and credits</b> tab."),
+        "table below and the <b>Credits</b> tab."),
 }
 
 
