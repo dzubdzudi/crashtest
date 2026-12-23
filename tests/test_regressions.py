@@ -2008,10 +2008,16 @@ class ReproCodesAreExplained(unittest.TestCase):
     """« LIL1 c'est pour quoi ? » et « XYZ:1d688e44 j'ai aucune idée »."""
 
     def test_four_annotated_examples(self):
+        """Un exemple par famille de calcul. Le test figeait « exactement quatre » : le dock
+        QTAIM/MM en a reçu un au lot 53, et il n'y a aucune raison qu'un cinquième fasse échouer la
+        suite. Ce qui compte est que chaque famille en ait un, et qu'ils soient tous annotés."""
         from lilian.repro.explain import EXAMPLES, html, rows
-        self.assertEqual(len(EXAMPLES), 4)
+        self.assertGreaterEqual(len(EXAMPLES), 4)
         kinds = {t for t, _c, _w in EXAMPLES}
         self.assertTrue({"Calcul quantique", "Docking", "Dynamique moléculaire", "Criblage virtuel"} <= kinds)
+        for titre, code, why in EXAMPLES:
+            self.assertTrue(titre and code.startswith("LIL1,"), titre)
+            self.assertGreater(len(why), 30, "%s : annotation trop courte" % titre)
         r = rows("LIL1,VINA,3ERT,DOCK,EXH:8,XYZ:1d688e44")
         self.assertEqual(r[0][0], "LIL1")
         self.assertIn("format", r[0][1])
@@ -2129,7 +2135,7 @@ class QuantumPanelStartsOnConfiguration(unittest.TestCase):
         pan = CalcPanel(lambda: m, lambda: v, lambda *_a, **_k: str(Path(tempfile.mkdtemp())), lambda *_a: None)
         visible = [pan.tabs.tabText(i) for i in range(pan.tabs.count()) if pan.tabs.isTabVisible(i)]
         # « Scan » reste visible : c'est là qu'on PARAMÈTRE un scan relaxé, pas seulement qu'on le lit.
-        self.assertEqual(visible, ["Résultats", "Scan"])
+        self.assertEqual(visible, ["Résultats", "Scan", "Files"])
         pan.show_result_tabs(True)
         self.assertIn("IR", [pan.tabs.tabText(i) for i in range(pan.tabs.count()) if pan.tabs.isTabVisible(i)])
         self.assertIn("2E9E4F", pan.b_run.styleSheet(), "le bouton Lancer doit être vert")
@@ -3787,7 +3793,7 @@ class NewQuantumTabs(unittest.TestCase):
         for want in ("ESP", "Fukui 3D", "QTAIM"):
             self.assertIn(want, titles)
         visible = [pan.tabs.tabText(i) for i in range(pan.tabs.count()) if pan.tabs.isTabVisible(i)]
-        self.assertEqual(visible, ["Résultats", "Scan"])
+        self.assertEqual(visible, ["Résultats", "Scan", "Files"])
         pan.show_result_tabs(True)
         visible = [pan.tabs.tabText(i) for i in range(pan.tabs.count()) if pan.tabs.isTabVisible(i)]
         for want in ("ESP", "Fukui 3D", "QTAIM"):
@@ -4476,7 +4482,7 @@ class PastResultsCanBeReopened(unittest.TestCase):
         pan = CalcPanel(lambda: m, lambda: View3D(QColor(20, 20, 20), m),
                         lambda *_a, **_k: str(Path(tempfile.mkdtemp())), lambda *_a: None)
         why = pan.restore({"kind": "qm", "folder": "/dossier/qui/nexiste/pas"})
-        self.assertIn("n'existe plus", why)
+        self.assertIn("introuvable", why)
 
     def test_double_click_asks_for_a_reopen(self):
         src = (Path(__file__).resolve().parents[1] / "lilian" / "ui" / "project_panel.py").read_text(encoding="utf-8")
@@ -5675,9 +5681,12 @@ class XtbAcceptsEveryKeywordCombination(unittest.TestCase):
         from lilian.qm import catalog as C
         src = (Path(__file__).resolve().parents[1] / "lilian" / "ui" / "calc_panel.py").read_text(encoding="utf-8")
         i = src.index("TRADUCTION DES MOTS-CLÉS VERS CE QUE xtb SAIT FAIRE")
-        block = src[i:i + 1800]
+        # La fenêtre va jusqu'à la FIN de la table, pas sur une longueur fixe : la table s'allonge
+        # quand xtb apprend à faire quelque chose de plus (l'ESP et l'OptTS au lot 54), et une
+        # fenêtre de 1 800 caractères faisait alors échouer un test qui n'avait rien à dire là-dessus.
+        block = src[i:src.index("fn = table.get(self.task)", i) + 60]
         self.assertIn("table.get(self.task)", block, "une table indexée directement plante sur l'inconnu")
-        for key in ("optfreq", "props", "fukui_opt"):
+        for key in ("optfreq", "props", "fukui_opt", "esp", "optts"):
             self.assertIn('"%s"' % key, block, "« %s » doit être traduit" % key)
         # tout ce que les mots-clés peuvent produire doit être soit traduit, soit refusé proprement
         import itertools

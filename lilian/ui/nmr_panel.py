@@ -154,6 +154,12 @@ class NmrPanel(QWidget):
         self.notes = QPlainTextEdit()
         self.notes.setReadOnly(True)
         self.tabs.addTab(self.notes, "Méthode et limites")
+        # Les fichiers du calcul, comme pour le quantique et la dynamique : un calcul RMN produit la
+        # fonction d'onde, les écrans et la référence TMS, et il n'y avait aucun moyen de les
+        # récupérer sans aller fouiller le dossier à la main.
+        from lilian.ui.fichiers import PanneauFichiers
+        self.files_tab = PanneauFichiers()
+        self.tabs.addTab(self.files_tab, "Files")
 
         # ---- journal
         logw = QWidget()
@@ -210,6 +216,12 @@ class NmrPanel(QWidget):
         self.bar.setValue(int(max(0.0, min(1.0, frac)) * 1000))
         self.lbl.setText(text)
 
+    def restore(self, record: dict) -> str:
+        """Rouvre un calcul RMN déjà fait."""
+        from lilian.ui import relire
+        return relire.rejouer(self, record,
+                              lambda res: setattr(self, "_last_params", relire.parametres(record)))
+
     def _finished(self, res: Dict):
         self.b_run.setEnabled(True)
         self.b_stop.setEnabled(False)
@@ -229,8 +241,22 @@ class NmrPanel(QWidget):
         self.b_values.setText("Masquer les valeurs sur la molécule")
         display.apply_notes(m, preds)
         self.b_cal.setEnabled(any(p.get("polar") for p in preds))
+        self._poser_fichiers(res)
         if self.on_result:
             self.on_result(res)
+
+    def _poser_fichiers(self, res, record=None):
+        """Remplit l'onglet Files depuis le dossier du calcul."""
+        f = getattr(self, "files_tab", None)
+        if f is None:
+            return
+        d = (res or {}).get("dir") or (record or {}).get("folder") or ""
+        try:
+            f.poser(d, record or {"title": "RMN", "kind": "nmr",
+                                  "params": getattr(self, "_last_params", {}),
+                                  "code": (res or {}).get("code", "")}, res)
+        except Exception:
+            pass
 
     def show_values(self, on: bool):
         """Écrit ou efface les déplacements sur la molécule en 3D."""

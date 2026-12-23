@@ -1,69 +1,341 @@
-from PySide6.QtWidgets import QDialog, QTabWidget, QTextBrowser, QVBoxLayout
+"""Onglet Info : ce que Lilian est, ce qu'elle contient, et comment elle fait chaque chose.
+
+Cinq sous-onglets, et la raison de chacun :
+
+* **Infos** — la carte d'identité : version, licence, état des moteurs, logiciels embarqués avec
+  leur version. Ce qu'on vient chercher quand on se demande « qu'est-ce que j'ai installé ? ».
+* **Détails** — comment chaque méthode marche, dans quelles unités, et comment vérifier son
+  résultat. C'est le sous-onglet le plus long, et c'est voulu : un résultat qu'on ne peut pas
+  refaire ailleurs ne vaut rien.
+* **Crédits** — qui a écrit quoi, sous quelle licence, avec quoi le citer et où en trouver la
+  source. Le journal des versions n'y est PLUS : il encombrait la seule page qui doit rester
+  lisible quand on cherche une référence à mettre dans un article.
+* **Journal** — l'historique des versions, à sa place à lui.
+* **Moteurs** — l'état réel du dossier `engines`, les versions lues sur le disque et le
+  diagnostic. C'était une fenêtre à part dans le menu DFT, ce qui n'avait pas de sens : on n'y va
+  pas pour calculer.
+
+Les versions affichées dans « Infos » sont celles que déclare la table des logiciels, remplacées
+par les versions RÉELLEMENT installées dès que leur lecture revient — elle se fait dans un fil, car
+elle lance le python des moteurs et prend une seconde ou deux.
+"""
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (QDialog, QHBoxLayout, QPushButton, QTabWidget, QTextBrowser,
+                               QVBoxLayout, QWidget)
 
 from lilian import AUTHOR, __version__
 from lilian.i18n import t
-from lilian.changelog import changelog_html
+from lilian.changelog import SOFTWARE, changelog_html
 from lilian.ui.details import details_html
+from lilian.ui.engines_dialog import CheckThread, PanneauMoteurs
 
-# Relevé court affiché dans l'onglet « Infos ». Le relevé COMPLET (auteurs, versions, rôle) est dans
-# lilian/changelog.py et s'affiche dans l'onglet « Journal et crédits ».
-# (nom, licence, référence, embarqué ?)
-COMPONENTS = [
-    ("RDKit", "BSD-3-Clause", "rdkit.org — dessin 2D, champs de force MMFF94/UFF, plongement ETKDGv3, SMILES, logP (Crippen)", True),
-    ("Qt for Python (PySide6)", "LGPL-3.0", "qt.io", True),
-    ("NumPy", "BSD-3-Clause", "Harris et al., Nature 2020, 585, 357", True),
-    ("xtb", "LGPL-3.0", "Bannwarth, Ehlert, Grimme, J. Chem. Theory Comput. 2019, 15, 1652 (GFN2-xTB) — inclus dans l'installeur", True),
-    ("PySCF", "Apache-2.0", "Sun et al., J. Chem. Phys. 2020, 153, 024109 — inclus dans l'installeur", True),
-    ("simple-dftd3", "LGPL-3.0", "Grimme et al., J. Comput. Chem. 2011, 32, 1456 (D3(BJ)) — inclus", True),
-    ("geomeTRIC", "BSD-3-Clause", "Wang & Song, J. Chem. Phys. 2016, 144, 214108 — inclus", True),
-    ("OpenMM", "MIT / LGPL", "Eastman et al., PLoS Comput. Biol. 2017, 13, e1005659 — inclus (MD, SMD, umbrella)", True),
-    ("openmmforcefields / OpenFF", "MIT", "Boothroyd et al., J. Chem. Theory Comput. 2023, 19, 3251 — inclus", True),
-    ("MDTraj", "LGPL-2.1", "McGibbon et al., Biophys. J. 2015, 109, 1528 — inclus", True),
-    ("AutoDock Vina", "Apache-2.0", "Trott & Olson, J. Comput. Chem. 2010, 31, 455 ; Eberhardt et al., J. Chem. Inf. Model. 2021, 61, 3891 — exécutable inclus", True),
-    ("smina", "Apache-2.0", "Koes, Baumgartner, Camacho, J. Chem. Inf. Model. 2013, 53, 1893 — inclus (métalloprotéines)", True),
-    ("Open Babel", "GPL-2.0", "O'Boyle et al., J. Cheminform. 2011, 3, 33 — inclus (lecture des formats pour smina)", True),
-    ("Meeko", "LGPL-2.1", "Forli Lab, github.com/forlilab/Meeko — inclus", True),
-    ("PDBFixer", "MIT", "github.com/openmm/pdbfixer — inclus", True),
-]
+#: Logiciels mis en avant dans « Infos ». La liste complète est dans « Crédits » ; celle-ci ne garde
+#: que ceux qui font le travail scientifique, pour que la page reste lisible. Les noms doivent
+#: correspondre à ceux de la table SOFTWARE : un test le vérifie.
+EN_AVANT = ("RDKit", "xtb", "PySCF", "AutoDock Vina", "smina", "OpenMM", "Meeko", "PDBFixer",
+            "MDTraj", "simple-dftd3", "geomeTRIC", "Open Babel", "OpenFF Toolkit",
+            "Qt for Python (PySide6)", "NumPy", "SciPy")
+
+#: Correspondance entre un nom de la table et la clé que `manager.versions()` emploie. Sans elle,
+#: les versions réelles ne se rattachent à rien.
+CLES_VERSION = {"RDKit": "rdkit", "xtb": "xtb", "PySCF": "pyscf", "OpenMM": "openmm",
+                "Meeko": "meeko", "PDBFixer": "pdbfixer", "MDTraj": "mdtraj",
+                "simple-dftd3": "dftd3", "geomeTRIC": "geometric", "NumPy": "numpy",
+                "SciPy": "scipy", "AutoDock Vina": "vina", "smina": "smina",
+                "Open Babel": "openbabel", "OpenFF Toolkit": "openff-toolkit"}
+
+
+def _echappe(s: str) -> str:
+    return str(s).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def _en() -> bool:
+    from lilian import i18n
+    return i18n.lang() == "en"
+
+
+def _d(en_txt: str, fr_txt: str) -> str:
+    """Le texte dans la langue courante. L'anglais est écrit en premier, par convention."""
+    return en_txt if _en() else fr_txt
+
+
+def table_logiciels(versions=None, complet: bool = False) -> str:
+    """Tableau des logiciels tiers, tiré de la table SOFTWARE.
+
+    `versions` est le relevé des versions réellement installées, quand il est disponible : il
+    l'emporte sur la version déclarée, parce que c'est lui qui dit la vérité sur CETTE
+    installation — et c'est cette version-là qu'il faut écrire dans un article.
+    """
+    versions = versions or {}
+    lignes = SOFTWARE if complet else [s for s in SOFTWARE if s.name in EN_AVANT]
+    if complet:
+        lignes = sorted(lignes, key=lambda s: s.name.lower())
+    else:
+        rang = {n: i for i, n in enumerate(EN_AVANT)}
+        lignes = sorted(lignes, key=lambda s: rang.get(s.name, 99))
+    out = ["<table cellspacing='0' cellpadding='4' border='0'>"]
+    th = ("Software", "Version", "License", "Authors", "Role in Lilian", "Source") if _en() else \
+         ("Logiciel", "Version", "Licence", "Auteurs", "Rôle dans Lilian", "Source")
+    if complet:
+        out.append("<tr style='background:#eef1f5'>"
+                   + "".join("<th align='left'>%s</th>" % x for x in th) + "</tr>")
+    else:
+        out.append("<tr style='background:#eef1f5'>"
+                   + "".join("<th align='left'>%s</th>" % x for x in (th[0], th[1], th[2], th[4]))
+                   + "</tr>")
+    for i, s in enumerate(lignes):
+        reelle = versions.get(CLES_VERSION.get(s.name, ""))
+        ver = (f"<b>{_echappe(reelle)}</b>" if reelle
+               else _echappe(s.version if s.version not in ("voir Info", "—") else "?"))
+        fond = "#f7f8fa" if i % 2 else "#ffffff"
+        if complet:
+            src = (f"<a href='{_echappe(s.source)}'>{_d('source', 'source')}</a>"
+                   if s.source else "—")
+            out.append(f"<tr style='background:{fond}'><td><b>{_echappe(s.name)}</b></td>"
+                       f"<td>{ver}</td><td>{_echappe(s.licence)}</td>"
+                       f"<td>{_echappe(s.authors)}</td><td>{_echappe(s.role)}</td>"
+                       f"<td>{src}</td></tr>")
+        else:
+            out.append(f"<tr style='background:{fond}'><td><b>{_echappe(s.name)}</b></td>"
+                       f"<td>{ver}</td><td>{_echappe(s.licence)}</td>"
+                       f"<td>{_echappe(s.role)}</td></tr>")
+    out.append("</table>")
+    return "".join(out)
+
+
+def credits_html(versions=None) -> str:
+    """Page « Crédits » : tous les logiciels, leurs auteurs, leurs licences et quoi citer.
+
+    SANS LE JOURNAL DES VERSIONS. Les deux cohabitaient, et chercher une référence à mettre dans un
+    article obligeait à traverser tout l'historique des corrections.
+    """
+    refs = [s for s in sorted(SOFTWARE, key=lambda x: x.name.lower())
+            if s.reference and not s.reference.startswith("http")]
+    liste = "".join(f"<li><b>{_echappe(s.name)}</b> — {_echappe(s.reference)}</li>" for s in refs)
+    if _en():
+        return (
+            "<h2>Credits</h2>"
+            f"<p>Lilian is written by <b>{_echappe(AUTHOR)}</b> and its code is under the <b>MIT</b> "
+            "license. It computes nothing itself: all the scientific work is done by the programs "
+            "below, written by other people, each of which stays under its own license.</p>"
+            "<p>The versions in <b>bold</b> are those actually installed on this machine, read from "
+            "the engines folder. Those are the ones to put in a paper: a declared version is not an "
+            "installed version.</p>"
+            + table_logiciels(versions, complet=True)
+            + "<h3>References to cite</h3>"
+            "<p>Using one of these programs for published work carries an obligation to cite it. The "
+            "references are reproduced here so they can be copied without leaving Lilian.</p>"
+            f"<ul>{liste}</ul>"
+            "<h3>Licenses</h3>"
+            "<p>Only two components carry a strong copyleft — <b>smina</b> and <b>Open Babel</b>, both "
+            "GPL-2.0 — and they come as a pair: smina reads chemical formats by linking against Open "
+            "Babel. Lilian links against neither: it runs their executables in separate processes and "
+            "exchanges data through files. The complete inventory, with the source address of every "
+            "component, is in the repository's <code>THIRD-PARTY-LICENSES.md</code>, and in "
+            "<code>engines/THIRD_PARTY_LICENSES.txt</code> beside the engines, whose licence texts "
+            "sit in <code>engines/licenses/</code>.</p>")
+    return (
+        "<h2>Crédits</h2>"
+        f"<p>Lilian est écrite par <b>{_echappe(AUTHOR)}</b> et son code est sous licence "
+        "<b>MIT</b>. Elle ne calcule rien elle-même : tout le travail scientifique est fait par les "
+        "logiciels ci-dessous, écrits par d'autres, et chacun reste sous sa propre licence.</p>"
+        "<p>Les versions en <b>gras</b> sont celles réellement installées sur cette machine, lues "
+        "dans le dossier des moteurs. Ce sont celles-là qu'il faut écrire dans un article : une "
+        "version déclarée n'est pas une version installée.</p>"
+        + table_logiciels(versions, complet=True)
+        + "<h3>Références à citer</h3>"
+        "<p>Employer un de ces logiciels pour un travail publié engage à le citer. Les références "
+        "sont reproduites ici pour qu'on puisse les copier sans quitter Lilian.</p>"
+        f"<ul>{liste}</ul>"
+        "<h3>Licences</h3>"
+        "<p>Deux composants seulement sont sous copyleft fort — <b>smina</b> et <b>Open Babel</b>, "
+        "tous deux en GPL-2.0 — et ils vont ensemble : smina lit les formats chimiques en éditant "
+        "un lien avec Open Babel. Lilian, elle, ne lie ni l'un ni l'autre : elle lance leurs "
+        "exécutables dans des processus séparés et communique par fichiers. Le relevé complet, avec "
+        "l'adresse du code source de chaque composant, est dans le fichier "
+        "<code>THIRD-PARTY-LICENSES.md</code> du dépôt, et dans "
+        "<code>engines/THIRD_PARTY_LICENSES.txt</code> à côté des moteurs.</p>")
 
 
 class InfoDialog(QDialog):
+    """La fenêtre Info. Les boutons du bas mènent aux panneaux dont il vient d'être question."""
+
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setWindowTitle(t("info"))
-        self.resize(820, 680)
-        from lilian.chem import rdkit_bridge as rb
-        rows = "".join(
-            f"<tr><td><b>{n}</b>{' ' + rb.version() if n == 'RDKit' and ok is True else ''}</td><td>{l}</td><td>{r}</td>"
-            f"<td>{'✔' if ok else '(à venir)'}</td></tr>"
-            for n, l, r, ok in COMPONENTS)
-        info = QTextBrowser()
-        from lilian.engines import manager
-        st = manager.status()
-        ready = sum(1 for v in st.values() if v)
-        state = (f"<p><b>Moteurs embarqués :</b> {ready}/{len(st)} présents "
-                 f"({', '.join(k for k, v in sorted(st.items()) if v) or 'aucun'}). "
-                 f"Rien à installer : tout est livré avec Lilian. "
-                 f"Détail et licences : menu <i>DFT → Moteurs de calcul…</i></p>")
-        info.setHtml(
-            f"<h2>Lilian {__version__}</h2><p>{AUTHOR} — GPL-3.0</p>"
-            + state
-            + f"<h3>{t('dev')}</h3><p>{t('dev_text')}</p>"
-            + f"<h3>Inspirations</h3><p>Les outils et icônes de la vue 3D (navigation, crayon, gomme, sélection de zone, déplacement, "
-            + f"mesure) sont inspirés d'<b>Avogadro 2</b> (Hanwell et al., J. Cheminform. 2012, 4, 17). "
-            + f"Le tableau périodique « Can I lick it? » reprend l'idée d'un mème : "
-            + f"<i>humour uniquement, aucun conseil de sécurité</i>.</p>"
-            + f"<h3>Logiciels intégrés / Bundled software</h3><table cellspacing='6'>{rows}</table>"
-            + f"<p>Le détail complet des méthodes est dans l'onglet <b>Détails</b> ; l'historique des modifications "
-            + f"et les crédits complets (auteurs, versions, licences, rôle de chaque logiciel) sont dans l'onglet "
-            + f"<b>Journal et crédits</b>.</p>")
+        self.resize(980, 760)
+        self._versions = {}
+
+        self.vue_infos = QTextBrowser()
+        self.vue_infos.setOpenExternalLinks(True)
+        self.vue_credits = QTextBrowser()
+        self.vue_credits.setOpenExternalLinks(True)
+        self._peupler()
+
         det = QTextBrowser()
+        det.setOpenExternalLinks(True)
         det.setHtml(details_html())
         log = QTextBrowser()
+        log.setOpenExternalLinks(True)
         log.setHtml(changelog_html())
+
         tabs = QTabWidget()
-        tabs.addTab(info, "Infos")
+        tabs.addTab(self.vue_infos, "Infos")
         tabs.addTab(det, "Détails")
-        tabs.addTab(log, "Journal et crédits")
+        tabs.addTab(self.vue_credits, "Crédits")
+        tabs.addTab(log, "Journal")
+        # Les moteurs : c'était une fenêtre du menu DFT, elle est ici désormais.
+        tabs.addTab(PanneauMoteurs(self), "Moteurs")
+        self.tabs = tabs
+
         lay = QVBoxLayout(self)
-        lay.addWidget(tabs)
+        lay.addWidget(tabs, 1)
+        lay.addLayout(self._barre_navigation())
+
+        # Les versions réelles sont lues dans un fil : la lecture lance le python des moteurs et
+        # prendrait une à deux secondes sur le fil de l'interface, c'est-à-dire que la fenêtre
+        # s'ouvrirait figée.
+        self._fil = CheckThread(self)
+        self._fil.done.connect(self._versions_arrivees)
+        self._fil.start()
+
+    # ------------------------------------------------------------------ contenu
+    def _peupler(self):
+        from lilian.engines import manager
+        st = manager.status()
+        prets = sum(1 for v in st.values() if v)
+        manquants = [k for k, v in sorted(st.items()) if not v]
+        if _en():
+            etat = (f"<p><b>Bundled engines:</b> {prets} of {len(st)} present."
+                    + (f" Missing: <span style='color:#c33'>{', '.join(manquants)}</span>."
+                       if manquants else " Everything is there.")
+                    + " Nothing to install and nothing to download: the engines ship with Lilian and "
+                      "work offline. The detail is in the <b>Engines</b> sub-tab.</p>")
+        else:
+            etat = (f"<p><b>Moteurs embarqués :</b> {prets} sur {len(st)} présents."
+                    + (f" Manquant : <span style='color:#c33'>{', '.join(manquants)}</span>."
+                       if manquants else " Tout est là.")
+                    + " Rien à installer et rien à télécharger : les moteurs sont livrés avec Lilian "
+                      "et fonctionnent hors ligne. Le détail est dans le sous-onglet "
+                      "<b>Moteurs</b>.</p>")
+        self.vue_infos.setHtml(
+            f"<h2>Lilian {__version__}</h2>"
+            # Le code de Lilian est sous MIT ; l'INSTALLATION est une collection sous licences
+            # mixtes, ce qui n'est pas la même chose et doit se lire tel quel.
+            + f"<p>{t('licence_line').format(auteur=_echappe(AUTHOR))}</p>"
+            + etat
+            + f"<h3>{t('dev')}</h3><p>{t('dev_text')}</p>"
+            + "<h3>%s</h3>" % _d("Bundled software", "Logiciels intégrés")
+            + _d("<p>The versions in <b>bold</b> are read from this installation; the others are "
+                 "those Lilian declares it bundles. The complete list, with the authors and the "
+                 "references to cite, is in the <b>Credits</b> sub-tab.</p>",
+                 "<p>Les versions en <b>gras</b> sont lues sur cette installation ; les autres sont "
+                 "celles que Lilian déclare embarquer. La liste complète, avec les auteurs et les "
+                 "références à citer, est dans le sous-onglet <b>Crédits</b>.</p>")
+            + table_logiciels(self._versions)
+            + "<h3>%s</h3>" % _d("Where to find what", "Où trouver quoi")
+            + _d("<ul><li><b>Details</b> — how each method works, in which units, and how to check "
+                 "its result elsewhere.</li>"
+                 "<li><b>Credits</b> — authors, licenses, references to cite, source addresses.</li>"
+                 "<li><b>Changelog</b> — what changed in each version, including what was removed "
+                 "and why.</li>"
+                 "<li><b>Engines</b> — the real state of the engines folder, and the diagnosis to "
+                 "copy when a component is missing.</li></ul>",
+                 "<ul><li><b>Détails</b> — comment chaque méthode marche, dans quelles unités, et "
+                 "comment vérifier son résultat ailleurs.</li>"
+                 "<li><b>Crédits</b> — auteurs, licences, références à citer, adresse des "
+                 "sources.</li>"
+                 "<li><b>Journal</b> — ce qui a changé à chaque version, y compris ce qui a été "
+                 "retiré et pourquoi.</li>"
+                 "<li><b>Moteurs</b> — l'état réel du dossier des moteurs et le diagnostic à copier "
+                 "quand un composant manque.</li></ul>"))
+        self.vue_credits.setHtml(credits_html(self._versions))
+
+    def _versions_arrivees(self, v):
+        if isinstance(v, dict) and "erreur" not in v:
+            self._versions = v
+            self._peupler()
+
+    # ------------------------------------------------------------------ navigation
+    def _barre_navigation(self) -> QHBoxLayout:
+        """« Aller voir » : depuis une explication, on ouvre le panneau dont elle parle.
+
+        Lire comment le docking fonctionne et devoir ensuite refermer, rouvrir un menu et retrouver
+        le bon panneau, c'est perdre le fil entre l'explication et la chose expliquée.
+        """
+        row = QHBoxLayout()
+        w = self.parent()
+        liens = (
+            ("Aller voir le calcul quantique", "calc_dock",
+             "Ouvre le panneau de chimie quantique (xtb, PySCF, orbitales, Fukui, IR, scan)."),
+            ("Aller voir le docking", "dock_dock",
+             "Ouvre le panneau de docking (Vina, smina, poses, interactions)."),
+            ("Aller voir la dynamique", "md_dock",
+             "Ouvre le panneau de dynamique moléculaire (préparation, équilibrage, production)."),
+        )
+        for libelle, attribut, bulle in liens:
+            b = QPushButton(libelle)
+            b.setToolTip(bulle)
+            cible = getattr(w, attribut, None) if w is not None else None
+            if cible is None:
+                # Info peut être ouverte sans fenêtre principale (tests, outils) : le bouton reste
+                # visible mais inerte, plutôt que de faire échouer l'ouverture.
+                b.setEnabled(False)
+                b.setToolTip(bulle + " (indisponible : aucune fenêtre principale)")
+            else:
+                b.clicked.connect(lambda _=False, d=cible: self._aller(d))
+            row.addWidget(b)
+        row.addStretch()
+        b_rap = QPushButton("Rapport d'incident…")
+        b_rap.setToolTip("Rassemble en un texte la version, la machine, l'état des moteurs, le "
+                         "dernier calcul lancé et la fin des journaux. C'est ce qu'il faut joindre "
+                         "pour signaler une panne — et il n'y a aucun chemin de fichier personnel "
+                         "dedans, seulement des noms.")
+        b_rap.clicked.connect(self._rapport)
+        row.addWidget(b_rap)
+        b_fermer = QPushButton(t("close") if t("close") != "close" else "Fermer")
+        b_fermer.clicked.connect(self.accept)
+        row.addWidget(b_fermer)
+        return row
+
+    def _rapport(self):
+        """Le rapport d'incident, copié et écrit. Accessible SANS attendre un plantage.
+
+        Une panne ne se manifeste pas toujours par une exception : un calcul qui ne rend rien, un
+        moteur absent, une figure vide. Dans ces cas-là il n'y a aucune boîte d'erreur, et le rapport
+        doit pouvoir être demandé.
+        """
+        from PySide6.QtWidgets import QApplication, QMessageBox
+        from lilian import rapport as R
+        parent = self.parent()
+        dernier = getattr(parent, "dernier_calcul", None) if parent is not None else None
+        texte = R.rapport_incident(dernier=dernier)
+        QApplication.clipboard().setText(texte)
+        f = R.ecrire(dernier=dernier)
+        b = QMessageBox(self)
+        b.setWindowTitle("Rapport d'incident")
+        b.setText("Le rapport est dans le presse-papiers"
+                  + (" et dans « %s »." % f.name if f else ".")
+                  + "\n\nIl contient la version, la machine, les bibliothèques, l'état des moteurs, "
+                    "le dernier calcul lancé et la fin des journaux. Aucun chemin de fichier "
+                    "personnel : seulement des noms.")
+        b.setDetailedText(texte)
+        b.exec()
+
+    def _aller(self, dock):
+        """Montre le panneau demandé et referme Info : on veut la chose, pas la notice."""
+        try:
+            dock.show()
+            dock.raise_()
+        except Exception:
+            pass
+        self.accept()
+
+    def closeEvent(self, ev):
+        # Un QThread détruit en cours d'exécution tue le processus : on l'attend.
+        try:
+            if self._fil.isRunning():
+                self._fil.wait(3000)
+        except Exception:
+            pass
+        super().closeEvent(ev)

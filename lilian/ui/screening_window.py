@@ -389,7 +389,12 @@ class ScreeningWindow(QMainWindow):
                                         "leur ID, pour les retrouver dans le fichier d'origine", self._show_steps),
                 ("CSV entier", "Toutes les molécules, retirées comprises ; les propriétés manquent là où le "
                                "calcul n'a pas été fait", self._show_full),
-                ("Bilan par bloc", "Entrées, restantes, écartées et erreurs pour chaque brique", self._show_summary)):
+                ("Bilan par bloc", "Entrées, restantes, écartées et erreurs pour chaque brique", self._show_summary),
+                # TOUS les fichiers, pas seulement les quatre que ces boutons montrent. Le criblage
+                # est le calcul qui en produit le plus — un dossier par molécule, les géométries, les
+                # poses — et c'était le seul à n'avoir aucun moyen de les récupérer.
+                ("Files…", "Tous les fichiers du criblage, avec ce que chacun contient, et de quoi "
+                           "les enregistrer un par un ou en archive", self._ouvrir_fichiers)):
             b = QPushButton(txt)
             b.setToolTip(tip)
             b.clicked.connect(fn)
@@ -942,7 +947,7 @@ class ScreeningWindow(QMainWindow):
         if missing:
             QMessageBox.information(self, "Criblage", "Ces blocs ont besoin de composants absents : " +
                                     ", ".join(missing) + ".\nRetire-les de la chaîne, ou regarde "
-                                    "DFT → Moteurs de calcul… pour le détail.")
+                                    "Info → Moteurs pour le détail.")
             return
         heavy_first = [i for i, b in enumerate(chain)
                        if B.BY_KIND[b["kind"]].difficulty >= 4 and
@@ -994,6 +999,19 @@ class ScreeningWindow(QMainWindow):
             summary = {"survivors": res["survivors"], "total": res["total"]}
             self.on_result("screen", f"criblage {len(self.chain)} bloc(s)", params, summary, self._code(),
                            str(self._workdir()))
+
+    def _ouvrir_fichiers(self):
+        """Tous les fichiers du criblage, dans la fenêtre Files commune."""
+        from lilian.ui.fichiers import ouvrir_fenetre
+        ch = self.ordered_chain()
+        res = self.result or {}
+        ouvrir_fenetre(self, self._workdir(),
+                       {"title": "criblage %d bloc(s)" % len(self.chain), "kind": "screen",
+                        "params": {"blocks": [b["kind"] for b in ch], "chain": ch},
+                        "code": self._code()},
+                       {"survivors": res.get("survivors"), "total": res.get("total"),
+                        "dir": str(self._workdir())},
+                       titre="Files — criblage")
 
     def _fill_summary(self, stats: List[Dict]):
         self.summary.setRowCount(len(stats))

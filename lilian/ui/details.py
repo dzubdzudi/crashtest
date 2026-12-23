@@ -81,7 +81,7 @@ REFS = [
     ("PAINS", "J. B. Baell, G. A. Holloway, « New substructure filters for removal of pan assay interference compounds (PAINS) from screening libraries and for their exclusion in bioassays », J. Med. Chem. 2010, 53, 2719–2740."),
     ("CIP", "R. S. Cahn, C. Ingold, V. Prelog, Angew. Chem. Int. Ed. 1966, 5, 385–415 ; R. M. Hanson et al., « Algorithmic analysis of Cahn–Ingold–Prelog rules of stereochemistry », J. Chem. Inf. Model. 2018, 58, 1755–1765 (algorithme utilisé par RDKit rdCIPLabeler)."),
     ("Vina", "O. Trott, A. J. Olson, « AutoDock Vina: improving the speed and accuracy of docking with a new scoring function, efficient optimization, and multithreading », J. Comput. Chem. 2010, 31, 455–461 ; J. Eberhardt, D. Santos-Martins, A. F. Tillack, S. Forli, « AutoDock Vina 1.2.0: new docking methods, expanded force field, and Python bindings », J. Chem. Inf. Model. 2021, 61, 3891–3898."),
-    ("smina", "D. R. Koes, M. P. Baumgartner, C. J. Camacho, « Lessons learned in empirical scoring with smina from the CSAR 2011 benchmarking exercise », J. Chem. Inf. Model. 2013, 53, 1893–1904. Logiciel libre (Apache-2.0), https://github.com/mwojcikowski/smina."),
+    ("smina", "D. R. Koes, M. P. Baumgartner, C. J. Camacho, « Lessons learned in empirical scoring with smina from the CSAR 2011 benchmarking exercise », J. Chem. Inf. Model. 2013, 53, 1893–1904. Logiciel libre sous GPL-2.0 — c'est un fork d'AutoDock Vina, dont la base reste sous Apache-2.0, mais le projet smina se déclare sous GPL-2.0 et c'est cette licence qui gouverne l'ensemble une fois distribué. https://github.com/mwojcikowski/smina."),
     ("Vinardo", "R. Quiroga, M. A. Villarreal, « Vinardo: a scoring function based on AutoDock Vina improves scoring, docking, and virtual screening », PLoS ONE 2016, 11, e0155183."),
     ("Meeko", "Forli Lab, Meeko: preparation of small molecules for AutoDock (LGPL-2.1), https://github.com/forlilab/Meeko."),
     ("OpenMM / PDBFixer", "P. Eastman et al., « OpenMM 7: Rapid development of high performance algorithms for molecular dynamics », PLoS Comput. Biol. 2017, 13, e1005659 (PDBFixer fait partie du projet OpenMM)."),
@@ -114,6 +114,25 @@ def R(name: str) -> int:
 
 
 def details_html() -> str:
+    """La page des détails, dans la langue courante.
+
+    Le corps de l'onglet Info est du HTML construit dans le code : la traduction au moment de
+    l'affichage, qui marche sur les libellés, les onglets et les boutons, ne l'atteint pas. La page
+    existe donc en deux versions, et c'est la langue qui décide. Les sections 12 à 15 (unités, chemin
+    des données, vérification) vivent dans `details_verif.py`, et la version anglaise entière dans
+    `details_en.py` : un test compare les numéros de section et les nombres des deux, parce qu'une
+    version qui évolue sans l'autre est la panne qu'on ne voit jamais.
+    """
+    from lilian import i18n
+    if i18n.lang() == "en":
+        from lilian.ui.details_en import details_html_en
+        return details_html_en()
+    return _details_html_fr()
+
+
+def _details_html_fr() -> str:
+    """La version française. Les sections 12 à 15 viennent de `details_verif.py`."""
+    from lilian.ui.details_verif import verification_html
     refs = "".join(f"<li><b>[{i + 1}] {n}</b> — {t}</li>" for i, (n, t) in enumerate(REFS))
     return f"""
 <h2>Détails — comment Lilian fait chaque chose</h2>
@@ -378,7 +397,7 @@ gardé et ce qui a été retiré : rien n'est jeté en silence.</p>
 <p>Chaque docking produit un <b>code de calcul</b> contenant la graine, la boîte, le pH, les métaux et toutes ces options.
 En mode redocking, un champ permet de coller un code et de relancer le calcul à l'identique.</p>
 
-<h3>9 decies. Interactions protéine–ligand</h3>
+<h3>9.9. Interactions protéine–ligand</h3>
 <p>Une fois le docking fini, la pose choisie est analysée et affichée dans l'onglet <b>Interactions</b> : un diagramme 2D
 (ligand au centre, résidus en cercles autour, traits pointillés colorés) et un tableau détaillé. La présentation s'inspire
 du diagramme 2D de Discovery Studio Visualizer ; <b>la détection et le dessin sont entièrement ceux de Lilian</b>, aucun
@@ -400,7 +419,7 @@ logiciel privateur n'est utilisé ni redistribué, et Lilian reste libre.</p>
 Glu négatives), pas le résultat d'un calcul de pKa ; les cycles aromatiques du récepteur sont reconnus par résidu
 (Phe, Tyr, Trp, His) ; l'eau n'est pas traitée comme un pont. Le diagramme est une projection, pas une géométrie.</p>
 
-<h3>9 undecies. Dynamique moléculaire (OpenMM) : MD, SMD, umbrella sampling, PMF</h3>
+<h3>9.10. Dynamique moléculaire (OpenMM) : MD, SMD, umbrella sampling, PMF</h3>
 <p>Le panneau MD pilote OpenMM [{R('OpenMM / PDBFixer')}]. Le système peut être une protéine seule, un complexe
 protéine + ligand, <b>n'importe quel autre fichier .pdb</b> (acides nucléiques, lipides, polysaccharides) ou le ligand seul
 en solution. Préparation : PDBFixer (résidus non standard remplacés, atomes manquants complétés, hydrogènes ajoutés au pH
@@ -422,7 +441,7 @@ qui ne se recouvrent pas : un PMF calculé sur des fenêtres disjointes n'a pas 
 classes réglable). L'implémentation est vérifiée par un test automatique qui retrouve un potentiel analytique à double puits
 à moins de 1 kJ/mol près.</p>
 
-<h3>9 duodecies. Criblage virtuel et calcul de propriétés (blocs)</h3>
+<h3>9.11. Criblage virtuel et calcul de propriétés (blocs)</h3>
 <p>L'onglet Screening ouvre une fenêtre <b>par-dessus tout le reste</b> : c'est un travail à part. On y assemble une chaîne
 de <b>briques emboîtées</b> dans un canevas inspiré de l'éditeur de <b>Blueprints d'Unreal Engine 5</b> : les briques ont la
 forme de pièces de puzzle (encoche à gauche, tenon à droite), un fil courbe relie chaque brique à la suivante pour montrer
@@ -453,7 +472,7 @@ molécules, avec les raisons) et <code>survivantes.csv</code>. L'état est enreg
 la machine s'éteint, le criblage <b>reprend où il s'était arrêté</b>. Et comme pour le reste, un code d'une ligne contient la
 chaîne complète — blocs, réglages, bornes et graine — de sorte que le criblage est reproductible à l'identique.</p>
 
-<h3>9.9. Orbitales, Fukui, IR, scan relaxé</h3>
+<h3>9.12. Orbitales, Fukui, IR, scan relaxé</h3>
 <p><b>Afficher les lobes.</b> Après n'importe quel calcul PySCF (ou un calcul xtb « Orbitales »), les orbitales
 apparaissent dans l'onglet <b>Orbitales</b> du panneau de calcul : on en choisit une et les lobes se dessinent en 3D
 (bleu = amplitude positive, rouge = négative ; la case « densité » affiche φ² à la place). Le bouton bleu
@@ -474,7 +493,7 @@ descripteur dual = f⁺ − f⁻ [{R('Fukui')}]. Les « lobes » sont HOMO² (ve
 connexe après coupure de la liaison i–j ; atome seul si i et j sont dans un même cycle), puis on optimise en gelant la distance. Option fréquences : calcul à chaque image (xtb <code>--hess</code>) ; les images d'un scan sont
 des géométries <i>contraintes</i> : une fréquence imaginaire le long de la coordonnée est normale et ne prouve pas un état de transition.</p>
 
-<h3>9.10. PAINS, configuration R/S et E/Z</h3>
+<h3>9.13. PAINS, configuration R/S et E/Z</h3>
 <p><b>PAINS</b> : menu « Analyse » de l'éditeur 2D → <i>Détecter les PAINS</i>. Les trois catalogues PAINS A, B et C de Baell & Holloway [{R('PAINS')}], fournis par RDKit
 (<code>FilterCatalog</code>), sont comparés à la molécule des atomes lourds ; chaque motif trouvé est nommé et ses atomes sont sélectionnés. L'absence de PAINS ne prouve pas qu'une molécule est « propre »
 (ce sont des alertes statistiques sur des essais biochimiques précis).</p>
@@ -482,7 +501,7 @@ des géométries <i>contraintes</i> : une fréquence imaginaire le long de la co
 règles CIP [{R('CIP')}] ; quand l'algorithme CIP récent de RDKit est disponible il est utilisé. Elle est recalculée à chaque modification : dessiner un coin plein/hachuré en 2D régénère la 3D (bouton →3D), déplacer
 des atomes en 3D met l'étiquette à jour en 2D. Les étiquettes sont posées près de chaque centre (R)/(S) et au milieu de chaque double liaison (E)/(Z).</p>
 
-<h3>9 decies. Codes de calcul (Reproducibility)</h3>
+<h3>9.14. Codes de calcul (Reproducibility)</h3>
 <p>Chaque calcul (xtb, PySCF, docking, MD, criblage) a un <b>code lisible d'une ligne</b> contenant tout ce qui influence le résultat : <code>LIL1,MOTEUR,NIVEAU,TÂCHE,clé:valeur,…</code>. Exemples :
 <code>LIL1,XTB,GFN2,OPT,ALPB:water,CHG:0,MULT:auto,TIGHT:1,MAXITER:500,PREOPT:1,XYZ:3fa9c1d0</code> et
 <code>LIL1,PSI4,r2scan-3c,OPTFREQ,PCM:CPCM:Water,CHG:0,MULT:auto,MAXITER:500,XYZ:3fa9c1d0</code>. Clés : <code>ALPB:solvant</code> ou <code>PCM:modèle:solvant</code> ; <code>CHG</code> charge ; <code>MULT</code> multiplicité
@@ -491,7 +510,7 @@ des atomes en 3D met l'étiquette à jour en 2D. Les étiquettes sont posées pr
 géométrie. Les cœurs de calcul n'y figurent pas (ils ne changent pas le résultat). Le code est affiché par le bouton « Code » du panneau DFT, écrit en tête du journal et dans <code>params.json</code> du calcul ;
 le menu <i>Reproducibility</i> applique un code (et un xyz collé) et relance. Les codes Vina, MD et screening suivront avec leurs onglets.</p>
 
-<h3>9 undecies. Projets, sessions, résultats, « Mat &amp; Meth »</h3>
+<h3>9.15. Projets, sessions, résultats, « Mat &amp; Meth »</h3>
 <p>Un projet est <b>un seul fichier <code>.lilian</code></b> (base SQLite) : métadonnées, <b>sessions</b> (renommables, supprimables), <b>molécules</b> de chaque session (SDF 3D si RDKit est présent, sinon XYZ ; le dessin 2D est recalculé à
 l'ouverture) et <b>résultats</b> (type, titre, date, paramètres, résumé, code de calcul, dossier de sortie). Les gros fichiers produits par les calculs (journaux, trajectoires, poses…) sont rangés à côté, dans
 <code>&lt;projet&gt;.lilian.files/runs/</code>, le .lilian ne gardant que leur chemin relatif. Au premier lancement un projet <code>Documents/Lilian/Projet.lilian</code> est créé ; Ctrl+S enregistre la molécule dans la session courante
@@ -502,7 +521,7 @@ la méthode, le solvant, la charge, les critères d'optimisation, les fréquence
 enregistrable en .txt ; les paragraphes Dock, MD et Screening seront ajoutés avec ces modules.</p>
 <p><b>PAINS</b> : le bouton colore en rouge les atomes et les liaisons du motif (2D et 3D).</p>
 
-<h3>9 duodecies. Docking : Vina, métalloprotéines, redocking</h3>
+<h3>9.16. Docking : Vina, métalloprotéines, redocking</h3>
 <p><b>Chaîne de travail</b> (menu Dock) — pour chaque cible :
 (1) le fichier PDB est téléchargé depuis la Protein Data Bank [{R('RCSB PDB')}] (ou lu en local) ;
 (2) le <b>ligand co-cristallisé</b> est détecté : le plus gros résidu HETATM d'au moins 6 atomes lourds, hors solvants, tampons et ions (SO₄, glycérol, PEG…) et métaux (ou le résidu imposé dans les options) ; la boîte de docking est centrée sur son
@@ -525,7 +544,59 @@ sur les <b>atomes lourds</b> et <b>avec hydrogènes</b> (H de la pose comparés 
 <p>Limites : récepteur rigide (pas de résidus flexibles), protonation des résidus par PDBFixer (pas de calcul de pKa de la protéine), cofacteurs et ligands non standards autres que ceux listés non conservés, Vina non paramétré pour tous les métaux,
 Meeko peut refuser certains métaux ou résidus, et le téléchargement du PDB demande Internet (un fichier .pdb local évite cela). Les poses restent des <b>hypothèses</b> à valider.</p>
 
-<h3>10. RMN — uniquement quantique (GIAO)</h3>
+<h3>9.17. ESP et état de transition avec GFN2-xTB</h3>
+<p>Les deux demandaient PySCF, et aucun des deux n'avait à le demander. Avec GFN2 ils sont rapides,
+et c'est leur rapidité qui les rend utiles : on regarde une carte ou l'on sonde un col <i>en
+dessinant</i>, au lieu de mettre un calcul en file et de revenir plus tard.</p>
+<p><b>La carte ESP.</b> xtb écrit sa fonction d'onde au format Molden (<code>--molden</code>) ; la
+densité en découle, et le potentiel vaut
+V(r) = Σ<sub>A</sub> Z<sub>eff,A</sub>/|r − R<sub>A</sub>| − ∫ ρ(r′)/|r − r′| d³r′. Le terme
+électronique est une convolution avec le noyau 1/r, calculée par transformée de Fourier : O(N log N)
+au lieu de O(N²). Sur une grille de 64³ points, une somme directe demanderait 7·10¹⁰ opérations, la
+convolution en demande 10⁷. L'implémentation est comparée à une réponse analytique — une charge
+gaussienne, dont le potentiel vaut q·erf(√α r)/r — et s'en écarte de 0,1 à 0,2 %, l'écart diminuant
+quand la grille s'affine, ce que doit faire une erreur de discrétisation.</p>
+<p><b>Le piège, et il est sérieux.</b> La fonction d'onde de GFN2 est une fonction d'onde de
+VALENCE : elle ne porte pas d'électrons de cœur. Employer le numéro atomique Z dans le terme
+nucléaire donnerait une molécule massivement positive — +8 sur l'oxygène au lieu de +6. Il faut la
+charge de cœur effective, c'est-à-dire le nombre d'électrons de valence que la méthode décrit,
+exactement comme PySCF emploie <code>mol.atom_charges()</code> quand un pseudo-potentiel est en jeu.
+Lilian ne croit pas sa table sur parole : elle compare la somme des charges de cœur au nombre
+d'électrons que porte réellement le fichier Molden, et refuse la carte plutôt que d'en dessiner une
+fausse.</p>
+<p>Il y a une seconde conséquence, et c'est elle qui fait que cette méthode convient à xtb et non à
+la DFT. Une densité tous électrons a un pic aigu sur chaque noyau, qu'une grille régulière rate :
+mesuré sur l'eau, une grille de potentiel à 48 points ne capture que 9,1 des 10 électrons. Une
+densité de valence est lisse — il n'y a pas de pic du tout — et la même grille en capture 7,989 sur
+8,000. C'est pourquoi PySCF intègre analytiquement, et pourquoi une convolution de grille est le bon
+outil ici. Lilian mesure cette intégrale sur chaque carte et l'écrit.</p>
+<p><b>États de transition.</b> xtb ne sait pas chercher un point selle : il optimise vers le bas, un
+point c'est tout. Mais <b>geomeTRIC</b>, embarqué depuis le début, le sait — <code>transition=True</code>
+suit le vecteur propre de plus basse courbure de la hessienne, en montant dessus tout en descendant
+selon les autres. Il manquait de quoi faire parler les deux : geomeTRIC a des moteurs pour Psi4,
+Gaussian et QChem, et aucun pour xtb. Lilian en fournit un, qui lance xtb pour chaque énergie et
+chaque gradient ; les coordonnées internes, la hessienne par différences finies, le suivi de mode et
+les critères de convergence restent le travail de geomeTRIC.</p>
+<p><b>Pourquoi cela vaut la peine.</b> Une recherche de point selle demande une hessienne, donc 6N
+calculs de gradient rien que pour démarrer, puis un gradient par pas. En DFT c'est l'affaire
+d'heures ; avec GFN2 c'est l'affaire de secondes. On peut donc chasser un col, vérifier qu'il n'a
+qu'une seule fréquence imaginaire, descendre le chemin de réaction des deux côtés pour voir quels
+minima il relie — et seulement ensuite, si la chose tient debout, refaire le point en DFT.</p>
+<p><b>Ce qui est vérifié, et ce qui est dit.</b> Un point selle d'ordre un a exactement UNE fréquence
+imaginaire. Zéro veut dire que la recherche est retombée dans un minimum ; deux ou plus, qu'on est
+sur un col d'ordre supérieur, qui ne relie rien de chimiquement sensé. Lilian calcule les fréquences
+après chaque recherche et énonce le verdict, au lieu de présenter un minimum comme un état de
+transition. La recherche elle-même est vérifiée contre une surface analytique dont le col est connu
+exactement : partie à 0,08 Å de là, elle y revient à 2·10⁻⁵ bohr près.</p>
+<p><b>La limite, dite franchement.</b> Un col GFN2 n'est pas un état de transition de référence.
+GFN2 est une méthode semi-empirique, ses barrières sont couramment fausses de plusieurs kcal/mol, et
+la géométrie du col peut être déplacée. Ce qu'il donne de fiable, c'est la TOPOLOGIE du chemin —
+quel col relie quels minima — et un point de départ pour un calcul sérieux. Lilian l'écrit dans le
+compte rendu de chaque recherche.</p>
+
+{verification_html()}
+
+<h3>16. RMN — uniquement quantique (GIAO)</h3>
 <p>La <b>prédiction empirique par table</b> (environnements « de type HOSE » sur la base NMRShiftDB2), présente
 jusqu'à l'étape 15, a été <b>retirée à l'étape 16</b>, à la demande de l'utilisateur : elle imposait un
 téléchargement de 150 Mo à la compilation, un bouton de plus dans l'éditeur 2D, et une échelle de confiance
@@ -535,7 +606,7 @@ implicite obligatoire, correction empirique réglable des H polaires et référe
 (section « RMN quantique » ci-dessus). Les déplacements s'écrivent sur les atomes et dans une fenêtre de spectre
 en bâtons, comme avant.</p>
 
-<h3>11. Limites connues</h3>
+<h3>17. Limites connues</h3>
 <p>Éléments disponibles à l'édition : jusqu'au xénon (tableau périodique). Plus de 200 atomes : Relax global désactivé. Pas
 d'aromaticité affichée (Kekulé). Les flèches et signes sont du dessin, sans effet chimique. Les angles d'Euler présentent un blocage
 de cardan quand l'angle Y vaut ±90°.</p>

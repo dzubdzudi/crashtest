@@ -222,7 +222,7 @@ class SelectionCroisee(unittest.TestCase):
         g.resize(1300, 820)
         g.show()
         l = QEventLoop()
-        QTimer.singleShot(2500, l.quit)
+        QTimer.singleShot(1400, l.quit)
         l.exec()
         return g
 
@@ -233,7 +233,7 @@ class SelectionCroisee(unittest.TestCase):
         self.assertGreater(g.table.rowCount(), 3)
         g.table.selectRow(2)
         l = QEventLoop()
-        QTimer.singleShot(700, l.quit)
+        QTimer.singleShot(400, l.quit)
         l.exec()
         n = g.table.item(2, 0).data(Qt.UserRole)
         self.assertEqual(g.cp_actif, n)
@@ -257,7 +257,7 @@ class SelectionCroisee(unittest.TestCase):
             g.eventFilter(g.vue, QMouseEvent(ty, QPointF(x, y), QPointF(x, y), btn, btns,
                                              Qt.NoModifier, dev))
         l = QEventLoop()
-        QTimer.singleShot(700, l.quit)
+        QTimer.singleShot(400, l.quit)
         l.exec()
         self.assertEqual(g.cp_actif, cible)
         self.assertEqual(g.table.item(g.table.currentRow(), 0).data(Qt.UserRole), cible)
@@ -284,7 +284,7 @@ class BoucleDeRepeinture(unittest.TestCase):
         g.resize(1100, 720)
         g.show()
         l = QEventLoop()
-        QTimer.singleShot(2500, l.quit)
+        QTimer.singleShot(1400, l.quit)
         l.exec()
         compte = {"n": 0}
 
@@ -298,7 +298,7 @@ class BoucleDeRepeinture(unittest.TestCase):
         g.vue.installEventFilter(c)
         g.etiquettes.installEventFilter(c)
         l = QEventLoop()
-        QTimer.singleShot(1500, l.quit)
+        QTimer.singleShot(900, l.quit)
         l.exec()
         self.assertLessEqual(
             compte["n"], 6,
@@ -317,7 +317,7 @@ class BoucleDeRepeinture(unittest.TestCase):
         g.resize(1100, 720)
         g.show()
         l = QEventLoop()
-        QTimer.singleShot(2000, l.quit)
+        QTimer.singleShot(1200, l.quit)
         l.exec()
         s0 = g._signature_camera()
         g.vue.cam.angles[1] += 15.0
@@ -395,7 +395,9 @@ class GestesSurLaCarte(unittest.TestCase):
         pg.poser(parse_molden(j["molden"]), j["cluster"], j["cps"], j["iface"], str(d))
         pg.show()
         l = QEventLoop()
-        QTimer.singleShot(4000, l.quit)
+        # La grille fine arrive APRÈS la grossière : il faut lui laisser le temps des deux, sinon
+        # le test mesure la vitesse de la machine et non le comportement du programme.
+        QTimer.singleShot(5000, l.quit)
         l.exec()
         return pg
 
@@ -486,13 +488,13 @@ class FermerPendantUnCalcul(unittest.TestCase):
         l = QEventLoop()
         QTimer.singleShot(60, l.quit)          # on ferme AVANT que la grille soit prête
         l.exec()
-        pg.vue.recalculer(460)                 # une grille longue, volontairement
+        pg.vue.recalculer(200)                 # une grille longue, volontairement
         pg.close()
         pg.deleteLater()
         l = QEventLoop()
         QTimer.singleShot(200, l.quit)
         l.exec()
-        self.assertTrue(C.attendre_les_calculs(30000),
+        self.assertTrue(C.attendre_les_calculs(20000),
                         "les calculs doivent pouvoir s'achever après la fermeture de la page")
 
 

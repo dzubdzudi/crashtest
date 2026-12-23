@@ -545,7 +545,7 @@ class MdWindow(QDialog):
             manquants.append("lxml (nécessaire au ligand)")
         if manquants:
             QMessageBox.warning(self, "Environnement",
-                                "Il manque : %s.\n\nReconstruis les moteurs depuis « DFT → Moteurs de "
+                                "Il manque : %s.\n\nReconstruis les moteurs depuis « Info → Moteurs"
                                 "calcul… »." % ", ".join(manquants))
         else:
             QMessageBox.information(self, "Environnement",
@@ -630,18 +630,15 @@ class MdWindow(QDialog):
             return ""
 
     def _params(self, stage: str) -> tuple:
-        """Réglages dont dépend une étape, sous une forme comparable.
+        """Réglages dont dépend une étape — CEUX-LÀ SEULEMENT.
 
-        On compare les réglages RÉELLEMENT employés plutôt que de surveiller chaque champ un par un :
-        ajouter un réglage plus tard ne risque pas d'être oublié ici.
+        On comparait la totalité des réglages. Changer la durée de production, qui ne concerne
+        qu'une étape pas encore lancée, faisait donc passer la préparation, la minimisation, le
+        chauffage et l'équilibration en « réglages changés » : après deux heures d'équilibration,
+        une invitation à tout refaire pour rien. La liste des dépendances vit dans `lilian.md.run`,
+        à côté des réglages eux-mêmes, pour que l'ajout d'un réglage se décide au même endroit.
         """
-        s = self.collect(stage)
-        try:
-            from dataclasses import asdict
-            d = asdict(s)
-        except Exception:
-            d = {k: v for k, v in vars(s).items() if not k.startswith("_")}
-        return tuple(sorted((k, repr(v)) for k, v in d.items()))
+        return mdrun.reglages_de_l_etape(self.collect(stage), stage)
 
     def marquer_faites(self, faites):
         """Reprend les étapes déjà passées dans le dossier de travail, après réouverture de Lilian.

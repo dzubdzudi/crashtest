@@ -314,6 +314,20 @@ class QtaimMmWindow(QMainWindow):
         f.addRow(self.chk_auto_box)
         self.lbl_box = _note("")
         f.addRow(self.lbl_box)
+        # LA GRAINE. Elle n'existait pas : aucune n'était passée à Vina, qui est stochastique, de
+        # sorte que deux campagnes aux mêmes réglages ne donnaient ni les mêmes poses ni les mêmes
+        # scores — et toute l'analyse QTAIM qui suit portait sur une pose impossible à retrouver.
+        self.ed_seed = QLineEdit()
+        self.ed_seed.setPlaceholderText("vide = tirée au hasard, puis écrite dans le code")
+        self.ed_seed.setToolTip("Graine du docking. Deux campagnes avec la même graine et les mêmes "
+                                "réglages donnent exactement les mêmes poses.")
+        f.addRow("Graine du docking", self.ed_seed)
+        self.sp_cseed = QSpinBox()
+        self.sp_cseed.setRange(0, 2_000_000_000)
+        self.sp_cseed.setValue(7)
+        self.sp_cseed.setToolTip("Graine du plongement des conformères. La changer vérifie qu'un "
+                                 "résultat ne tient pas au tirage des conformères.")
+        f.addRow("Graine des conformères", self.sp_cseed)
         self.sp_poses = QSpinBox()
         self.sp_poses.setRange(1, 20)
         self.sp_poses.setValue(9)
@@ -387,6 +401,11 @@ class QtaimMmWindow(QMainWindow):
         self.b_dock.setMinimumHeight(36)
         self.b_dock.clicked.connect(self._launch_dock)
         rr2.addWidget(self.b_dock)
+        self.b_code = QPushButton("Code…")
+        self.b_code.setToolTip("Le code de reproductibilité de la campagne : les deux graines, la "
+                               "boîte, le pH, la région QM et les réglages de chaque figure.")
+        self.b_code.clicked.connect(self._montrer_code)
+        rr2.addWidget(self.b_code)
         right.addLayout(rr2)
         self.lbl_dock = _note("")
         right.addWidget(self.lbl_dock)
@@ -655,7 +674,10 @@ class QtaimMmWindow(QMainWindow):
         self.prog.setRange(0, len(self.molecules))
         for k, d in enumerate(self.molecules):
             try:
-                d["confs"] = Q.conformers_of(d["mol"], n, rms)
+                # La graine vient des réglages : elle figure dans le code de reproductibilité et
+                # peut être changée pour vérifier qu'un résultat ne tient pas au tirage.
+                d["confs"] = Q.conformers_of(d["mol"], n, rms,
+                                             seed=int(getattr(self.settings(), "conf_seed", 7)))
             except Exception:
                 d["confs"] = [np.asarray(d["mol"].coords(), float)]
             # Énergies et RMSD portent sur les conformères QU'ON VIENT DE REMPLACER : garder les anciens
@@ -1219,7 +1241,82 @@ class QtaimMmWindow(QMainWindow):
         s.dedup_rmsd = float(self.sp_dedup.value())
         s.columns = [self.list_cols.item(i).data(Qt.UserRole) for i in range(self.list_cols.count())
                      if self.list_cols.item(i).checkState() == Qt.Checked]
+        # LES GRAINES ET LES RÉGLAGES DE FIGURES. Sans eux dans `Settings`, ils ne pouvaient pas
+        # entrer dans le code de reproductibilité, et la campagne restait irreproductible même avec
+        # un code en main.
+        txt = self.ed_seed.text().strip()
+        if txt.isdigit():
+            s.seed = int(txt)
+        else:
+            # Tirée une fois, pour TOUTE la campagne, et conservée : le code doit porter la valeur
+            # employée, pas la case vide.
+            import random
+            s.seed = random.randint(1, 2_000_000_000)
+            self.ed_seed.setText(str(s.seed))
+        s.conf_seed = int(self.sp_cseed.value())
+        s.graph_options = dict(getattr(self, "_graph_options", None) or {})
+        s.graph_plane = getattr(self, "_graph_plane", None)
+        s.fig_opts = {k: dict(v) for k, v in (getattr(self, "_fig_opts", None) or {}).items()}
         return s
+
+    # ------------------------------------------------------------------ code de reproductibilité
+    def code_repro(self) -> str:
+        """Le code d'une ligne de la campagne."""
+        from lilian.repro import code as repro
+        return repro.encode_qtaimmm(self.settings())
+
+    def _montrer_code(self):
+        """Affiche le code et le met dans le presse-papiers."""
+        from PySide6.QtWidgets import QApplication as _QA
+        c = self.code_repro()
+        _QA.clipboard().setText(c)
+        b = QMessageBox(self)
+        b.setWindowTitle("Code de calcul")
+        b.setTextFormat(Qt.PlainText)
+        b.setText("Ce code contient TOUT ce qui change le résultat de la campagne : les deux "
+                  "graines, la boîte, le pH, les composants conservés, la région QM et les réglages "
+                  "de chaque figure.\n\nIl est déjà copié dans le presse-papiers.\n\n" + c)
+        b.setDetailedText(c)
+        b.exec()
+
+    def appliquer_code(self, c: str) -> bool:
+        """Repose un code sur les champs de la fenêtre. Rend vrai si le code a été compris."""
+        from lilian.repro import code as repro
+        try:
+            d = repro.decode(c)
+        except ValueError:
+            return False
+        if d.get("engine") != "QTAIMMM":
+            return False
+        o = d.get("qtaimmm") or {}
+        if "seed" in o:
+            self.ed_seed.setText(str(int(o["seed"])))
+        if "conf_seed" in o:
+            self.sp_cseed.setValue(int(o["conf_seed"]))
+        for cle, widget, conv in (("n_conf", self.sp_conf, int), ("conf_rms", self.sp_rms, float),
+                                  ("temperature", self.sp_temp, float), ("box", self.sp_box, float),
+                                  ("exhaustiveness", self.sp_exh, int),
+                                  ("n_poses", self.sp_poses, int), ("ph", self.sp_ph, float),
+                                  ("qm_radius", self.sp_radius, float),
+                                  ("fig_dpi", self.sp_dpi, int),
+                                  ("dedup_rmsd", self.sp_dedup, float)):
+            if cle in o:
+                try:
+                    widget.setValue(conv(o[cle]))
+                except (TypeError, ValueError):
+                    pass
+        if "gen_conformers" in o:
+            self.chk_conf.setChecked(bool(o["gen_conformers"]))
+        if "boltzmann" in o:
+            self.chk_bolt.setChecked(bool(o["boltzmann"]))
+        if "whole_sidechains" in o:
+            self.chk_side.setChecked(bool(o["whole_sidechains"]))
+        # Les réglages de figures et le plan ne sont pas des champs de la fenêtre : ils sont gardés
+        # tels quels et repartiront dans le prochain `settings()`.
+        self._fig_opts = {k: dict(v) for k, v in (o.get("fig_opts") or {}).items()}
+        self._graph_options = dict(o.get("graph_options") or {})
+        self._graph_plane = o.get("graph_plane")
+        return True
 
     def chosen_figures(self) -> List[str]:
         return [k for k, cb in self.figs.items() if cb.isChecked()]
@@ -1291,8 +1388,22 @@ class QtaimMmWindow(QMainWindow):
         if getattr(self, "thread", None) is not None and self.thread.isRunning():
             return
         s = self.settings()
+        # LE CODE EST ÉCRIT AVANT DE PARTIR. Il voyage dans le payload, il est inscrit en tête du
+        # journal et déposé dans le dossier de sortie : une campagne de plusieurs heures dont on ne
+        # retrouverait pas les réglages n'aurait servi à rien.
+        from lilian.repro import code as repro
+        code_campagne = repro.encode_qtaimmm(s)
         payload = {"settings": s, "molecules": self.molecules, "receptor": self.receptor_atoms(),
-                   "phase": phase, "figures": self.chosen_figures()}
+                   "phase": phase, "figures": self.chosen_figures(), "code": code_campagne}
+        d = self.out_dir()
+        if d is not None:
+            try:
+                d.mkdir(parents=True, exist_ok=True)
+                (d / "code_reproductibilite.txt").write_text(
+                    code_campagne + "\n", encoding="utf-8")
+            except OSError:
+                pass                 # un dossier non inscriptible ne doit pas empêcher la campagne
+        self.lbl_state.setText("Code de calcul : " + code_campagne)
         self.launched.emit(payload)
         if self.runner is not None:
             self.runner(payload)
@@ -1336,7 +1447,12 @@ class QtaimMmWindow(QMainWindow):
                 # Le pH décide de l'état de protonation des chaînes acides et basiques, donc des
                 # hydrogènes que PDBFixer ajoute — et c'est dans CE récepteur-là que la région QM est
                 # ensuite découpée. En QTAIM, un site sans hydrogènes n'a pas de liaisons hydrogène.
-                "ph": float(getattr(s, "ph", 7.4))}
+                "ph": float(getattr(s, "ph", 7.4)),
+                # LA GRAINE. Sans elle, Vina tire au hasard et deux campagnes aux mêmes réglages ne
+                # donnent pas les mêmes poses : l'analyse QTAIM qui suit porte alors sur une pose
+                # qu'on ne sait pas retrouver. Tirée une fois pour toute la campagne, puis écrite
+                # dans le code de reproductibilité.
+                "seed": int(getattr(s, "seed", 0) or 0)}
         job = D.build_job("simple", [s.pdb], sdf, opts, engine=s.engine)
         # Le journal du moteur doit REMONTER. Il était jeté (`lambda m: None`) : quand le docking
         # échouait — moteur absent, récepteur illisible, boîte vide — la campagne se terminait en une
@@ -1618,12 +1734,30 @@ AIDE_FIGURES = {
 }
 
 
+def aide_figure(cle: str):
+    """La fiche d'une figure, dans la langue courante.
+
+    Les fiches expliquent COMMENT LIRE une figure QTAIM : ce sont donc celles dont un lecteur non
+    francophone a le plus besoin, et elles étaient restées en français quand les pages Info sont
+    passées en anglais. Le français reste où il est, l'anglais vit à côté, et un test vérifie que les
+    deux portent les mêmes clés.
+    """
+    from lilian import i18n
+    if i18n.lang() == "en":
+        from lilian.ui.aide_figures_en import AIDE_FIGURES_EN
+        d = AIDE_FIGURES_EN.get(cle)
+        if d:
+            return d
+        return (cle, "No explanation for this figure.")
+    return AIDE_FIGURES.get(cle, ("Figure", "Pas d'explication pour cette figure."))
+
+
 class AideFigure(QDialog):
     """Fiche d'explication d'une figure, ouverte par le « ? » posé à côté d'elle."""
 
     def __init__(self, parent, cle: str):
         super().__init__(parent)
-        titre, corps = AIDE_FIGURES.get(cle, ("Figure", "Pas d'explication pour cette figure."))
+        titre, corps = aide_figure(cle)
         self.setWindowTitle(titre)
         self.resize(620, 480)
         v = QVBoxLayout(self)
@@ -1637,10 +1771,16 @@ class AideFigure(QDialog):
         b = QPushButton("Fermer")
         b.clicked.connect(self.accept)
         v.addWidget(b, 0, Qt.AlignRight)
+        # Le corps de la fiche est déjà dans la bonne langue ; le reste de la fenêtre suit la
+        # traduction au moment de l'affichage, comme n'importe quel autre widget.
 
 
 class ReglagesGraphe(QDialog):
     """Ce que le graphe QTAIM montre. Une case par famille.
+
+    REMPLACÉE PAR `ReglagesFigure`, qui fait la même chose pour les neuf figures depuis leur propre
+    table de réglages. Gardée parce qu'elle est simple et qu'un code extérieur peut l'ouvrir ; elle
+    n'est plus appelée par la galerie.
 
     Un graphe d'interface porte vite deux cents points critiques, dont la plupart ne disent rien du
     contact dont on veut parler. Les masquer n'est pas cosmétique : c'est la seule façon de rendre la
@@ -1674,6 +1814,134 @@ class ReglagesGraphe(QDialog):
 
     def options(self):
         return {k: cb.isChecked() for k, cb in self.cases.items()}
+
+
+class ReglagesFigure(QDialog):
+    """Les réglages de LA figure qu'on regarde, construits depuis sa propre table.
+
+    Avant, le bouton « Personnaliser cette figure… » ouvrait toujours les réglages du graphe QTAIM —
+    familles de points critiques, contacts, résidus — qui ne veulent rien dire pour un diagramme NCI
+    ou un graphe en bâtons. On croyait régler une figure et l'on en réglait une autre ; et les
+    réglages qui comptent vraiment (les bornes d'une carte, l'isovaleur d'une surface, le seuil d'un
+    graphe en bâtons) n'existaient pas.
+
+    Le panneau est maintenant bâti depuis `OPTIONS_FIGURES[clé]` : une ligne par réglage, le widget
+    choisi d'après son type, et l'explication écrite dessous. Ajouter un réglage à une figure ne
+    demande donc rien d'autre que de l'ajouter à la table.
+    """
+
+    def __init__(self, parent, cle: str, opts=None):
+        super().__init__(parent)
+        from lilian.dock.qtaimmm_figs import OPTIONS_FIGURES, CP_COLORS, options_figure
+        titre = aide_figure(cle)[0]
+        self.cle = cle
+        self.setWindowTitle("Personnaliser — %s" % titre)
+        self.setMinimumWidth(520)
+        spec = OPTIONS_FIGURES.get(cle, [])
+        o = options_figure(cle, opts)
+        exterieur = QVBoxLayout(self)
+        if not spec:
+            exterieur.addWidget(_note("Cette figure n'a pas de réglage."))
+            b = QDialogButtonBox(QDialogButtonBox.Ok)
+            b.accepted.connect(self.accept)
+            exterieur.addWidget(b)
+            self.widgets = {}
+            return
+        exterieur.addWidget(_note("Ces réglages ne concernent que « %s ». Chaque figure a les "
+                                  "siens." % titre))
+        # Dans une zone défilante : la surface a sept réglages et le graphe dix, ce qui dépasse la
+        # hauteur utile sur un petit écran.
+        zone = QScrollArea()
+        zone.setWidgetResizable(True)
+        dedans = QWidget()
+        lay = QVBoxLayout(dedans)
+        self.widgets = {}
+        for entree in spec:
+            cle_o, nom, expl, typ, defaut, mini, maxi, pas = entree
+            if typ == "bool":
+                wd = QCheckBox(nom)
+                wd.setChecked(bool(o.get(cle_o, defaut)))
+                # Le graphe colore ses familles de points critiques comme sur la figure : c'est le
+                # seul moyen de savoir laquelle on décoche sans aller voir.
+                if cle == "graphe":
+                    kind = next((k for k, _n, _e, k2 in
+                                 __import__("lilian.dock.qtaimmm_figs", fromlist=["x"]).GRAPH_OPTIONS
+                                 if k == cle_o for k2 in [k2]), None)
+                    coul = CP_COLORS.get(kind) if kind else None
+                    if coul:
+                        wd.setStyleSheet("QCheckBox{color:%s;font-weight:600}"
+                                         % QColor(*coul).name())
+                lay.addWidget(wd)
+            elif typ == "choix":
+                ligne = QHBoxLayout()
+                ligne.addWidget(QLabel(nom))
+                wd = QComboBox()
+                for v in mini:
+                    wd.addItem(str(v), v)
+                i = wd.findData(o.get(cle_o, defaut))
+                wd.setCurrentIndex(max(0, i))
+                ligne.addWidget(wd, 1)
+                lay.addLayout(ligne)
+            else:
+                ligne = QHBoxLayout()
+                ligne.addWidget(QLabel(nom))
+                if typ == "int":
+                    wd = QSpinBox()
+                    wd.setRange(int(mini), int(maxi))
+                    wd.setSingleStep(max(1, int(pas)))
+                    wd.setValue(int(o.get(cle_o, defaut)))
+                else:
+                    wd = QDoubleSpinBox()
+                    wd.setRange(float(mini), float(maxi))
+                    wd.setSingleStep(float(pas))
+                    # Assez de décimales pour que le pas serve : avec deux décimales, un pas de
+                    # 0,001 ne changeait rien à l'affichage et la case paraissait bloquée.
+                    wd.setDecimals(max(2, min(6, len(("%g" % pas).split(".")[-1])
+                                              if "." in ("%g" % pas) else 2)))
+                    wd.setValue(float(o.get(cle_o, defaut)))
+                ligne.addWidget(wd, 1)
+                lay.addLayout(ligne)
+            if expl:
+                lay.addWidget(_note("        " + expl))
+            self.widgets[cle_o] = (wd, typ)
+        lay.addStretch()
+        zone.setWidget(dedans)
+        exterieur.addWidget(zone, 1)
+        row = QHBoxLayout()
+        b_def = QPushButton("Valeurs par défaut")
+        b_def.setToolTip("Remet les réglages d'origine de cette figure.")
+        b_def.clicked.connect(self._defauts)
+        row.addWidget(b_def)
+        row.addStretch()
+        exterieur.addLayout(row)
+        b = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        b.accepted.connect(self.accept)
+        b.rejected.connect(self.reject)
+        exterieur.addWidget(b)
+
+    def _defauts(self):
+        from lilian.dock.qtaimmm_figs import OPTIONS_FIGURES
+        for cle_o, nom, expl, typ, defaut, mini, maxi, pas in OPTIONS_FIGURES.get(self.cle, []):
+            wd, _t = self.widgets[cle_o]
+            if typ == "bool":
+                wd.setChecked(bool(defaut))
+            elif typ == "choix":
+                wd.setCurrentIndex(max(0, wd.findData(defaut)))
+            elif typ == "int":
+                wd.setValue(int(defaut))
+            else:
+                wd.setValue(float(defaut))
+
+    def options(self) -> dict:
+        out = {}
+        for cle_o, (wd, typ) in self.widgets.items():
+            if typ == "bool":
+                out[cle_o] = bool(wd.isChecked())
+            elif typ == "choix":
+                out[cle_o] = wd.currentData()
+            else:
+                out[cle_o] = wd.value()
+        return out
 
 
 class Gallery(QWidget):
@@ -1717,10 +1985,16 @@ class Gallery(QWidget):
         self.b_3d.clicked.connect(self._vue3d)
         gauche.addWidget(self.b_3d)
         self.b_opts = QPushButton("Personnaliser cette figure…")
-        self.b_opts.setToolTip("Choisir les familles de points critiques et les éléments affichés, "
-                               "puis refaire la figure.")
+        self.b_opts.setToolTip("Les réglages de la figure affichée — ils diffèrent d'une figure à "
+                               "l'autre — puis la figure est refaite avec.")
         self.b_opts.clicked.connect(self._personnaliser)
         gauche.addWidget(self.b_opts)
+        self.b_files = QPushButton("Files…")
+        self.b_files.setToolTip("Tous les fichiers de cette pose, avec ce que chacun contient : "
+                                "fonction d'onde, points critiques, grilles, figures, et le résumé "
+                                "du calcul. De quoi refaire l'analyse ailleurs.")
+        self.b_files.clicked.connect(self._ouvrir_fichiers)
+        gauche.addWidget(self.b_files)
         self.b_folder = QPushButton("Ouvrir le dossier de la pose")
         self.b_folder.clicked.connect(self._ouvrir_dossier)
         gauche.addWidget(self.b_folder)
@@ -1980,24 +2254,80 @@ class Gallery(QWidget):
         Graphe3D(self, d).exec()
         self._montrer()                      # la figure a pu être refaite sous un autre angle
 
+    def _ouvrir_fichiers(self):
+        """Les fichiers de la pose affichée, dans la fenêtre Files commune.
+
+        La campagne QTAIM/MM produit, par pose, la fonction d'onde de la région QM, la liste des
+        points critiques, les grilles et les figures. Rien ne permettait de les récupérer autrement
+        qu'en ouvrant le dossier dans l'explorateur et en devinant à quoi sert chaque fichier.
+        """
+        from lilian.ui.fichiers import ouvrir_fenetre
+        d = self._dossier_courant()
+        if d is None:
+            QMessageBox.information(self, "Files", "Aucune pose sélectionnée.")
+            return
+        i = self.list_poses.currentRow()
+        ligne = self.rows[i] if 0 <= i < len(self.rows) else {}
+        ouvrir_fenetre(self, d,
+                       {"title": "%s — %s" % (ligne.get("molecule", "?"), ligne.get("pose", "?")),
+                        "kind": "qtaimmm", "params": ligne,
+                        "code": ligne.get("code", "")},
+                       dict(ligne, dir=str(d)),
+                       titre="Files — %s" % ligne.get("molecule", "pose"))
+
     def _personnaliser(self):
+        """Ouvre les réglages de LA figure affichée, et la refait avec.
+
+        Le bouton ouvrait toujours les réglages du graphe QTAIM, quelle que soit la figure sous les
+        yeux. On croyait régler le diagramme NCI et l'on décochait des familles de points critiques
+        qui n'y figurent pas.
+        """
         d = self._dossier_courant()
         if d is None:
             return
-        from lilian.ui.qtaim3d import charger_job, refaire_graphe
-        job = charger_job(d)
-        if job is None:
-            QMessageBox.information(self, "Figure", "Le travail de figures de cette pose est absent.")
+        cle = self._cle_courante()
+        if not cle:
+            QMessageBox.information(self, "Figure", "Aucune figure sélectionnée.")
             return
-        dlg = ReglagesGraphe(self, job.get("opts"))
+        from lilian.dock.qtaimmm_figs import OPTIONS_FIGURES
+        if cle not in OPTIONS_FIGURES:
+            QMessageBox.information(self, "Figure",
+                                    "« %s » n'a pas de réglage." % cle)
+            return
+        from lilian.ui.qtaim3d import charger_job, refaire_figure, reglages_enregistres
+        if charger_job(d) is None:
+            QMessageBox.information(self, "Figure", "Le travail de figures de cette pose est absent. "
+                                                    "Une pose calculée avant cette version ne le "
+                                                    "porte pas ; relance-la pour en disposer.")
+            return
+        # On rouvre sur les réglages de la DERNIÈRE fois, pas sur les valeurs d'origine : sinon on
+        # défait son propre travail sans s'en apercevoir.
+        dlg = ReglagesFigure(self, cle, reglages_enregistres(d, cle))
         if not dlg.exec():
             return
         opts = dlg.options()
+        anc = self.b_opts.text()
+        self.b_opts.setEnabled(False)
+        self.b_opts.setText("Figure en cours…")
+        QApplication.setOverrideCursor(Qt.WaitCursor)
         try:
-            refaire_graphe(d, opts=opts)
+            refaire_figure(d, cle, opts=opts)
         except Exception as e:
             QMessageBox.warning(self, "Figure", "La figure n'a pas pu être refaite :\n%s" % e)
             return
+        finally:
+            QApplication.restoreOverrideCursor()
+            self.b_opts.setEnabled(True)
+            self.b_opts.setText(anc)
+        # CE QU'ON VIENT DE RÉGLER DOIT ENTRER DANS LE CODE. Les réglages sont déposés dans le
+        # travail de la pose par `refaire_figure`, mais le code de reproductibilité de la campagne
+        # est bâti depuis la fenêtre : sans ce report, régler une figure puis copier le code donnait
+        # un code qui décrivait les figures d'ORIGINE, donc pas celles qu'on regarde.
+        fen = self.window()
+        if hasattr(fen, "_fig_opts"):
+            courant = dict(getattr(fen, "_fig_opts", None) or {})
+            courant[cle] = dict(opts)
+            fen._fig_opts = courant
         self._montrer()
 
     def _aide(self):

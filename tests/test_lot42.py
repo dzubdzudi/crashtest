@@ -18,6 +18,7 @@ import sys
 import tempfile
 import types
 import unittest
+from pathlib import Path
 
 import numpy as np
 
@@ -213,8 +214,22 @@ class LesGreffonsDOpenMMSontTrouves(unittest.TestCase):
         bloc = WORKER[i:WORKER.index("\ndef ", i + 10)]
         self.assertIn('choisie == "Reference"', bloc)
         self.assertIn("raise RuntimeError", bloc)
-        # Et quand CPU est là, on la choisit explicitement plutôt que de laisser OpenMM décider.
-        self.assertIn('name = "CPU"', bloc)
+        # ET LA PLATEFORME EST CHOISIE, pas subie. Ce test exigeait auparavant « name = "CPU" » :
+        # forcer le processeur mettait bien à l'abri d'une carte graphique en mauvais état, mais
+        # refusait du même coup l'accélération d'un facteur dix à vingt sur toutes les machines où
+        # la carte fonctionne — ce qui faisait durer deux heures et demie une équilibration menée
+        # ailleurs en trente-sept minutes. On vérifie maintenant l'intention qui remplace celle-là :
+        # chaque plateforme est ESSAYÉE, de la plus rapide à la plus lente, et retenue sur preuve.
+        self.assertIn("choisir_plateforme(modeller, system)", bloc)
+        src = (Path(__file__).resolve().parents[1] / "lilian" / "md" / "worker_src.py").read_text(
+            encoding="utf-8")
+        self.assertIn("PLATEFORMES = ((\"CUDA\"", src, "les cartes graphiques d'abord")
+        self.assertIn("def plateforme_utilisable", src, "une plateforme doit être essayée")
+        essai = src[src.index("def plateforme_utilisable"):src.index("def choisir_plateforme")]
+        self.assertIn("getForces", essai, "l'essai doit vérifier que les forces sont finies")
+        self.assertNotIn("integ.step(", essai,
+                         "l'essai ne doit PAS intégrer : un système fraîchement solvaté diverge "
+                         "sur n'importe quelle plateforme, et toutes seraient écartées")
 
 
 class LesFiguresSurviventAUnArretBrutal(unittest.TestCase):

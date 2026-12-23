@@ -251,10 +251,31 @@ class LesFiguresSontProduitesParGroupes(unittest.TestCase):
         self.assertIn("continue", src, "la chute d'un groupe ne doit pas sortir de la boucle")
 
     def test_l_angle_et_les_options_voyagent_jusqu_a_la_figure(self):
+        """L'angle et les réglages doivent arriver jusqu'au dessin.
+
+        Le test vérifiait la forme littérale `opts=job.get("opts")`. Depuis que CHAQUE figure a ses
+        propres réglages, ils passent par `ropt(nom)`, qui reprend l'ancien emplacement pour le
+        graphe et lit `fig_opts` pour les autres. C'est l'intention qui est vérifiée ici, pas
+        l'écriture.
+        """
         src = (RACINE / "lilian" / "dock" / "figs_worker.py").read_text(encoding="utf-8")
         i = src.index('essai("graphe"')
         self.assertIn('plane=job.get("plane")', src[i:i + 260])
-        self.assertIn('opts=job.get("opts")', src[i:i + 260])
+        self.assertIn("opts=", src[i:i + 260], "les réglages n'arrivent pas au graphe")
+        # L'ancien emplacement reste lu : un travail enregistré avant doit garder ses réglages.
+        self.assertIn('job.get("opts")', src)
+        self.assertIn('job.get("fig_opts")', src)
+
+    def test_chaque_figure_recoit_ses_propres_reglages(self):
+        """Les huit autres figures n'en recevaient aucun : le bouton « personnaliser » ouvrait les
+        réglages du graphe quelle que soit la figure affichée."""
+        src = (RACINE / "lilian" / "dock" / "figs_worker.py").read_text(encoding="utf-8")
+        for nom in ("barres", "correlation", "nci", "surface", "densite", "laplacien",
+                    "deformation"):
+            i = src.index('essai("%s"' % nom)
+            bout = src[i:i + 400]
+            self.assertIn('ropt("%s")' % nom, bout,
+                          "la figure « %s » ne reçoit pas ses réglages" % nom)
 
 
 class LaVue3dDuGraphe(unittest.TestCase):

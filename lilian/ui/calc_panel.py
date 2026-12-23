@@ -267,6 +267,11 @@ class ScanWidget(QWidget):
         self.legs: List[int] = []
         self.leg_labels: List[str] = []
         self.cur = 0
+        #: Vrai le temps d'un rendu destiné à une figure : les repères qui disent « où en est
+        #: l'animation » et « quelle image est affichée en 3D » n'y ont pas leur place. Ils
+        #: désignent un état de l'interface, pas un résultat, et sur une figure ils feraient croire
+        #: à un point remarquable qui n'en est pas un.
+        self._pour_figure = False
         self.hover: Optional[int] = None
         # Position du point qui suit l'animation. Entière, elle saute d'une image calculée à l'autre ; en
         # fraction d'image, elle glisse le long de la courbe au même rythme que la molécule bouge en 3D.
@@ -281,6 +286,56 @@ class ScanWidget(QWidget):
         self.curf = None
         self.hover = None
         self.update()
+
+    def vers_csv(self) -> str:
+        """Les valeurs du scan, telles qu'on les reprendrait dans un tableur.
+
+        Le graphe sert à voir la barrière ; le tableau sert à la refaire ailleurs, à la comparer à
+        un autre scan, ou à la porter dans une figure d'article. Les deux énergies sont données :
+        celle relative au premier point, qui est ce qu'on lit sur la courbe, et le nombre de
+        fréquences imaginaires quand il a été calculé, qui dit si une image est un vrai minimum.
+        """
+        lignes = ["image;distance_A;E_relative_kJ_mol;frequences_imaginaires;etape"]
+        for i, (d, e) in enumerate(zip(self.d, self.e)):
+            n = ""
+            if i < len(self.n_imag) and self.n_imag[i] is not None:
+                n = str(int(self.n_imag[i]))
+            etape = str(self.legs[i] + 1) if i < len(self.legs) else "1"
+            lignes.append("%d;%.6f;%.6f;%s;%s" % (i + 1, float(d), float(e), n, etape))
+        return "\n".join(lignes) + "\n"
+
+    def image_du_graphe(self, echelle: float = 600.0 / 96.0, avec_curseur: bool = False):
+        """Le graphe en image, SANS le point qui suit la molécule.
+
+        Ce point dit où en est l'animation : il a sa place à l'écran et aucune dans une figure, où
+        il ferait croire à un résultat particulier sur une image quelconque. On l'éteint le temps du
+        rendu, puis on le remet — la vue à l'écran ne doit pas changer parce qu'on a exporté.
+        """
+        from PySide6.QtGui import QImage, QPainter
+        from PySide6.QtCore import QPoint, QRect
+        garde_cur, garde_hover = self.curf, self.hover
+        if not avec_curseur:
+            self.curf, self.hover = None, None
+            self._pour_figure = True
+        try:
+            larg = max(1, int(self.width() * echelle))
+            haut = max(1, int(self.height() * echelle))
+            img = QImage(larg, haut, QImage.Format_RGB32)
+            dpm = int(round(96.0 * echelle / 0.0254))
+            img.setDotsPerMeterX(dpm)
+            img.setDotsPerMeterY(dpm)
+            img.fill(QColor(255, 255, 255))
+            p = QPainter(img)
+            p.setRenderHint(QPainter.Antialiasing, True)
+            p.setRenderHint(QPainter.TextAntialiasing, True)
+            p.scale(echelle, echelle)
+            self.render(p, QPoint(0, 0), QRect(0, 0, self.width(), self.height()))
+            p.end()
+            return img
+        finally:
+            self.curf, self.hover = garde_cur, garde_hover
+            self._pour_figure = False
+            self.update()
 
     def set_cursor(self, f: Optional[float]):
         """Position continue du point d'animation, en index d'image (2,5 = entre la 3e et la 4e)."""
@@ -448,7 +503,7 @@ class ScanWidget(QWidget):
         kmax = max(range(len(self.e)), key=lambda k: self.e[k])
         for k, (x, y) in enumerate(pts):
             imag = self.n_imag[k] if k < len(self.n_imag) else None
-            cur = k == self.cur
+            cur = (k == self.cur) and not self._pour_figure
             base = self.LEG_COLORS[(self.legs[k] if k < len(self.legs) else 0) % len(self.LEG_COLORS)]
             p.setBrush(QColor(255, 213, 79) if cur else (QColor(229, 57, 53) if imag else base))
             p.setPen(QPen(QColor(40, 44, 52), 1.0) if cur else Qt.NoPen)
@@ -1249,6 +1304,19 @@ class CalcPanel(QWidget):
         l.addWidget(self.scan_info); l.addWidget(self.scan_level); l.addLayout(rowp); l.addLayout(f)
         l.addWidget(self.b_scan); l.addWidget(self.b_scan_again); l.addWidget(self.scan_run)
         l.addWidget(self.scan_plot, 1)
+        # Les deux sorties d'un scan : les nombres pour les reprendre, l'image pour la figure.
+        rs = QHBoxLayout()
+        self.b_scan_csv = QPushButton("Enregistrer les valeurs (.csv)")
+        self.b_scan_csv.setToolTip("Distance, énergie relative et nombre de fréquences imaginaires "
+                                   "de chaque image, séparés par des points-virgules.")
+        self.b_scan_csv.clicked.connect(self._scan_csv)
+        rs.addWidget(self.b_scan_csv)
+        self.b_scan_png = QPushButton("Enregistrer le graphe (PNG 600 dpi)")
+        self.b_scan_png.setToolTip("Le graphe seul, sans le point qui suit l'animation : "
+                                   "il n'a pas sa place dans une figure.")
+        self.b_scan_png.clicked.connect(self._scan_png)
+        rs.addWidget(self.b_scan_png)
+        l.addLayout(rs)
         # ---- surface d'énergie : carte 2D et relief, côte à côte, masqués tant qu'il n'y a pas de grille
         self.pes_box = QWidget()
         pv = QVBoxLayout(self.pes_box)
@@ -1284,6 +1352,11 @@ class CalcPanel(QWidget):
         scan_scroll.setMinimumHeight(0)
         self._scan_w = scan_scroll          # repère de l'onglet Scan : son INDEX change, pas le widget
         self.tabs.addTab(scan_scroll, "Scan")
+        # Les fichiers du calcul, en dernier : on y va quand on veut vérifier ou emporter, pas
+        # quand on regarde le résultat.
+        from lilian.ui.fichiers import PanneauFichiers
+        self.files_tab = PanneauFichiers()
+        self.tabs.addTab(self.files_tab, "Files")
         # Onglets de RÉSULTATS masqués tant qu'aucun calcul n'a abouti : à l'ouverture on ne doit voir que la
         # configuration. Ils revenaient sinon vides, et on y cherchait des boutons qui ne servaient à rien.
         # « Scan » n'est PAS un onglet de résultat : c'est là qu'on choisit les deux atomes, la distance et
@@ -1303,42 +1376,65 @@ class CalcPanel(QWidget):
     _fukui_shown = False
     _qtaim = None
 
+    def _poser_fichiers(self, res, record=None):
+        """Remplit l'onglet Files à partir du dossier du calcul."""
+        f = getattr(self, "files_tab", None)
+        if f is None:
+            return
+        d = (res or {}).get("dir") or (record or {}).get("folder") or ""
+        try:
+            f.poser(d, record or {"title": "", "kind": "dft",
+                                  "params": getattr(self, "_last_params", {}),
+                                  "code": (res or {}).get("code", "")}, res)
+        except Exception:
+            pass
+
+    def _scan_csv(self):
+        if not self.scan_plot.d:
+            QMessageBox.information(self, "Scan", "Lance d'abord un scan.")
+            return
+        dest, _f = QFileDialog.getSaveFileName(self, "Valeurs du scan", "scan.csv",
+                                               "Tableur (*.csv)")
+        if not dest:
+            return
+        try:
+            # Avec la marque d'ordre des octets : sans elle, un tableur ouvre « ångström » en
+            # « Ã¥ngstrÃ¶m », et le fichier a l'air abîmé alors qu'il est juste.
+            Path(dest).write_text(self.scan_plot.vers_csv(), encoding="utf-8-sig")
+        except Exception as e:
+            QMessageBox.warning(self, "Scan", "Le fichier n'a pas pu être écrit :\n%s" % e)
+            return
+        self.logbox.appendPlainText("Valeurs du scan écrites : %s" % dest)
+
+    def _scan_png(self):
+        if not self.scan_plot.d:
+            QMessageBox.information(self, "Scan", "Lance d'abord un scan.")
+            return
+        dest, _f = QFileDialog.getSaveFileName(self, "Graphe du scan", "scan.png",
+                                               "Image PNG (*.png)")
+        if not dest:
+            return
+        img = self.scan_plot.image_du_graphe()
+        if not img.save(dest):
+            QMessageBox.warning(self, "Scan", "L'image n'a pas pu être écrite.")
+            return
+        self.logbox.appendPlainText("Graphe du scan écrit : %s (%d × %d, 600 dpi)"
+                                    % (dest, img.width(), img.height()))
+
     def restore(self, record: dict) -> str:
         """Rouvre un résultat déjà calculé à partir de son dossier de travail.
 
-        Chaque calcul laisse derrière lui son `result.json` et, pour les tâches volumiques, ses grilles en
-        binaire. Les retrouver coûte une lecture de fichier, là où relancer le calcul coûtait plusieurs
-        minutes. Renvoie "" si tout s'est bien passé, sinon la raison.
+        Relire coûte une lecture de fichier, là où relancer coûtait plusieurs minutes — six, pour
+        revoir une carte ESP déjà calculée.
         """
-        import json
-        folder = (record or {}).get("folder") or ""
-        if not folder:
-            return "ce résultat n'a pas de dossier de travail enregistré"
-        base = Path(folder)
-        if not base.is_absolute():
-            root = getattr(self, "project_root", None)
-            base = (Path(root) / folder) if root else base
-        f = base / "result.json"
-        if not f.exists():
-            return ("le dossier de ce calcul n'existe plus : %s\n(les dossiers de travail sont "
-                    "temporaires ; seuls le code de reproductibilité et le résumé sont conservés)" % base)
-        try:
-            res = json.loads(f.read_text(encoding="utf-8"))
-        except Exception as e:
-            return "fichier de résultat illisible : %s" % e
-        # Les grilles volumiques sont à côté, en binaire.
-        for key in ("esp", "fukui"):
-            meta = res.get(key)
-            if isinstance(meta, dict):
-                grids = {}
-                for name, fname in list(meta.items()):
-                    if isinstance(fname, str) and fname.endswith(".npy") and (base / fname).exists():
-                        grids[name.replace("_file", "")] = np.load(base / fname)
-                if grids:
-                    meta["grids"] = grids
+        from lilian.ui import relire
+        res, pourquoi = relire.lire_resultat(record)
+        if res is None:
+            return pourquoi
         self.result = res
         self.show_result_tabs(True)
-        self.logbox.appendPlainText("Résultat rouvert depuis %s" % base)
+        self._poser_fichiers(res, record)
+        self.logbox.appendPlainText("Résultat rouvert depuis %s" % res.get("dir", ""))
         if res.get("esp", {}).get("grids"):
             self._esp_shown = False
             self._toggle_esp()
@@ -1972,7 +2068,7 @@ class CalcPanel(QWidget):
         ok = manager.status().get(eng, False)
         if not ok:
             QMessageBox.information(self, "Moteurs de calcul",
-                                    f"{eng} est absent de cette installation.\nMenu DFT → Moteurs de calcul… → Vérifier "
+                                    f"{eng} est absent de cette installation.\nInfo → Moteurs → Vérifier "
                                     f"pour le détail des composants embarqués.")
         return ok
 
@@ -2008,14 +2104,26 @@ class CalcPanel(QWidget):
                 "fukui": lambda c: tasks.xtb_fukui(c, s, pre),
                 "fukui_opt": lambda c: tasks.xtb_fukui(c, s, True),
                 "free": lambda c: tasks.xtb_free(c, s, self.extra["free_args"], self.extra["free_inp"]),
+                # ESP et OptTS en semi-empirique : ils demandaient PySCF jusqu'ici. L'ESP passe par
+                # la fonction d'onde Molden et une convolution de Fourier ; l'OptTS par geomeTRIC,
+                # déjà embarqué, que xtb ne savait pas faire parler.
+                "esp": lambda c: tasks.xtb_esp(c, s, pre,
+                                               n_pot=int(getattr(self, "esp_grid", None).value()
+                                                         if hasattr(self, "esp_grid") else 64)),
+                "esp_opt": lambda c: tasks.xtb_esp(c, s, True,
+                                                   n_pot=int(getattr(self, "esp_grid", None).value()
+                                                             if hasattr(self, "esp_grid") else 64)),
+                "optts": lambda c: tasks.xtb_optts(c, s),
+                "optts_freq": lambda c: tasks.xtb_optts(c, s, verifier=True),
             }
             fn = table.get(self.task)
             if fn is None:
                 QMessageBox.information(
                     self, "Niveau semi-empirique",
-                    "xtb ne sait pas faire « %s ». Il optimise, calcule des fréquences, des orbitales et "
-                    "des indices de Fukui ; les états de transition, la RMN, l'ESP et la TDDFT demandent "
-                    "une fonctionnelle PySCF." % self.task)
+                    "xtb ne sait pas faire « %s ». Il optimise, calcule des fréquences, des "
+                    "orbitales, des indices de Fukui, une carte ESP et une recherche d'état de "
+                    "transition ; la RMN et la TDDFT demandent une fonctionnelle PySCF."
+                    % self.task)
                 return
             params = {"engine": "xtb", "level": payload, "solvent": s.solvent, "task": self.task, "charge": charge,
                       "tight": s.tight, "maxiter": s.maxiter, "cores": s.cores}
@@ -2493,6 +2601,13 @@ class CalcPanel(QWidget):
             return
         workdir = self.make_workdir(label, params)
         self._last = {"params": params, "code": code, "folder": workdir, "label": label}
+        # LE RAPPORT D'INCIDENT DOIT CONNAÎTRE LE CALCUL EN COURS, pas seulement les calculs finis.
+        # Un plantage arrive PENDANT un calcul — c'est même le cas le plus fréquent — et à ce
+        # moment-là aucun résultat n'a été enregistré : la section « dernier calcul » du rapport
+        # serait vide précisément quand elle est utile.
+        fen = self.window()
+        if fen is not None and hasattr(fen, "dernier_calcul"):
+            fen.dernier_calcul = dict(params, dir=str(workdir), label=label, etat="en cours")
         self.logbox.clear()
         if code:
             self.logbox.appendPlainText("Code de calcul : " + code + "\n")
@@ -2553,6 +2668,7 @@ class CalcPanel(QWidget):
         view, m = self.get_view(), self.get_mol()
         kind = res.get("kind")
         self.show_result_tabs(True)        # le calcul a abouti : les onglets de résultats peuvent apparaître
+        self._poser_fichiers(res)
         if kind != "mesh":
             self._give_room_to_results()
         if self.on_result and self._last:

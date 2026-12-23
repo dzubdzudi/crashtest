@@ -424,6 +424,8 @@ class MdPanel(QWidget):
         self.res_dialog.setWindowTitle("Dynamique moléculaire — résultats")
         self.res_dialog.resize(900, 620)
         self.tabs = QTabWidget()
+        from lilian.ui.fichiers import PanneauFichiers
+        self.files_tab = PanneauFichiers()
         self.logbox = QPlainTextEdit(); self.logbox.setReadOnly(True)
         self.logbox.setFont(QFont("Consolas", 8))
         self.tabs.addTab(self.logbox, "Journal")
@@ -432,6 +434,7 @@ class MdPanel(QWidget):
         self.table = QTableWidget(0, 2)
         self.table.setHorizontalHeaderLabels(["Grandeur", "Valeur"])
         self.tabs.addTab(self.table, "Rapport")
+        self.tabs.addTab(self.files_tab, "Files")
         dv = QVBoxLayout(self.res_dialog)
         dv.addWidget(self.tabs, 1)
         row4 = QHBoxLayout()
@@ -582,7 +585,7 @@ class MdPanel(QWidget):
                 extra = "\n\nRelevé des bibliothèques :\n" + manager.dll_report()
             QMessageBox.information(self, "MD", "La dynamique moléculaire ne peut pas démarrer : ces modules ne "
                                                 "se chargent pas dans l'environnement des moteurs.\n\n" + detail +
-                                    extra + "\n\nDFT → Moteurs de calcul… → Vérifier donne le détail complet.")
+                                    extra + "\n\nInfo → Moteurs → Vérifier donne le détail complet.")
             return
         workdir = Path(self.make_workdir("md_" + self.task.currentData(), {}))
         lig = self._ligand_path(workdir)
@@ -618,6 +621,19 @@ class MdPanel(QWidget):
         On garde maintenant le MÊME dossier tant qu'il existe, dans le projet — où il survit à la
         fermeture comme au redémarrage.
         """
+        # LE DOSSIER CHOISI PAR L'UTILISATEUR L'EMPORTE. La reprise ne regardait que les dossiers
+        # du projet. Rouvrir seulement le fichier .pdb le lendemain, sans projet, et désigner le même
+        # dossier de résultats ne retrouvait donc rien : les étapes étaient pourtant là, à l'endroit
+        # exact qu'on venait d'indiquer. On le regarde en premier.
+        choisi = ""
+        try:
+            choisi = (self._staged.out.text().strip() if getattr(self, "_staged", None) else "")
+        except Exception:
+            choisi = ""
+        if choisi:
+            d = Path(choisi) / "etapes"
+            d.mkdir(parents=True, exist_ok=True)
+            return d
         garde = Path(self.make_workdir("md_etapes", {}))
         try:
             racine = garde.parent
@@ -633,6 +649,18 @@ class MdPanel(QWidget):
             pass
         return garde
 
+    def _dossier_change(self):
+        """L'utilisateur a désigné un autre dossier de résultats : on y cherche les étapes faites."""
+        if not getattr(self, "_staged", None):
+            return
+        self._staged_dir = self._dossier_etapes()
+        self._staged.console.appendPlainText("Dossier de travail : %s" % self._staged_dir)
+        faites = self._etapes_faites()
+        if faites:
+            self._staged.console.appendPlainText(
+                "Étapes déjà franchies dans ce dossier : %s" % ", ".join(faites))
+            self._staged.marquer_faites(faites)
+
     def _etapes_faites(self):
         import json
         f = Path(self._staged_dir) / "etapes_faites.json"
@@ -646,8 +674,11 @@ class MdPanel(QWidget):
         c'est ce qui permet à chacune de reprendre l'état laissé par la précédente."""
         from lilian.ui.md_window import MdWindow
         if getattr(self, "_staged", None) is None:
-            self._staged_dir = self._dossier_etapes()
             self._staged = MdWindow(self, self._run_stage, get_mol=self.get_mol)
+            self._staged_dir = self._dossier_etapes()
+            # Changer de dossier de résultats doit faire reprendre les étapes qui s'y trouvent :
+            # c'est le geste exact de quelqu'un qui revient le lendemain sur un calcul en cours.
+            self._staged.out.editingFinished.connect(self._dossier_change)
             self._staged.console.appendPlainText("Dossier de travail : %s" % self._staged_dir)
             faites = self._etapes_faites()
             if faites:
@@ -722,6 +753,44 @@ class MdPanel(QWidget):
         self.b_stop.setEnabled(False)
         self.lbl.setText("Prêt.")
         return True
+
+    def restore(self, record: dict) -> str:
+        """Rouvre une dynamique déjà faite : les courbes, le rapport, les étapes franchies.
+
+        `t0` est remis à l'heure du calcul et non à maintenant : sans cela, la « durée réelle »
+        affichée serait le temps écoulé depuis la réouverture, c'est-à-dire zéro.
+        """
+        import time as _t
+        from lilian.ui import relire
+
+        def avant(res):
+            self._last_params = relire.parametres(record)
+            self._last_dir = (record or {}).get("folder") or ""
+            self.t0 = _t.time() - float(res.get("elapsed_s") or 0.0)
+            self.logbox.clear()
+            self.logbox.appendPlainText("Résultat rouvert depuis %s" % self._last_dir)
+            journal = relire.dossier_du_resultat(record)[0]
+            if journal is not None and (journal / "journal.txt").exists():
+                try:
+                    self.logbox.appendPlainText("\n" + (journal / "journal.txt").read_text(
+                        encoding="utf-8", errors="replace")[-20000:])
+                except Exception:
+                    pass
+
+        return relire.rejouer(self, record, avant)
+
+    def _poser_fichiers(self, res, record=None):
+        """Remplit l'onglet Files depuis le dossier du calcul."""
+        f = getattr(self, "files_tab", None)
+        if f is None:
+            return
+        d = (res or {}).get("dir") or getattr(self, "_last_dir", "") or (record or {}).get("folder", "")
+        try:
+            f.poser(d, record or {"title": "", "kind": "md",
+                                  "params": getattr(self, "_last_params", {}),
+                                  "code": (res or {}).get("code", "")}, res)
+        except Exception:
+            pass
 
     def _finished(self, res: Dict):
         self.b_run.setEnabled(True)

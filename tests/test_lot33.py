@@ -430,7 +430,15 @@ class DynamiqueParEtapes(unittest.TestCase):
                          "une étape lancée sur un fichier inexistant échouerait aussitôt")
 
     def test_une_etape_devient_perimee(self):
-        """Changer un réglage après coup : l'étape reste faite, mais son résultat ne correspond plus."""
+        """Changer un réglage DONT L'ÉTAPE DÉPEND : elle reste faite, mais son résultat ne vaut plus.
+
+        Ce test changeait la température et attendait que la PRÉPARATION devienne périmée. C'était
+        le comportement d'alors — toute étape se comparait à la totalité des réglages — mais il
+        était faux : bâtir le système, le solvater et le protoner ne dépend pas de la température.
+        Pire, il rendait l'avertissement inutile en le déclenchant pour tout, y compris en changeant
+        la durée d'une étape pas encore lancée. On vérifie maintenant les deux faces : un réglage
+        dont l'étape dépend la périme, un réglage étranger la laisse tranquille.
+        """
         import tempfile
         from pathlib import Path
         win = self._win()
@@ -441,17 +449,36 @@ class DynamiqueParEtapes(unittest.TestCase):
         win.done_stages = ["prep"]
         win.stage_params = {"prep": win._params("prep")}
         self.assertEqual(win.stale_stages(), [])
+
+        # La température ne concerne pas la préparation.
         for attr in ("temp", "T", "sp_temp"):
             if hasattr(win, attr):
                 w = getattr(win, attr)
                 w.setValue(w.value() + 25)
                 break
         self.app.processEvents()
-        self.assertEqual(win.stale_stages(), ["prep"])
+        self.assertEqual(win.stale_stages(), [],
+                         "la température ne change rien à la construction du système")
 
-
-class MoteursEmbarques(unittest.TestCase):
-    """« openmmforcefields est absent de cette installation »."""
+        # Le pH, lui, décide des hydrogènes ajoutés : la préparation ne vaut plus.
+        change = False
+        for attr in ("ph", "sp_ph", "pH"):
+            if hasattr(win, attr):
+                w = getattr(win, attr)
+                w.setValue(w.value() + 2.0)
+                change = True
+                break
+        if not change:
+            for attr in ("pad", "sp_pad", "box_padding"):
+                if hasattr(win, attr):
+                    w = getattr(win, attr)
+                    w.setValue(w.value() + 0.3)
+                    change = True
+                    break
+        self.assertTrue(change, "aucun réglage de préparation trouvé dans la fenêtre")
+        self.app.processEvents()
+        self.assertEqual(win.stale_stages(), ["prep"],
+                         "changer un réglage de la préparation doit bien la périmer")
 
     def test_installe_sans_ses_dependances(self):
         """Son paquet conda exige AmberTools, qui n'a aucun binaire Windows ; le paquet lui-même est du

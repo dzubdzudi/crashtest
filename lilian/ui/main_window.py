@@ -43,6 +43,15 @@ class MainWindow(QMainWindow):
         self.scratch = True            # projet sans nom, dans un dossier temporaire
         self.dirty = False             # du travail non enregistré ?
         self.setWindowTitle(f"{APP_NAME} {__version__}")
+        from lilian.ui.capture import Captureur
+        self._captureur = Captureur(self, "P")
+        # Les copies de travail vont dans les données de l'application, jamais à côté des fichiers
+        # de l'utilisateur : il ne doit pas voir apparaître des fichiers qu'il n'a pas demandés.
+        try:
+            from lilian.project2 import poser_dossier_travail
+            poser_dossier_travail(self.dossier_brouillons().parent / "travail")
+        except Exception:
+            pass
         self.setWindowIcon(QIcon(asset("lilian.png")))
         self.resize(1400, 850)
         self.setAcceptDrops(True)
@@ -86,7 +95,8 @@ class MainWindow(QMainWindow):
         self.cur_mol_id = None
         self._sessions = {}                 # {id de session : (molécule, id de molécule enregistrée)}
         self.proj_panel = ProjectPanel()
-        self.proj_dock = QDockWidget("Projet", self)
+        from lilian.ui.dock_repliable import DockRepliable
+        self.proj_dock = DockRepliable("Projet", self)
         self.proj_dock.setWidget(self.proj_panel)
         self.proj_dock.setMinimumWidth(120)
         self.addDockWidget(Qt.LeftDockWidgetArea, self.proj_dock)
@@ -149,7 +159,14 @@ class MainWindow(QMainWindow):
     def _reopen_result(self, record: dict):
         """Double-clic sur un résultat de l'historique : on le rouvre tel quel, sans recalculer."""
         from PySide6.QtWidgets import QMessageBox
-        kind = (record or {}).get("kind") or ""
+        record = dict(record or {})
+        # Le chemin est enregistré relativement au projet : on le ramène ici à l'endroit où le
+        # dossier se trouve réellement, pour que les panneaux n'aient pas à connaître le projet.
+        if self.project is not None and record.get("folder"):
+            abs_ = self.project.chemin_absolu(record["folder"])
+            if abs_ is not None:
+                record["folder"] = str(abs_)
+        kind = record.get("kind") or ""
         panel, dock = self.calc, self.calc_dock
         if kind.startswith("dock") or kind == "screen":
             panel, dock = self.dock_panel, self.dock_dock
@@ -197,6 +214,9 @@ class MainWindow(QMainWindow):
         m.addAction("Ouvrir un fichier (.mol, .sdf, .xyz, .pdb, .lilian)…", self.open_any, "Ctrl+O")
         m.addSeparator()
         m.addAction(t("import_mol"), self.import_molecule)
+        a_img = m.addAction("Importer une image (PNG, JPEG)…", self.importer_image_2d)
+        a_img.setToolTip("Pose une image derrière le dessin : on décalque une figure d'article ou "
+                         "une photo de cahier, puis on la retire.")
         m.addAction(t("export_xyz"), self.export_selected)
         m.addSeparator()
         m.addAction(t("quit"), self.close)
@@ -209,8 +229,9 @@ class MainWindow(QMainWindow):
         dm.addAction(self.calc_dock.toggleViewAction())
         dm.addAction("RMN quantique (GIAO) — conformères, Boltzmann, TMS…", self.quantum_nmr)
         dm.addAction("Scan relaxé — choisir les deux atomes…", self.relaxed_scan)
-        dm.addSeparator()
-        dm.addAction("Moteurs de calcul (xtb, PySCF, docking, MD)…", lambda: EnginesDialog(self).exec())
+        # « Moteurs de calcul » N'EST PLUS ICI. Ce panneau ne sert pas à calculer : il dit ce que
+        # Lilian a sous le capot, ce qui est la question de l'onglet Info. Il y est désormais, comme
+        # sous-onglet « Moteurs ».
 
         km = mb.addMenu("Dock")
         # ---- TROIS CHOIX, pas davantage.
@@ -226,7 +247,7 @@ class MainWindow(QMainWindow):
             (METAL_MODES[0] if METAL_MODES else MODES[0][0])), self.dock_dock.show()))
         a_sm.setEnabled(md_ok)
         if not md_ok:
-            a_sm.setToolTip("smina est absent de cette installation — voir DFT → Moteurs de calcul…")
+            a_sm.setToolTip("smina est absent de cette installation — voir Info → Moteurs")
         km.addSeparator()
         a_q = km.addAction("dock QtaiM/MM", self.open_qtaimmm)
         a_q.setToolTip("Docking puis analyse topologique de la densité sur un modèle réduit du site : "
@@ -245,9 +266,10 @@ class MainWindow(QMainWindow):
         sc.addAction("Ouvrir le criblage et le calcul de propriétés…", self.open_screening)
 
         mb.addAction("Reproducibility", lambda: ReproDialog(self).exec())
-        la = mb.addAction("Learning")
-        la.triggered.connect(lambda: QMessageBox.information(
-            self, "Learning", "Tutoriels et fiches d'apprentissage : à venir (interface, DFT pas à pas, docking, MD…)."))
+        # Learning : un menu, une entrée par fiche, et sous chacune les langues disponibles. Le
+        # survol suffit à dérouler, comme pour n'importe quel sous-menu.
+        self.menu_learning = mb.addMenu("Learning")
+        self._remplir_learning()
 
         sm = mb.addMenu(t("settings"))
         lm = sm.addMenu(t("language"))
@@ -259,6 +281,9 @@ class MainWindow(QMainWindow):
             g3.addAction(a)
             lm.addAction(a)
         sm.addAction(t("bg3d"), self.pick_bg)
+        a_cap = sm.addAction("Capture d'écran haute qualité (P)", self.capture_haute_qualite)
+        a_cap.setToolTip("Choisis un rectangle : l'image est redessinée à 600 dpi, enregistrée en "
+                         "PNG et copiée dans le presse-papiers. Raccourci : la touche P.")
         tm = sm.addMenu("Apparence")
         g4 = QActionGroup(self)
         g4.setExclusive(True)
@@ -270,6 +295,20 @@ class MainWindow(QMainWindow):
             tm.addAction(a)
 
         mb.addAction(t("info"), lambda: InfoDialog(self).exec())
+
+    def importer_image_2d(self):
+        """Importe une image dans l'éditeur 2D. Le calque vit dans la vue 2D elle-même."""
+        v = getattr(self, "view2d", None)
+        if v is None or not hasattr(v, "importer_image"):
+            from PySide6.QtWidgets import QMessageBox
+            QMessageBox.information(self, "Importer une image",
+                                    "L'éditeur 2D n'est pas ouvert.")
+            return
+        v.importer_image()
+
+    def capture_haute_qualite(self):
+        """Lance la capture. Le raccourci « P » passe aussi par ici."""
+        self._captureur.commencer()
 
     def _open_md(self, task: str):
         """La dynamique classique s'ouvre DIRECTEMENT en conduite par étapes.
@@ -463,6 +502,18 @@ class MainWindow(QMainWindow):
             self.dirty = True
             self._update_title()
 
+    def a_des_modifications(self) -> bool:
+        """Y a-t-il quelque chose à perdre si l'on ferme maintenant ?
+
+        On interroge le PROJET autant que le drapeau de l'interface. Le drapeau était seul à décider,
+        et il fallait penser à l'allumer à chaque endroit : supprimer une session ne l'allumait pas,
+        la fermeture ne proposait donc rien, et comme les écritures partaient directement dans le
+        fichier, la suppression était déjà définitive. Le projet, lui, sait toujours s'il a changé.
+        """
+        if self.project is None:
+            return False
+        return bool(self.dirty or self.project.modifie)
+
     def _update_title(self):
         name = "Sans titre" if self.scratch else (self.project.name if self.project else "")
         self.setWindowTitle(f"{APP_NAME} {__version__} — {name}" + (" •" if self.dirty else ""))
@@ -475,7 +526,9 @@ class MainWindow(QMainWindow):
         if self.scratch:
             return self.save_project_as()
         try:
-            self.project.commit()
+            # `enregistrer`, et non `commit` : c'est ici que la copie de travail est reportée dans le
+            # fichier de l'utilisateur. `commit` n'écrit que dans la copie.
+            self.project.enregistrer()
         except Exception as e:
             QMessageBox.warning(self, APP_NAME, f"Enregistrement impossible : {e}")
             return False
@@ -624,9 +677,71 @@ class MainWindow(QMainWindow):
         if not path:
             return
         try:
+            recup = LilianProject.copie_a_recuperer(path)
+            if recup is not None:
+                r = QMessageBox.question(
+                    self, APP_NAME,
+                    "<b>Une séance de travail ne s'est pas terminée normalement.</b><br><br>"
+                    "Lilian a gardé l'état du projet tel qu'il était à ce moment-là, et il est plus "
+                    "récent que le fichier. Veux-tu le récupérer ?<br><br>"
+                    "<b>Oui</b> : ouvrir cet état (rien n'est écrit tant que tu n'enregistres pas).<br>"
+                    "<b>Non</b> : ouvrir le fichier tel qu'il est, et oublier cet état.",
+                    QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
+                if r == QMessageBox.Yes:
+                    pr = LilianProject.recuperer(path)
+                    self._set_project(pr)
+                    self.dirty = True
+                    self._update_title()
+                    return
             self._set_project(LilianProject.open(path))
         except Exception as e:
             QMessageBox.warning(self, APP_NAME, str(e))
+
+    def _remplir_learning(self):
+        """Une entrée par fiche, avec ses langues en sous-menu."""
+        from lilian.ui.learning import fiches_disponibles
+        m = self.menu_learning
+        m.clear()
+        fiches = fiches_disponibles()
+        if not fiches:
+            a = m.addAction("Aucune fiche n'accompagne cette installation")
+            a.setEnabled(False)
+            return
+        noms = {"fr": "Lilian FR", "en": "Lilian EN"}
+        for cle, titre, fichiers in fiches:
+            sous = m.addMenu(titre)
+            for lang in ("fr", "en"):
+                if lang in fichiers:
+                    sous.addAction(noms.get(lang, lang.upper()),
+                                   lambda c=cle, l=lang: self.ouvrir_fiche(c, l))
+            sous.addSeparator()
+            sous.addAction("Download PDF", lambda c=cle: self.ouvrir_fiche(c, None, telecharger=True))
+
+    def ouvrir_fiche(self, cle: str, lang=None, telecharger: bool = False):
+        """Ouvre la fenêtre des fiches sur celle-ci, dans cette langue."""
+        from lilian.ui.learning import FenetreFiches
+        f = getattr(self, "_fiches", None)
+        if f is None:
+            f = FenetreFiches(self)
+            self._fiches = f
+        i = f.cb_fiche.findText(cle, Qt.MatchFixedString)
+        if i < 0:
+            for k in range(f.cb_fiche.count()):
+                d = f.cb_fiche.itemData(k)
+                if d and d[0] == cle:
+                    i = k
+                    break
+        if i >= 0:
+            f.cb_fiche.setCurrentIndex(i)
+        if lang:
+            j = f.cb_langue.findData(lang)
+            if j >= 0:
+                f.cb_langue.setCurrentIndex(j)
+        f.show()
+        f.raise_()
+        f.activateWindow()
+        if telecharger:
+            f._telecharger()
 
     def update_recent_menu(self):
         self.recent_menu.clear()
@@ -764,7 +879,14 @@ class MainWindow(QMainWindow):
             return self.project.new_run_dir(label)
         return Path(tempfile.mkdtemp(prefix="lilian_" + label + "_"))
 
+    #: Ce qu'on sait du dernier calcul lancé, pour le rapport d'incident. Il n'est PAS enregistré
+    #: dans le projet : c'est un renseignement de session, et il doit rester disponible même quand
+    #: le calcul a échoué — c'est-à-dire précisément quand il n'y a pas de résultat à enregistrer.
+    dernier_calcul = None
+
     def _record_result(self, kind, title, params, summary, code, folder):
+        self.dernier_calcul = dict(params or {}, code=code, dir=str(folder), kind=kind,
+                                   title=title)
         if self.project and self.session_id:
             self.project.add_result(self.session_id, kind, title, params, summary, code, str(folder))
             self.proj_panel._fill_results()
@@ -783,7 +905,7 @@ class MainWindow(QMainWindow):
         Raccourcis : <b>Entrée</b> enregistre puis quitte, <b>Suppr</b> quitte sans enregistrer, <b>Échap</b> annule
         la fermeture. Rien n'est jeté par inadvertance, et rien n'est écrit sans qu'on l'ait demandé.
         """
-        if self.dirty and self.project is not None:
+        if self.a_des_modifications():
             box = QMessageBox(self)
             box.setWindowTitle(APP_NAME)
             box.setIcon(QMessageBox.Question)
@@ -808,6 +930,22 @@ class MainWindow(QMainWindow):
             if clicked is b_save and not self.save_project():
                 e.ignore()                               # l'enregistrement a échoué ou a été annulé
                 return
+            if clicked is b_drop:
+                # Les résultats lourds, eux, sont déjà sur le disque : on dit où, plutôt que de les
+                # effacer. Personne ne doit perdre quatre heures de calcul sur un clic.
+                try:
+                    restes = self.project.dossiers_orphelins()
+                except Exception:
+                    restes = []
+                self.project.abandonner()
+                self.project = None
+                if restes:
+                    QMessageBox.information(
+                        self, APP_NAME,
+                        "Les modifications ont été abandonnées.\n\nLes calculs lancés pendant cette "
+                        "séance restent sur le disque, mais le projet ne les référence plus :\n\n"
+                        + "\n".join(restes[:8])
+                        + ("\n…" if len(restes) > 8 else ""))
         self._save_session_state()
         if self.project:
             try:
@@ -868,6 +1006,34 @@ def install_error_reporter():
             box.setWindowTitle("Lilian — erreur interne")
             box.setText("Une action n'a pas pu aboutir.\n\n%s" % key)
             box.setDetailedText(text)
+            # LE RAPPORT COMPLET, EN UN BOUTON. La trace seule ne suffit presque jamais : il faut
+            # aussi la version, la plateforme, l'état des moteurs et le dernier calcul lancé — et
+            # ces renseignements vivaient dans quatre endroits différents, qu'il fallait aller
+            # chercher un par un. C'est exactement la liste qu'on réclame à qui signale une panne.
+            b_rap = box.addButton("Copier le rapport complet",
+                                  QMessageBox.ButtonRole.ActionRole)
+            box.addButton(QMessageBox.Ok)
+
+            def _copier():
+                from lilian import rapport as _R
+                from PySide6.QtWidgets import QApplication as _QA
+                dernier = None
+                for w in _QA.topLevelWidgets():
+                    dernier = getattr(w, "dernier_calcul", None)
+                    if dernier:
+                        break
+                txt = _R.rapport_incident(trace=text, dernier=dernier)
+                _QA.clipboard().setText(txt)
+                f = _R.ecrire(trace=text, dernier=dernier)
+                QMessageBox.information(
+                    None, "Rapport d'incident",
+                    "Le rapport est dans le presse-papiers"
+                    + (" et dans « %s »." % f.name if f else ".")
+                    + "\n\nIl contient la version, la machine, l'état des moteurs, le dernier "
+                      "calcul et la fin des journaux. Aucun chemin de fichier personnel : "
+                      "seulement des noms.")
+
+            b_rap.clicked.connect(_copier)
             box.exec()
         except Exception:
             pass
@@ -881,8 +1047,15 @@ def run():
     wheel.install(app)          # la molette défile, elle ne change plus un réglage au survol
     install_error_reporter()
     app.setApplicationName(APP_NAME)
-    mode = QSettings("Lilian", "Lilian").value("ui_mode", "sombre") or "sombre"
+    reglages = QSettings("Lilian", "Lilian")
+    mode = reglages.value("ui_mode", "sombre") or "sombre"
     theme.apply(app, mode)               # couleurs reprises de la version Android de Lilian
+    # LA LANGUE EST POSÉE AVANT DE BÂTIR LA FENÊTRE, et le traducteur juste après : il travaille au
+    # moment où chaque fenêtre s'affiche, y compris celles qui n'existent pas encore.
+    from lilian import i18n
+    from lilian import traduction
+    i18n.set_lang(str(reglages.value("lang", "fr") or "fr"))
+    traduction.installer(app)
     w = MainWindow()
     w.show()
     sys.exit(app.exec())

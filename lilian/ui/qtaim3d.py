@@ -893,6 +893,76 @@ def refaire_cartes(dossier, plan) -> Dict[str, str]:
                        % (code, exit_reason(code) or ""))
 
 
+#: À quel groupe de travail appartient chaque figure. Refaire une figure demande de relancer son
+#: groupe — c'est la découpe du processus de figures, faite pour qu'un incident sur la plus coûteuse
+#: n'emporte pas les autres.
+GROUPE_DE = {"graphe": "graphe", "barres": "graphe", "correlation": "graphe",
+             "surface": "surface",
+             "densite": "cartes", "laplacien": "cartes", "deformation": "cartes",
+             "nci": "nci"}
+
+#: Nom du fichier produit par chaque figure, pour le retrouver après coup.
+FICHIER_DE = {"graphe": "graphe_qtaim.png", "barres": "contacts_barres.png",
+              "correlation": "correlation_rho_energie.png", "surface": "surface_densite.png",
+              "densite": "carte_densite.png", "laplacien": "carte_laplacien.png",
+              "deformation": "carte_deformation.png", "nci": "diagramme_nci.png"}
+
+
+def refaire_figure(dossier, cle: str, opts: Optional[dict] = None, plan=None) -> Optional[str]:
+    """Reproduit UNE figure d'une pose avec ses propres réglages.
+
+    `refaire_graphe` ne savait refaire que le graphe, et le bouton « personnaliser » n'ouvrait que
+    les réglages du graphe : les huit autres figures n'étaient pas reprenables du tout. Celle-ci
+    prend la clé de la figure, dépose ses réglages dans `fig_opts` et relance le groupe de travail
+    auquel elle appartient — le même processus séparé que la campagne, pour la même raison.
+    """
+    d = Path(dossier)
+    job = charger_job(d)
+    if job is None:
+        raise RuntimeError("aucun travail de figures dans %s" % d)
+    job = dict(job)
+    job["dir"] = str(d)
+    job["want"] = [cle]
+    if plan is not None:
+        job["plane"] = plan
+    reglages = dict(job.get("fig_opts") or {})
+    if opts is not None:
+        reglages[cle] = dict(opts)
+        # Le graphe garde AUSSI son ancien emplacement : un travail relu par une version précédente
+        # doit continuer d'y trouver ses réglages.
+        if cle == "graphe":
+            job["opts"] = dict(opts)
+    job["fig_opts"] = reglages
+    cible = d / ("figures_job_%s.pkl" % cle)
+    with open(cible, "wb") as f:
+        pickle.dump(job, f, protocol=4)
+    from lilian.dock.qtaimmm_run import _run_figure_process
+    code, sortie = _run_figure_process(cible)
+    if sortie and sortie.get("figures", {}).get(cle):
+        return sortie["figures"][cle]
+    if sortie and sortie.get("echecs"):
+        raise RuntimeError(str(sortie["echecs"][0][1])[:300])
+    from lilian.md.run import exit_reason
+    raise RuntimeError("le processus des figures s'est arrêté (code %s).%s"
+                       % (code, exit_reason(code) or ""))
+
+
+def reglages_enregistres(dossier, cle: str) -> dict:
+    """Les réglages avec lesquels cette figure a été produite la dernière fois.
+
+    Rouvrir le panneau sur les valeurs par défaut alors qu'on vient de régler la figure est le
+    meilleur moyen de défaire son propre travail sans s'en apercevoir.
+    """
+    job = charger_job(Path(dossier))
+    if job is None:
+        return {}
+    if cle == "graphe":
+        base = dict(job.get("opts") or {})
+        base.update((job.get("fig_opts") or {}).get("graphe") or {})
+        return base
+    return dict((job.get("fig_opts") or {}).get(cle) or {})
+
+
 def refaire_graphe(dossier, plan=None, opts=None) -> Optional[str]:
     """Reproduit le graphe 2D d'une pose, sous un autre angle ou avec d'autres options.
 

@@ -26,11 +26,13 @@ from __future__ import annotations
 
 import atexit
 import math
+import time
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 import numpy as np
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QThread, QTimer, Signal
+from PySide6.QtCore import (QLineF, QPointF, QRectF, QSize, Qt, QThread, QTimer,
+                            Signal)
 from PySide6.QtGui import (QBrush, QColor, QFont, QImage, QKeySequence, QPainter, QPen, QPixmap,
                            QShortcut)
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout,
@@ -343,6 +345,21 @@ class VueCarte(QWidget):
         self._timer.setSingleShot(True)
         self._timer.timeout.connect(lambda: self.recalculer(self.n_fine))
         self.occupe = False
+        # ÉTRANGLEMENT DU RECALCUL PENDANT UN GESTE. Une main produit soixante évènements de souris
+        # par seconde ; la version précédente relançait une grille dès que la précédente était
+        # finie, soit vingt-neuf fils pour un geste d'une seconde. Sur de l'eau la grille grossière
+        # coûte 7 ms et cela passait ; sur une région QM elle en coûte bien davantage et la carte
+        # décrochait. On mesure donc ce que la grille coûte VRAIMENT, et on n'en relance une que
+        # lorsque autant de temps s'est écoulé : la carte ne prend jamais plus de la moitié du
+        # processeur, quelle que soit la taille du système. L'affichage ne décroche pas pour autant,
+        # puisque `_rect_image` replace l'image existante d'après son étendue à chaque repeinture.
+        self._cout_rapide = 0.0          # secondes, mesuré au dernier calcul grossier
+        self._t_lance = 0.0              # instant du dernier lancement
+        self._n_lance = 0                # sa finesse, pour ne mesurer que les grilles grossières
+        self._geste_en_attente = False   # un recalcul a été refusé : il reste à faire
+        self._timer_geste = QTimer(self)
+        self._timer_geste.setSingleShot(True)
+        self._timer_geste.timeout.connect(self._rattraper_geste)
 
     # ------------------------------------------------------------------ données
     def poser(self, md, cl: Dict, cps, iface, plane: Dict, hu: float, hv: float):
@@ -359,6 +376,8 @@ class VueCarte(QWidget):
         self._attendu = self._jeton
         self._n_courant = int(n)
         self.occupe = True
+        self._t_lance = time.monotonic()
+        self._n_lance = int(n)
         fil = CalculChamps(self.md, self.plane, self.hu, self.hv, n, self._jeton)
         fil.fini.connect(self._arrivee)
         _FILS.add(fil)
@@ -368,6 +387,13 @@ class VueCarte(QWidget):
         self.update()
 
     def _arrivee(self, fields, jeton: int):
+        # Le coût est relevé même pour une grille périmée : elle a bel et bien occupé le processeur,
+        # et c'est ce coût-là qui doit régler l'étranglement.
+        if self._n_lance == N_RAPIDE and self._t_lance:
+            mesure = time.monotonic() - self._t_lance
+            # Moyenne glissante : une mesure isolée peut être faussée par un autre calcul en cours.
+            self._cout_rapide = (0.7 * self._cout_rapide + 0.3 * mesure
+                                 if self._cout_rapide else mesure)
         if jeton != self._attendu:
             return                            # une grille plus récente est déjà demandée
         if "erreur" in fields:
@@ -485,6 +511,16 @@ class VueCarte(QWidget):
         return QRectF(hg, bd)
 
     def _peindre_contours(self, p: QPainter):
+        """Trace les lignes de niveau.
+
+        UN APPEL DE DESSIN PAR NIVEAU, PAS UN PAR SEGMENT. La version précédente appelait
+        `drawLine` pour chacun des segments — 482 sur une molécule d'eau, plusieurs milliers sur
+        une région QM — et chaque appel passait par `_ecran`, qui recalculait le cadre à chaque
+        point. Une repeinture coûtait donc 482 appels de dessin et 964 recalculs de cadre, soit
+        7,4 ms sur de l'eau : la moitié du budget d'une image à 60 par seconde, consommée avant
+        d'avoir dessiné un seul atome. La conversion vers l'écran est maintenant faite en une
+        opération numpy sur tout le niveau, et les segments partent en un seul `drawLines`.
+        """
         if not self._segments:
             return
         d = np.asarray(self.plane["origin"], float) - (self._img_origin
@@ -493,9 +529,17 @@ class VueCarte(QWidget):
         ou = float(np.dot(d, np.asarray(self.plane["u"], float)))
         ov = float(np.dot(d, np.asarray(self.plane["v"], float)))
         r = self._cadre()
+        # Le cadre ne bouge pas d'un segment à l'autre : les facteurs de passage sont établis une
+        # fois ici, au lieu d'être redéduits du cadre à chaque point.
+        ax = r.width() / (2 * self.hu)
+        ay = r.height() / (2 * self.hv)
+        bx = r.left() + self.hu * ax
+        by = r.bottom() + self.hv * ay
         p.save()
         p.setClipRect(r)
         for lv, uu, vv in self._segments:
+            if len(uu) == 0:
+                continue
             if self.champ == "lap":
                 col = QColor(20, 20, 20, 220) if abs(lv) < 1e-12 else QColor(40, 44, 54, 110)
                 larg = 1.5 if abs(lv) < 1e-12 else 0.7
@@ -509,12 +553,41 @@ class VueCarte(QWidget):
             if self.champ == "rho":
                 pen.setStyle(Qt.DashLine)
             p.setPen(pen)
-            for k in range(len(uu)):
-                p.drawLine(self._ecran(uu[k, 0] - ou, vv[k, 0] - ov),
-                           self._ecran(uu[k, 1] - ou, vv[k, 1] - ov))
+            # (u, v) du plan -> (x, y) de l'écran, pour les deux bouts de tous les segments d'un coup.
+            x = (uu - ou) * ax + bx
+            y = by - (vv - ov) * ay
+            lignes = [QLineF(float(x[k, 0]), float(y[k, 0]), float(x[k, 1]), float(y[k, 1]))
+                      for k in range(len(x))]
+            p.drawLines(lignes)
         p.restore()
 
+    def _liaisons(self, P: np.ndarray, els) -> List[Tuple[int, int]]:
+        """Paires covalentes, calculées une fois et retenues.
+
+        `_covalent_pairs` compare toutes les paires d'atomes : sur une poche de six cents atomes
+        cela représente cent quatre-vingt mille distances, et c'était refait À CHAQUE REPEINTURE,
+        donc soixante fois par seconde pendant un geste, alors que ni les coordonnées ni les
+        éléments ne bougent. Le résultat ne dépend que d'eux : il est donc gardé, et refait
+        seulement si l'un des deux change.
+        """
+        cle = (P.shape, P[:4].tobytes() if len(P) else b"", P[-4:].tobytes() if len(P) else b"",
+               float(P.sum()) if len(P) else 0.0, len(els))
+        if getattr(self, "_cle_liaisons", None) != cle:
+            self._cle_liaisons = cle
+            self._cache_liaisons = G._covalent_pairs(P, els)
+        return self._cache_liaisons
+
     def _peindre_atomes(self, p: QPainter):
+        """Squelette et atomes projetés sur le plan.
+
+        UN CHANGEMENT D'ÉTAT DU PEINTRE PAR GROUPE, PAS PAR ATOME. La version précédente appelait
+        `setBrush` et `setPen` pour chacun des atomes et recalculait le cadre à chaque conversion
+        de coordonnées. Mesuré : 1,3 ms de repeinture sur trois atomes, mais 17 ms sur trois cents
+        et 56 ms sur six cents — dix-sept images par seconde, c'est-à-dire la carte qui colle aux
+        doigts. Les atomes sont maintenant regroupés par aspect (élément, opacité, rayon) : le
+        peintre ne change d'état qu'une fois par groupe, et les coordonnées écran sont converties
+        en une seule opération numpy.
+        """
         P = np.asarray(self.cl["xyz"], float)
         if not len(P):
             return
@@ -522,39 +595,64 @@ class VueCarte(QWidget):
         lig = np.asarray(self.cl["is_ligand"], bool)
         els = list(self.cl["els"])
         r = self._cadre()
+        # Facteurs de passage plan -> écran, établis une fois (voir `_peindre_contours`).
+        ax = r.width() / (2 * self.hu)
+        ay = r.height() / (2 * self.hv)
+        X = q[:, 0] * ax + (r.left() + self.hu * ax)
+        Y = (r.bottom() + self.hv * ay) - q[:, 1] * ay
         p.save()
         p.setClipRect(r)
-        dedans = [k for k in range(len(q))
-                  if -self.hu <= q[k, 0] <= self.hu and -self.hv <= q[k, 1] <= self.hv]
+        # Masque vectorisé : la liste en compréhension extrayait quatre scalaires numpy par atome.
+        dans = (np.abs(q[:, 0]) <= self.hu) & (np.abs(q[:, 1]) <= self.hv)
         if self.montrer_squelette:
-            for a, b in G._covalent_pairs(P, els):
-                if a not in dedans or b not in dedans:
-                    continue
-                prof = max(abs(q[a, 2]), abs(q[b, 2]))
-                alpha = int(max(25, 150 - 90 * prof))
-                p.setPen(QPen(QColor(60, 66, 80, alpha), 2.6 if lig[a] and lig[b] else 1.6))
-                p.drawLine(self._ecran(q[a, 0], q[a, 1]), self._ecran(q[b, 0], q[b, 1]))
+            paires = self._liaisons(P, els)
+            if paires:
+                pa = np.asarray(paires, int)
+                garde = dans[pa[:, 0]] & dans[pa[:, 1]]
+                pa = pa[garde]
+                if len(pa):
+                    prof = np.maximum(np.abs(q[pa[:, 0], 2]), np.abs(q[pa[:, 1], 2]))
+                    alpha = np.maximum(25, (150 - 90 * prof).astype(int))
+                    epais = np.where(lig[pa[:, 0]] & lig[pa[:, 1]], 2.6, 1.6)
+                    # L'OPACITÉ N'EST PAS ARRONDIE. Les regrouper par crans d'opacité aurait réuni
+                    # les liaisons en moins de groupes ; mesuré, cela ne changeait rien au temps de
+                    # repeinture (6,4 ms contre 7,4 ms sur six cents atomes, dans le bruit). Le gain
+                    # vient d'ailleurs — du masque vectorisé, du cadre calculé une fois et du dessin
+                    # groupé — et il n'y a aucune raison de toucher au rendu pour rien.
+                    cran = alpha
+                    for (cr, ep) in sorted(set(zip(cran.tolist(), epais.tolist()))):
+                        sel = (cran == cr) & (epais == ep)
+                        p.setPen(QPen(QColor(60, 66, 80, int(cr)), float(ep)))
+                        p.drawLines([QLineF(float(X[i]), float(Y[i]), float(X[j]), float(Y[j]))
+                                     for i, j in pa[sel]])
         if self.montrer_atomes:
-            f = QFont("Segoe UI", 8, QFont.Bold)
-            p.setFont(f)
-            for k in dedans:
-                prof = abs(q[k, 2])
-                if prof > 1.6:
-                    continue
+            p.setFont(QFont("Segoe UI", 8, QFont.Bold))
+            prof = np.abs(q[:, 2])
+            visible = dans & (prof <= 1.6)
+            if visible.any():
                 # Un atome loin du plan ne porte pas la densité qu'on voit sous lui : il s'estompe
                 # avec la distance, et cette distance est écrite dès qu'elle n'est plus négligeable.
-                a = int(max(45, 235 - 120 * prof))
-                rayon = 5.5 if lig[k] else 3.8
-                c = QColor(*elements.color(els[k]))
-                c.setAlpha(a)
-                p.setBrush(QBrush(c))
-                p.setPen(QPen(QColor(30, 34, 44, a), 1.0))
-                e = self._ecran(q[k, 0], q[k, 1])
-                p.drawEllipse(e, rayon, rayon)
-                if prof < 0.5 and lig[k]:
+                alpha = np.maximum(45, (235 - 120 * prof).astype(int))
+                cran = alpha
+                idx = np.nonzero(visible)[0]
+                groupes: Dict[Tuple[str, int, float], List[int]] = {}
+                for k in idx:
+                    groupes.setdefault((els[k], int(cran[k]), 5.5 if lig[k] else 3.8), []).append(k)
+                for (el, cr, rayon), ks in groupes.items():
+                    c = QColor(*elements.color(el))
+                    c.setAlpha(cr)
+                    p.setBrush(QBrush(c))
+                    p.setPen(QPen(QColor(30, 34, 44, cr), 1.0))
+                    for k in ks:
+                        p.drawEllipse(QPointF(float(X[k]), float(Y[k])), rayon, rayon)
+                # Les étiquettes en dernier : elles changent le stylo, et elles ne concernent que
+                # les atomes du ligand tout près du plan — une poignée, pas des centaines.
+                etiq = np.nonzero(visible & (prof < 0.5) & lig)[0]
+                if len(etiq):
                     p.setPen(QPen(QColor(25, 28, 36, 220)))
-                    p.drawText(QRectF(e.x() + 7, e.y() - 9, 70, 14), Qt.AlignLeft,
-                               "%d%s" % (k + 1, els[k]))
+                    for k in etiq:
+                        p.drawText(QRectF(float(X[k]) + 7, float(Y[k]) - 9, 70, 14), Qt.AlignLeft,
+                                   "%d%s" % (k + 1, els[k]))
         p.restore()
 
     def _peindre_cps(self, p: QPainter):
@@ -689,16 +787,50 @@ class VueCarte(QWidget):
         self.plan_change.emit()
         self._apres_geste()
 
+    #: Délai minimal entre deux grilles grossières, même quand la grille est quasi gratuite. En
+    #: dessous, on relancerait plus souvent que l'écran ne se rafraîchit : du travail pour rien.
+    MS_MIN_GESTE = 60
+
     def _apres_geste(self, fin: bool = False):
-        """Grille grossière tout de suite, grille fine quand le geste s'arrête."""
+        """Grille grossière pendant le geste, grille fine quand il s'arrête.
+
+        La grille grossière est ÉTRANGLÉE : on n'en relance une que si la précédente a eu le temps
+        de finir au moins une fois son propre coût. Sans quoi, sur un système lourd, chaque
+        mouvement de souris met un calcul de plus en file et l'affichage attend derrière. Le geste
+        reste fluide sans elles : l'image déjà calculée est replacée à chaque repeinture d'après son
+        étendue, donc elle suit la souris même si aucune nouvelle grille n'arrive.
+        """
         self.update()
         self._timer.stop()
         if fin:
+            self._timer_geste.stop()
+            self._geste_en_attente = False
             self.recalculer(N_FINE)
-        else:
-            if not self.occupe:
-                self.recalculer(N_RAPIDE)
-            self._timer.start(350)
+            return
+        self._demander_grossier()
+        self._timer.start(350)
+
+    def _demander_grossier(self):
+        """Lance une grille grossière, ou la met en attente s'il est trop tôt."""
+        attente = max(self.MS_MIN_GESTE / 1000.0, self._cout_rapide)
+        reste = attente - (time.monotonic() - self._t_lance)
+        if self.occupe or reste > 0:
+            self._geste_en_attente = True
+            if not self._timer_geste.isActive():
+                self._timer_geste.start(max(10, int(reste * 1000)) if reste > 0 else 10)
+            return
+        self._geste_en_attente = False
+        self.recalculer(N_RAPIDE)
+
+    def _rattraper_geste(self):
+        """Le délai est écoulé : on lance la grille qu'on avait refusée, si elle sert encore."""
+        if not self._geste_en_attente:
+            return
+        if self.occupe:
+            self._timer_geste.start(max(10, int(self._cout_rapide * 1000)))
+            return
+        self._geste_en_attente = False
+        self.recalculer(N_RAPIDE)
 
     def _cp_sous(self, pos) -> int:
         if not self.cps or not self.montrer_cps:

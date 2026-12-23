@@ -1,6 +1,6 @@
 """Fenêtre « Moteurs de calcul » : état de chaque composant embarqué (xtb, PySCF, docking, MD) et diagnostic détaillé."""
 from PySide6.QtCore import Qt, QThread, Signal
-from PySide6.QtWidgets import (QDialog, QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QVBoxLayout)
+from PySide6.QtWidgets import (QDialog, QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget)
 
 from lilian.engines import manager
 
@@ -13,8 +13,15 @@ COMPONENTS = [
     ("geometric", "geomeTRIC", "optimisation de géométrie en coordonnées internes", "BSD-3"),
     ("nmr", "pyscf-properties", "écrans RMN (GIAO)", "Apache-2.0"),
     ("vina", "AutoDock Vina", "docking (exécutable embarqué)", "Apache-2.0"),
-    ("smina", "smina", "docking des métalloprotéines (fork de Vina, score personnalisable)", "Apache-2.0"),
-    ("openbabel", "Open Babel", "lecture des formats chimiques pour smina", "GPL-2.0"),
+    # smina est un fork d'AutoDock Vina : sa base vient de Vina, sous Apache-2.0, mais le projet
+    # lui-même se déclare sous GPL-2.0, et c'est cette licence qui gouverne le tout une fois
+    # distribué. Certains canaux de paquets l'étiquettent « Apache-2.0 » — l'étiquette de la base,
+    # pas celle de l'ensemble — et c'est de là que venait l'erreur affichée ici.
+    ("smina", "smina", "docking des métalloprotéines (fork de Vina, score personnalisable) — "
+                       "base AutoDock Vina sous Apache-2.0", "GPL-2.0"),
+    ("openbabel", "Open Babel (facultatif)",
+     "filet de secours : employé seulement si Meeko refuse une structure, ou si PDBFixer est absent",
+     "GPL-2.0"),
     ("meeko", "Meeko", "préparation récepteur / ligand en PDBQT (Vina)", "LGPL-2.1"),
     ("pdbfixer", "PDBFixer", "complétion et protonation des structures", "MIT"),
     ("openmm", "OpenMM", "dynamique moléculaire, SMD, umbrella sampling", "MIT / LGPL"),
@@ -42,11 +49,17 @@ class CheckThread(QThread):
             self.done.emit({"erreur": str(e)})
 
 
-class EnginesDialog(QDialog):
+class PanneauMoteurs(QWidget):
+    """L'état des moteurs embarqués, leurs versions réelles et le diagnostic.
+
+    C'ÉTAIT UNE FENÊTRE À PART, dans le menu DFT. Elle n'avait rien à y faire : on n'y va pas pour
+    calculer, on y va pour savoir ce que Lilian a sous le capot — exactement la question de
+    l'onglet Info. C'est donc un widget, logé dans Info comme sous-onglet. La fenêtre
+    `EnginesDialog` reste définie plus bas, pour le code et les tests qui l'ouvraient encore.
+    """
+
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Moteurs de calcul")
-        self.resize(760, 600)
         v = QVBoxLayout(self)
         self.status = QLabel()
         self.status.setTextFormat(Qt.RichText)
@@ -150,3 +163,21 @@ class EnginesDialog(QDialog):
         self.log.appendPlainText("Le relevé des licences est écrit à la compilation (engines/THIRD_PARTY_LICENSES.txt) "
                                  "et n'est pas présent ici. Les licences de chaque composant sont listées ci-dessus, "
                                  "et le détail complet est dans Info → Détails.")
+
+
+class EnginesDialog(QDialog):
+    """Enveloppe : le contenu vit désormais dans `PanneauMoteurs`, affiché dans Info."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Moteurs de calcul")
+        self.resize(760, 600)
+        v = QVBoxLayout(self)
+        self.panneau = PanneauMoteurs(self)
+        v.addWidget(self.panneau)
+
+    def __getattr__(self, nom):
+        """Les anciens appels (`.log`, `._check`, `._refresh`…) continuent de fonctionner."""
+        if nom == "panneau":
+            raise AttributeError(nom)
+        return getattr(self.panneau, nom)

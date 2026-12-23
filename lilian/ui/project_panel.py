@@ -115,6 +115,12 @@ class ProjectPanel(QWidget):
         bl.setContentsMargins(0, 0, 0, 0)
         bl.addWidget(QLabel("<b>Results</b>"))
         self.results = QListWidget()
+        self.results.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.results.customContextMenuRequested.connect(self._menu_resultat)
+        from PySide6.QtGui import QKeySequence, QShortcut
+        # F2 renomme, comme partout ailleurs dans un système de fichiers.
+        QShortcut(QKeySequence(Qt.Key_F2), self.results,
+                  activated=lambda: self._renommer_resultat()).setContext(Qt.WidgetShortcut)
         self.results.itemDoubleClicked.connect(self._result_double)
         bl.addWidget(self.results)
         selrow = QHBoxLayout()
@@ -181,6 +187,50 @@ class ProjectPanel(QWidget):
             it.setData(Qt.UserRole, r)
             it.setToolTip(r["created"] + ("\n" + r["code"] if r["code"] else ""))
             self.results.addItem(it)
+
+    def _menu_resultat(self, pos):
+        """Clic droit sur un résultat : le renommer, le rouvrir, le supprimer."""
+        it = self.results.itemAt(pos)
+        if it is None or not self.project:
+            return
+        rid = it.data(Qt.UserRole)
+        if rid is None:
+            return
+        from PySide6.QtWidgets import QMenu
+        m = QMenu(self)
+        m.addAction("Rouvrir le résultat", lambda: self._result_double(it))
+        m.addAction("Renommer…\tF2", lambda: self._renommer_resultat(it))
+        m.addSeparator()
+        m.addAction("Supprimer", lambda: self._supprimer_resultat(it))
+        m.exec(self.results.viewport().mapToGlobal(pos))
+
+    def _renommer_resultat(self, item=None):
+        item = item or self.results.currentItem()
+        if item is None or not self.project:
+            return
+        rid = item.data(Qt.UserRole)
+        if rid is None:
+            return
+        ligne = next((r for r in self.project.results(self.session_id) if r["id"] == rid), None)
+        if ligne is None:
+            return
+        nom, ok = QInputDialog.getText(self, "Renommer le résultat", "Nom :",
+                                       text=str(ligne["title"]))
+        if ok and nom.strip():
+            self.project.rename_result(int(rid), nom)
+            self.refresh()
+
+    def _supprimer_resultat(self, item=None):
+        item = item or self.results.currentItem()
+        if item is None or not self.project:
+            return
+        rid = item.data(Qt.UserRole)
+        if rid is None:
+            return
+        if confirm(self, "Supprimer ce résultat de la liste ?\n\n"
+                         "Le dossier de calcul reste sur le disque."):
+            self.project.delete_result(int(rid))
+            self.refresh()
 
     def _check_all(self, on: bool):
         for i in range(self.results.count()):

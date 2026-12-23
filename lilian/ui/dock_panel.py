@@ -299,7 +299,11 @@ class DockPanel(QWidget):
                              ("Meilleure pose + protéine (.pdb)",
                               "Enregistre un seul fichier .pdb contenant la protéine préparée ET la meilleure "
                               "pose du ligand : utilisable tel quel dans un autre logiciel, ou comme point de "
-                              "départ d'une dynamique moléculaire", self._save_complex)):
+                              "départ d'une dynamique moléculaire", self._save_complex),
+                             ("Files…",
+                              "Tous les fichiers produits par ce docking : récepteur préparé, PDBQT, "
+                              "poses, journal, résumé. De quoi refaire ou vérifier le calcul ailleurs",
+                              self._ouvrir_fichiers)):
             b = QPushButton(txt)
             b.setToolTip(tip)
             b.clicked.connect(fn)
@@ -696,7 +700,7 @@ class DockPanel(QWidget):
         self.erange.setEnabled(not metal)            # smina ne prend pas --energy_range
         self.lbl.setText("")
         if metal and not manager.status().get("smina"):
-            self.lbl.setText("smina est absent de cette installation (DFT → Moteurs de calcul… pour le détail).")
+            self.lbl.setText("smina est absent de cette installation (Info → Moteurs pour le détail).")
 
     def _browse(self):
         f, _ = QFileDialog.getOpenFileName(self, "Choisir un fichier PDB", "", "PDB (*.pdb *.ent)")
@@ -831,7 +835,7 @@ class DockPanel(QWidget):
         missing = [n for n in needed if not st.get(n)]
         if missing:
             QMessageBox.information(self, "Dock", "Il manque dans cette compilation : " + ", ".join(missing) + ".\n"
-                                    "Menu DFT → Moteurs de calcul… → Vérifier pour le détail ; le journal de compilation (étape « moteurs ») "
+                                    "Info → Moteurs → Vérifier pour le détail ; le journal de compilation (étape « moteurs ») "
                                     "contient le rapport des outils embarqués.")
             return
         params0 = {"engine": "vina", "mode": self.mode.currentData()}
@@ -1086,6 +1090,48 @@ class DockPanel(QWidget):
     def _new_run(self):
         self._show_chooser(True)
         self.lbl.setText("Choisis le moteur et le type de docking, puis lance.")
+
+    def restore(self, record: dict) -> str:
+        """Rouvre un docking déjà fait : les poses, les scores, les contacts, sans relancer Vina."""
+        from lilian.ui import relire
+
+        def avant(res):
+            import time as _t
+            self._last_params = relire.parametres(record)
+            self._last_dir = (record or {}).get("folder") or ""
+            # L'heure de départ est remise à celle du calcul : l'affichage montre une durée, et
+            # depuis une réouverture elle vaudrait zéro seconde.
+            self.t0 = _t.time() - float(res.get("elapsed_s") or 0.0)
+            self.log.clear()
+            self.log.appendPlainText("Résultat rouvert depuis %s" % self._last_dir)
+
+        return relire.rejouer(self, record, avant)
+
+    def _ouvrir_fichiers(self):
+        """Ouvre la liste des fichiers du docking dans une fenêtre à part.
+
+        Le panneau de docking n'a pas d'onglets — tout y est côte à côte — et y glisser un tableau
+        de fichiers écraserait le reste. Une fenêtre convient mieux : on la garde ouverte à côté
+        pendant qu'on regarde les poses.
+        """
+        from lilian.ui.fichiers import PanneauFichiers
+        from PySide6.QtCore import Qt as _Qt
+        d = (self.result or {}).get("dir") or getattr(self, "_last_dir", "")
+        if not d:
+            QMessageBox.information(self, "Files", "Lance d'abord un docking.")
+            return
+        f = getattr(self, "_fen_fichiers", None)
+        if f is None:
+            f = PanneauFichiers()
+            f.setWindowFlag(_Qt.Window, True)
+            f.setWindowTitle("Files — docking")
+            f.resize(960, 620)
+            self._fen_fichiers = f
+        f.poser(d, {"title": "Docking", "kind": "dock",
+                    "params": getattr(self, "_last_params", {}),
+                    "code": (self.result or {}).get("code", "")}, self.result)
+        f.show()
+        f.raise_()
 
     def _finished(self, res: Dict):
         self.b_run.setEnabled(True); self.b_stop.setEnabled(False); self.bar.hide()

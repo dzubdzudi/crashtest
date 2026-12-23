@@ -81,6 +81,11 @@ class View2D(QWidget):
         self.show_stereo = False
         self._stereo = ({}, {})
         self._pka_atoms = []
+        # CALQUE D'IMAGES. Il vit dans son propre module et porte son propre historique : une image
+        # n'est ni un atome ni une liaison, et la mêler à l'historique de la molécule rendrait
+        # l'annulation incompréhensible. Le moteur 2D ne l'appelle qu'en trois endroits.
+        from lilian.ui.images2d import CalqueImages
+        self.images = CalqueImages()
         self.setMinimumSize(300, 300)
         self.setFocusPolicy(Qt.StrongFocus)
         self.setMouseTracking(True)
@@ -124,6 +129,25 @@ class View2D(QWidget):
             self._tbtn(h, "t:" + key, ic, tip)
         h.addSpacing(6)
         self._tbtn(h, "t:brush", "brush", "Pinceau : dessin libre")
+        h.addSpacing(6)
+        # IMAGE IMPORTÉE. Son propre outil, et non un mode d'un outil existant : tant qu'il n'est pas
+        # choisi, aucun clic ne peut attraper une image, et le dessin se comporte comme avant.
+        self.b_img = QToolButton()
+        self.b_img.setToolButtonStyle(Qt.ToolButtonTextOnly)
+        self.b_img.setText("IMG")
+        self.b_img.setCheckable(True)
+        self.b_img.setToolTip("Image importée : déplacer, redimensionner (coins et milieux de bord, "
+                              "Maj garde les proportions), Suppr efface.\n"
+                              "Pour en poser une : Fichier → Importer une image…")
+        self.b_img.clicked.connect(lambda _=False: self.set_tool("image"))
+        self.tool_buttons["image"] = self.b_img
+        h.addWidget(self.b_img)
+        self.b_img_add = QToolButton()
+        self.b_img_add.setToolButtonStyle(Qt.ToolButtonTextOnly)
+        self.b_img_add.setText("+IMG")
+        self.b_img_add.setToolTip("Importer une image PNG ou JPEG et la poser sur la page.")
+        self.b_img_add.clicked.connect(lambda _=False: self.importer_image())
+        h.addWidget(self.b_img_add)
         h.addSpacing(6)
         # Longueurs de liaison : imposées (vert) ou libres (rouge).
         self.snap_btn = QToolButton()
@@ -892,6 +916,10 @@ class View2D(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         p.fillRect(self.rect(), QColor("white"))
+        # Les images importées sont un CALQUE DE FOND : on dessine par-dessus, on décalque, puis on
+        # les retire. Dessinées après la molécule, elles la cacheraient.
+        if self.images.images:
+            self.images.peindre(p, self._s)
         m = self.mol
         heavy = self._drawn()
         if not heavy and not m.shapes:
@@ -1050,6 +1078,10 @@ class View2D(QWidget):
             p.setFont(QFont(self.font().family(), 10, QFont.Bold))
             p.drawText(QRectF(0, self.top.height() + 14, self.width(), 22), Qt.AlignHCenter, self._say)
         self._draw_valence_badge(p)
+        # Les poignées de l'image choisie passent PAR-DESSUS le dessin : sous un atome posé dessus,
+        # elles seraient introuvables.
+        if self.images.images:
+            self.images.peindre_poignees(p, self._s)
         # Le fragment en attente de collage se dessine en dernier, par-dessus tout le reste.
         self._draw_paste(p)
 
@@ -1424,6 +1456,12 @@ class View2D(QWidget):
         self._preview = None
         self._say = ""
         m = self.mol
+        # L'OUTIL « IMAGE » EST LE SEUL À TOUCHER AUX IMAGES. Tous les autres outils gardent
+        # exactement le comportement qu'ils avaient : aucun clic de dessin ne peut attraper une
+        # image par mégarde, et le calque ne change rien tant qu'on ne l'a pas demandé.
+        if self.tool == "image" and e.button() == Qt.LeftButton:
+            if self._image_appui(x, y):
+                return
         if e.button() == Qt.MiddleButton:
             self._drag = "pan"
             return
@@ -1551,11 +1589,76 @@ class View2D(QWidget):
             m.shapes.append({"type": "text", "txt": self.text_value, "p": self._m(x, y), "color": self.cur_color})
             m.changed("geom")
 
+    # ---- images importées ----------------------------------------------------------------------
+    def _image_appui(self, x, y) -> bool:
+        """Appui de souris avec l'outil « image ». Rend vrai si l'image l'a pris en charge.
+
+        L'ordre compte : une poignée d'abord, le corps de l'image ensuite. Les poignées sont
+        posées SUR le bord, donc dans l'image : tester le corps en premier rendrait tout
+        redimensionnement impossible.
+        """
+        self._img_depart = (x, y)
+        nom = self.images.poignee_sous(x, y, self._s)
+        if nom:
+            self.images.commencer(nom, self.images.choisie)
+            return True
+        i = self.images.sous(*self._m(x, y))
+        if i >= 0:
+            self.images.choisie = i
+            self.images.commencer("deplacer", i)
+            self.update()
+            return True
+        # Clic dans le vide : on désélectionne, et le clic s'arrête là plutôt que d'aller dessiner.
+        if self.images.choisie >= 0:
+            self.images.choisie = -1
+            self.update()
+        return True
+
+    def importer_image(self, chemin: str = "") -> bool:
+        """Pose un PNG ou un JPEG sur la page. Sans chemin, demande le fichier."""
+        from PySide6.QtWidgets import QFileDialog, QMessageBox
+        from lilian.ui.images2d import FILTRE
+        if not chemin:
+            chemin, _ = QFileDialog.getOpenFileName(self, "Importer une image", "", FILTRE)
+            if not chemin:
+                return False
+        # Au centre de ce qu'on regarde, et non à l'origine du monde : l'image doit arriver sous les
+        # yeux, pas quelque part hors de l'écran.
+        u, v = self._m(self.width() / 2, self.height() / 2)
+        i = self.images.ajouter(chemin, u, v, largeur_monde=max(4.0, self.width() / self.scale * 0.5))
+        if i is None:
+            QMessageBox.warning(self, "Importer une image",
+                                "Ce fichier n'a pas pu être lu comme une image PNG ou JPEG.")
+            return False
+        self.set_tool("image")
+        self.update()
+        return True
+
+    def supprimer_image(self) -> bool:
+        if self.images.retirer(self.images.choisie):
+            self.update()
+            return True
+        return False
+
     def mouseMoveEvent(self, e):
         if getattr(self, "_paste", None) is not None:
             self.update()          # le fragment suit le curseur
         x, y = e.position().x(), e.position().y()
         m = self.mol
+        if self.images.en_cours():
+            u0, v0 = self._m(*self._img_depart)
+            u1, v1 = self._m(x, y)
+            self.images.avancer(u1 - u0, v1 - v0,
+                                garder_rapport=bool(e.modifiers() & Qt.ShiftModifier))
+            self._moved = True
+            self.update()
+            return
+        if self.tool == "image" and self._drag is None:
+            # Le curseur dit ce que la poignée va faire : sans cela, il faut deviner.
+            nom = self.images.poignee_sous(x, y, self._s)
+            from lilian.ui.images2d import CURSEURS
+            self.setCursor(CURSEURS.get(nom, Qt.OpenHandCursor if
+                                        self.images.sous(*self._m(x, y)) >= 0 else Qt.ArrowCursor))
         if self._drag is None:
             h = self._pick_atom(x, y)
             hb = self._pick_bond(x, y) if h is None else None
@@ -1642,6 +1745,11 @@ class View2D(QWidget):
 
     def mouseReleaseEvent(self, e):
         x, y = e.position().x(), e.position().y()
+        if self.images.en_cours():
+            self.images.finir()
+            self._drag = None
+            self.update()
+            return
         mode, self._drag = self._drag, None
         m = self.mol
         if mode == "pan" and e.button() == Qt.RightButton and not self._moved:
@@ -1855,6 +1963,24 @@ class View2D(QWidget):
         k = e.text().lower()
         m = self.mol
         ctrl = bool(e.modifiers() & Qt.ControlModifier)
+        # L'OUTIL IMAGE PREND SES TOUCHES EN PREMIER, et seulement quand il est choisi : Suppr efface
+        # l'image désignée, Ctrl+Z annule le geste sur l'image. Hors de cet outil, rien ne change.
+        if self.tool == "image" and self.images.choisie >= 0:
+            if e.key() in (Qt.Key_Delete, Qt.Key_Backspace):
+                self.supprimer_image()
+                return
+            if e.key() == Qt.Key_Z and ctrl:
+                if self.images.annuler():
+                    self.update()
+                    return
+            if e.key() in (Qt.Key_BracketRight,):
+                self.images.devant(self.images.choisie)
+                self.update()
+                return
+            if e.key() in (Qt.Key_BracketLeft,):
+                self.images.derriere(self.images.choisie)
+                self.update()
+                return
         if e.key() == Qt.Key_A and ctrl:
             self.selected = set(self._drawn())
             self.update()
