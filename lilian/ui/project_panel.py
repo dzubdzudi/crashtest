@@ -204,27 +204,44 @@ class ProjectPanel(QWidget):
         m.addAction("Supprimer", lambda: self._supprimer_resultat(it))
         m.exec(self.results.viewport().mapToGlobal(pos))
 
+    @staticmethod
+    def _id_de(item):
+        """L'identifiant d'un résultat, quelle que soit la forme stockée dans l'élément.
+
+        `setData(Qt.UserRole, …)` reçoit le DICTIONNAIRE complet du résultat, et non son
+        identifiant. Renommer et supprimer lisaient pourtant cette donnée comme un identifiant :
+        le renommage cherchait `r["id"] == {dictionnaire}`, ne trouvait rien et sortait EN SILENCE
+        — on croyait le menu décoratif ; la suppression, elle, appelait `int({dictionnaire})` et
+        levait une TypeError. Les deux lisaient la même donnée de travers, d'où cet accesseur
+        unique : il n'y a plus qu'un endroit où se tromper.
+        """
+        d = item.data(Qt.UserRole)
+        if isinstance(d, dict):
+            return d.get("id")
+        return d
+
     def _renommer_resultat(self, item=None):
         item = item or self.results.currentItem()
         if item is None or not self.project:
             return
-        rid = item.data(Qt.UserRole)
+        rid = self._id_de(item)
         if rid is None:
             return
-        ligne = next((r for r in self.project.results(self.session_id) if r["id"] == rid), None)
+        ligne = next((r for r in self.project.results(self.session_id)
+                      if str(r["id"]) == str(rid)), None)
         if ligne is None:
             return
         nom, ok = QInputDialog.getText(self, "Renommer le résultat", "Nom :",
                                        text=str(ligne["title"]))
         if ok and nom.strip():
-            self.project.rename_result(int(rid), nom)
+            self.project.rename_result(int(rid), nom.strip())
             self.refresh()
 
     def _supprimer_resultat(self, item=None):
         item = item or self.results.currentItem()
         if item is None or not self.project:
             return
-        rid = item.data(Qt.UserRole)
+        rid = self._id_de(item)
         if rid is None:
             return
         if confirm(self, "Supprimer ce résultat de la liste ?\n\n"
@@ -307,11 +324,32 @@ class ProjectPanel(QWidget):
             self._fill_results()
 
     def _result_double(self, item):
-        r = item.data(Qt.UserRole)
+        """Double-clic : on ROUVRE le résultat, et on ne relance rien.
+
+        Deux défauts se cachaient dans les trois lignes que cette méthode comptait.
+
+        Le premier : tout était sous `if r.get("code")`. Un résultat sans code de reproductibilité
+        — une campagne de docking QTAIM/MM, un criblage, un résultat importé — ne faisait donc
+        STRICTEMENT RIEN au double-clic. Pas de message, pas de refus : rien. On croyait avoir mal
+        cliqué.
+
+        Le second, plus sournois : les DEUX signaux partaient. Le résultat se rouvrait, puis le code
+        de reproductibilité était appliqué par-dessus, ce qui remet les réglages du panneau et peut
+        remplacer la molécule dessinée par celle du code. On croyait que la réouverture ne marchait
+        pas, alors qu'elle marchait puis était défaite dans la foulée. Reprendre le code reste
+        possible, mais c'est une action à part, dans le menu du clic droit : elle RELANCE un calcul,
+        là où le double-clic ne fait que montrer ce qui est déjà calculé.
+        """
+        r = dict(item.data(Qt.UserRole) or {})
+        if r.get("folder"):
+            self.result_activated.emit(r)
+            return
+        # Sans dossier il n'y a rien à rouvrir : le code est alors le seul recours, et il relance.
         if r.get("code"):
-            # On tente d'abord de rouvrir le RÉSULTAT lui-même : son dossier de travail contient le
-            # fichier produit par le calcul, donc les valeurs, les orbitales et les grilles. Reprendre
-            # seulement le code de reproductibilité obligeait à tout relancer — six minutes pour revoir
-            # une carte ESP déjà calculée.
-            self.result_activated.emit(dict(r))
             self.code_activated.emit(r["code"])
+            return
+        from PySide6.QtWidgets import QMessageBox
+        QMessageBox.information(
+            self, "Rouvrir le résultat",
+            "Ce résultat ne garde ni dossier de calcul ni code de reproductibilité : il n'y a rien "
+            "à rouvrir.")

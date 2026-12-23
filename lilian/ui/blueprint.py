@@ -25,6 +25,13 @@ from PySide6.QtGui import (QBrush, QColor, QFont, QFontMetricsF, QImage, QLinear
                            QPen)
 from PySide6.QtWidgets import QMenu, QWidget
 
+def _tr(s: str) -> str:
+    """Traduit un texte PEINT. Le parcours des widgets ne voit pas `drawText` : ce texte n'est le
+    texte d'aucun widget, il est tracé à chaque repeinture."""
+    from lilian.traduction import tr_riche
+    return tr_riche(s) or s
+
+
 BRICK_W = 244.0                       # largeur d'une brique, en unités du plan
 HEAD_H = 30.0                         # bandeau du titre
 LINE_H = 15.0                         # hauteur d'une ligne d'information
@@ -269,9 +276,10 @@ class BlueprintCanvas(QWidget):
             p.setPen(QColor(150, 155, 165))
             p.setFont(QFont(self.font().family(), 10))
             p.drawText(self.rect(), Qt.AlignCenter,
-                       "Canevas vide.\n\nChoisis une catégorie à gauche, puis glisse une brique depuis le catalogue.\n"
-                       "Double-clic sur une brique = ses réglages. Suppr = la retirer. Ctrl+Z = annuler.\n"
-                       "Tire un fil depuis le tenon droit d'une brique vers la suivante pour les lier.")
+                       _tr("Canevas vide.\n\nChoisis une catégorie à gauche, puis glisse une "
+                           "brique depuis le catalogue.\nDouble-clic sur une brique = ses "
+                           "réglages. Suppr = la retirer. Ctrl+Z = annuler.\nTire un fil depuis le "
+                           "tenon droit d'une brique vers la suivante pour les lier."))
             return
         self._paint_world(p, self.zoom, self.offset)
         if self._wire_from is not None:
@@ -382,7 +390,7 @@ class BlueprintCanvas(QWidget):
         p.setFont(QFont(self.font().family(), max(5, int(7.5 * zoom)), QFont.Bold))
         p.setPen(col.lighter(150) if off == self.offset and zoom == self.zoom else col.darker(130))
         p.drawText(QRectF(r.left(), r.top() - 16 * zoom, r.width(), 15 * zoom), Qt.AlignLeft | Qt.AlignVCenter,
-                   "difficulté %d/5" % diff)
+                   _tr("difficulté %d/5") % diff)
         # titre sur fond coloré
         head = QRectF(r.left() + 2 * zoom, r.top() + 2 * zoom, r.width() - 4 * zoom, HEAD_H * zoom - 4 * zoom)
         p.setBrush(col.darker(108))

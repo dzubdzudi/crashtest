@@ -268,7 +268,8 @@ class OngletInfo(unittest.TestCase):
 
     def test_les_cinq_sous_onglets(self):
         noms = [self.d.tabs.tabText(i) for i in range(self.d.tabs.count())]
-        self.assertEqual(["Infos", "Détails", "Crédits", "Journal", "Moteurs"], noms)
+        # Le journal des versions a quitté Info (lot 56) : il reste dans `changelog.py` et le README.
+        self.assertEqual(["Infos", "Détails", "Crédits", "Moteurs"], noms)
 
     def test_la_partie_inspiration_est_retiree(self):
         """Elle était dans « Infos » et il l'a demandée retirée."""

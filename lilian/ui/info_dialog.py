@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (QDialog, QHBoxLayout, QPushButton, QTabWidget, QT
 
 from lilian import AUTHOR, __version__
 from lilian.i18n import t
-from lilian.changelog import SOFTWARE, changelog_html
+from lilian.changelog import SOFTWARE
 from lilian.ui.details import details_html
 from lilian.ui.engines_dialog import CheckThread, PanneauMoteurs
 
@@ -38,11 +38,15 @@ EN_AVANT = ("RDKit", "xtb", "PySCF", "AutoDock Vina", "smina", "OpenMM", "Meeko"
 
 #: Correspondance entre un nom de la table et la clé que `manager.versions()` emploie. Sans elle,
 #: les versions réelles ne se rattachent à rien.
+# Nom affiché -> clé rendue par `manager.versions()`. Un nom absent de cette table affiche la
+# version DÉCLARÉE, et « ? » quand elle vaut « voir Info » : c'est ainsi que PySide6 montrait « ? »,
+# faute d'entrée ici. `tests/test_lot56.py` vérifie que chaque logiciel mis en avant a sa clé.
 CLES_VERSION = {"RDKit": "rdkit", "xtb": "xtb", "PySCF": "pyscf", "OpenMM": "openmm",
                 "Meeko": "meeko", "PDBFixer": "pdbfixer", "MDTraj": "mdtraj",
                 "simple-dftd3": "dftd3", "geomeTRIC": "geometric", "NumPy": "numpy",
                 "SciPy": "scipy", "AutoDock Vina": "vina", "smina": "smina",
-                "Open Babel": "openbabel", "OpenFF Toolkit": "openff-toolkit"}
+                "Open Babel": "openbabel", "OpenFF Toolkit": "openff.toolkit",
+                "Qt for Python (PySide6)": "PySide6"}
 
 
 def _echappe(s: str) -> str:
@@ -164,7 +168,13 @@ class InfoDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle(t("info"))
         self.resize(980, 760)
-        self._versions = {}
+        # Les paquets de l'application (NumPy, SciPy, PySide6, RDKit) se lisent ici même, sans
+        # sous-processus : la table est juste dès l'ouverture. Le fil ne sert qu'aux moteurs.
+        try:
+            from lilian.engines import manager as _mgr
+            self._versions = _mgr.versions_locales()
+        except Exception:
+            self._versions = {}
 
         self.vue_infos = QTextBrowser()
         self.vue_infos.setOpenExternalLinks(True)
@@ -175,17 +185,14 @@ class InfoDialog(QDialog):
         det = QTextBrowser()
         det.setOpenExternalLinks(True)
         det.setHtml(details_html())
-        log = QTextBrowser()
-        log.setOpenExternalLinks(True)
-        log.setHtml(changelog_html())
-
         tabs = QTabWidget()
-        tabs.addTab(self.vue_infos, "Infos")
-        tabs.addTab(det, "Détails")
-        tabs.addTab(self.vue_credits, "Crédits")
-        tabs.addTab(log, "Journal")
-        # Les moteurs : c'était une fenêtre du menu DFT, elle est ici désormais.
-        tabs.addTab(PanneauMoteurs(self), "Moteurs")
+        # Le journal des versions N'EST PLUS ICI : on ouvre Info pour savoir ce que Lilian a sous
+        # le capot et quoi citer, pas pour relire l'historique des corrections. Il reste écrit dans
+        # `changelog.py` et dans le README, qui sont ses places.
+        tabs.addTab(self.vue_infos, _d("Info", "Infos"))
+        tabs.addTab(det, _d("Details", "Détails"))
+        tabs.addTab(self.vue_credits, _d("Credits", "Crédits"))
+        tabs.addTab(PanneauMoteurs(self), _d("Engines", "Moteurs"))
         self.tabs = tabs
 
         lay = QVBoxLayout(self)

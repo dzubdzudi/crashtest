@@ -21,6 +21,13 @@ from PySide6.QtGui import (QColor, QGuiApplication, QImage, QKeySequence, QPaint
                            QShortcut)
 from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox, QWidget
 
+def _tr(s: str) -> str:
+    """Traduit un texte PEINT. Le parcours des widgets ne voit pas `drawText` :
+    ce texte n'est le texte d'aucun widget, il est tracé à chaque repeinture."""
+    from lilian.traduction import tr_riche
+    return tr_riche(s) or s
+
+
 #: Facteur de rendu. 96 dpi × 6,25 = 600 dpi, la résolution demandée par la plupart des revues.
 ECHELLE_600 = 600.0 / 96.0
 
@@ -56,7 +63,7 @@ class Voile(QWidget):
             p.fillRect(self.rect(), voile)
             p.setPen(QPen(QColor(255, 255, 255, 220)))
             p.drawText(self.rect(), Qt.AlignCenter,
-                       "Clique un coin, puis le coin opposé.\nÉchap annule.")
+                       _tr("Clique un coin, puis le coin opposé.\nÉchap annule."))
             return
         r = QRect(self.depart, self.courant).normalized()
         # Le voile partout SAUF dans le rectangle : on voit exactement ce qu'on va capturer.
@@ -69,7 +76,7 @@ class Voile(QWidget):
         p.drawRect(r)
         p.setPen(QPen(QColor(255, 255, 255, 230)))
         p.drawText(QRectF(r.left(), max(0, r.top() - 20), 320, 18), Qt.AlignLeft,
-                   "%d × %d px  →  %d × %d à 600 dpi"
+                   _tr("%d × %d px  →  %d × %d à 600 dpi")
                    % (r.width(), r.height(), int(r.width() * ECHELLE_600),
                       int(r.height() * ECHELLE_600)))
 

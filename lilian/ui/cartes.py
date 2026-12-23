@@ -43,6 +43,13 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog
 from lilian.chem import elements
 from lilian.dock import qtaimmm_figs as G
 
+def _tr(s: str) -> str:
+    """Traduit un texte PEINT. Le parcours des widgets ne voit pas `drawText` :
+    ce texte n'est le texte d'aucun widget, il est tracé à chaque repeinture."""
+    from lilian.traduction import tr_riche
+    return tr_riche(s) or s
+
+
 BOHR = 0.52917721092
 
 #: Grille employée pendant qu'on manipule, puis à l'arrêt. La première doit tenir sous le dixième de
@@ -471,7 +478,7 @@ class VueCarte(QWidget):
         r = self._cadre()
         if self.plane is None:
             p.setPen(QPen(QColor(120, 126, 140)))
-            p.drawText(self.rect(), Qt.AlignCenter, "Aucun plan : choisis-en un dans le panneau.")
+            p.drawText(self.rect(), Qt.AlignCenter, _tr("Aucun plan : choisis-en un dans le panneau."))
             return
         if self._img is not None:
             p.setRenderHint(QPainter.SmoothPixmapTransform, True)
@@ -489,7 +496,7 @@ class VueCarte(QWidget):
         if self.occupe:
             p.setPen(QPen(QColor(120, 126, 140)))
             p.setFont(QFont("Segoe UI", 9))
-            p.drawText(QRectF(r.left() + 6, r.top() + 4, 200, 16), Qt.AlignLeft, "calcul…")
+            p.drawText(QRectF(r.left() + 6, r.top() + 4, 200, 16), Qt.AlignLeft, _tr("calcul…"))
 
     def _rect_image(self) -> QRectF:
         """Place l'image dans le cadre, d'après l'étendue à laquelle elle correspond.
@@ -1376,9 +1383,9 @@ class PageCartes(QWidget):
             return
         n = np.asarray(pl["n"], float)
         self.lab_aide_souris.setText(
-            "normale (%.2f, %.2f, %.2f) · origine (%.2f, %.2f, %.2f) Å    |    "
+            _tr("normale (%.2f, %.2f, %.2f) · origine (%.2f, %.2f, %.2f) Å    |    "
             "glisser : déplacer · molette : zoom · Maj+glisser : tourner · Ctrl+glisser : basculer · "
-            "Maj+molette : avancer la coupe"
+            "Maj+molette : avancer la coupe")
             % (n[0], n[1], n[2], *np.asarray(pl["origin"], float)))
 
     def _survol(self, lect):

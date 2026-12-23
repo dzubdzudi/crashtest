@@ -27,6 +27,13 @@ from lilian.ui.repro_dialog import ReproDialog
 from lilian.ui.view2d import View2D
 from lilian.ui.view3d import View3D
 
+def _tr(s: str) -> str:
+    """Traduit une chaîne de FORMAT avant que `%` ne la remplisse : le texte
+    rempli est différent à chaque appel et ne peut pas figurer au dictionnaire."""
+    from lilian.traduction import tr_riche
+    return tr_riche(s) or s
+
+
 
 def asset(name: str) -> str:
     base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[2]))
@@ -167,6 +174,12 @@ class MainWindow(QMainWindow):
             if abs_ is not None:
                 record["folder"] = str(abs_)
         kind = record.get("kind") or ""
+        # Le dock QTAIM/MM a sa propre fenêtre : son genre commence par « dock », et il partait donc
+        # vers le panneau de docking ordinaire, qui ne sait rien en faire. Il se teste EN PREMIER,
+        # avant le test de préfixe.
+        if kind == "dock_qtaimmm":
+            self._rouvrir_qtaimmm(record)
+            return
         panel, dock = self.calc, self.calc_dock
         if kind.startswith("dock") or kind == "screen":
             panel, dock = self.dock_panel, self.dock_dock
@@ -182,6 +195,23 @@ class MainWindow(QMainWindow):
         if why:
             QMessageBox.information(self, "Rouvrir le résultat",
                                     "Impossible de rouvrir ce calcul :\n\n%s" % why)
+
+    def _rouvrir_qtaimmm(self, record: dict):
+        """Rouvre une campagne QTAIM/MM : la fenêtre, puis sa galerie remplie depuis le disque."""
+        from PySide6.QtWidgets import QMessageBox
+        self.open_qtaimmm()
+        fen = getattr(self, "_qtaimmm", None)
+        if fen is None:
+            return
+        n = fen.gallery.charger_dossier(record.get("folder") or "")
+        if n:
+            fen.tabs.setCurrentIndex(5)
+            fen.lbl_state.setText("Campagne rouverte : %d pose(s) relues sur le disque." % n)
+        else:
+            QMessageBox.information(
+                self, "Rouvrir le résultat",
+                "Le dossier de cette campagne ne contient aucune figure à relire.\n\n"
+                "Son code de reproductibilité reste disponible par le clic droit, pour la refaire.")
 
     def eventFilter(self, obj, ev):
         """Remet un panneau à zéro quand il est réellement FERMÉ, jamais quand il est seulement déplacé."""
@@ -607,6 +637,27 @@ class MainWindow(QMainWindow):
         self.setWindowTitle(f"{APP_NAME} {__version__}" + (f" — {proj.name}" if proj else ""))
 
     # ---- sessions : chaque session est un onglet indépendant (sa propre molécule à l'écran)
+    def _noter_dossiers_orphelins(self, restes):
+        """Écrit la liste des dossiers que le projet abandonné ne référence plus.
+
+        Elle remplace la boîte de dialogue qui s'ouvrait à la fermeture : l'information est la même,
+        mais elle attend qu'on vienne la chercher au lieu de barrer la sortie.
+        """
+        if not restes:
+            return
+        import datetime
+        for base in [Path(x).parent for x in restes[:1]] + [Path.home()]:
+            try:
+                f = Path(base) / "calculs-non-references.txt"
+                with f.open("a", encoding="utf-8") as fh:
+                    fh.write("# %s — projet quitté sans enregistrer ; ces dossiers restent sur le "
+                             "disque\n" % datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
+                    for r in restes:
+                        fh.write("%s\n" % r)
+                return
+            except OSError:
+                continue
+
     def _save_session_state(self):
         """Mémorise la molécule affichée dans la session courante (en mémoire et dans le fichier .lilian)."""
         if self.session_id is None:
@@ -867,7 +918,8 @@ class MainWindow(QMainWindow):
         """Ouvre la fenêtre de docking QtaiM/MM, en lui donnant la molécule dessinée."""
         from lilian.ui.qtaimmm_window import QtaimMmWindow
         if getattr(self, "_qtaimmm", None) is None:
-            self._qtaimmm = QtaimMmWindow(self, get_mol=lambda: self.mol)
+            self._qtaimmm = QtaimMmWindow(self, get_mol=lambda: self.mol,
+                                          on_result=self._record_result)
         self._qtaimmm.show()
         self._qtaimmm.raise_()
         self._qtaimmm.activateWindow()
@@ -914,6 +966,9 @@ class MainWindow(QMainWindow):
             box.setInformativeText(
                 ("Il n'a pas encore de fichier : il faudra choisir où le mettre.<br><br>" if self.scratch else
                  "Fichier : %s<br><br>" % self.project.path)
+                + "Les dossiers de calcul de cette séance restent sur le disque dans les deux "
+                  "cas : quitter sans enregistrer ne perd aucun calcul, seulement le projet qui "
+                  "les référence.<br><br>"
                 + "<b>Entrée</b> : enregistrer et quitter &nbsp;·&nbsp; <b>Suppr</b> : quitter sans enregistrer "
                   "&nbsp;·&nbsp; <b>Échap</b> : annuler")
             b_save = box.addButton("Enregistrer et quitter", QMessageBox.AcceptRole)
@@ -933,19 +988,21 @@ class MainWindow(QMainWindow):
             if clicked is b_drop:
                 # Les résultats lourds, eux, sont déjà sur le disque : on dit où, plutôt que de les
                 # effacer. Personne ne doit perdre quatre heures de calcul sur un clic.
+                #
+                # Cette information arrivait AUTREFOIS dans une seconde boîte, juste après le clic
+                # sur « Quitter sans enregistrer ». On venait de dire qu'on voulait partir, et il
+                # fallait congédier une fenêtre de plus pour y arriver : la réponse à une question
+                # qu'on n'avait pas posée, au moment où l'on en avait le moins envie. Les chemins
+                # sont désormais ÉCRITS dans un fichier à côté des calculs, et la boîte du dessus
+                # prévient d'avance, en une ligne, que les dossiers restent. Quitter ne demande donc
+                # plus qu'un clic, et rien n'est perdu pour qui veut retrouver ses dossiers.
                 try:
                     restes = self.project.dossiers_orphelins()
                 except Exception:
                     restes = []
+                self._noter_dossiers_orphelins(restes)
                 self.project.abandonner()
                 self.project = None
-                if restes:
-                    QMessageBox.information(
-                        self, APP_NAME,
-                        "Les modifications ont été abandonnées.\n\nLes calculs lancés pendant cette "
-                        "séance restent sur le disque, mais le projet ne les référence plus :\n\n"
-                        + "\n".join(restes[:8])
-                        + ("\n…" if len(restes) > 8 else ""))
         self._save_session_state()
         if self.project:
             try:
@@ -1004,7 +1061,7 @@ def install_error_reporter():
             box = QMessageBox()
             box.setIcon(QMessageBox.Warning)
             box.setWindowTitle("Lilian — erreur interne")
-            box.setText("Une action n'a pas pu aboutir.\n\n%s" % key)
+            box.setText(_tr("Une action n'a pas pu aboutir.\n\n%s") % key)
             box.setDetailedText(text)
             # LE RAPPORT COMPLET, EN UN BOUTON. La trace seule ne suffit presque jamais : il faut
             # aussi la version, la plateforme, l'état des moteurs et le dernier calcul lancé — et

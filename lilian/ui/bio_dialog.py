@@ -18,6 +18,13 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, 
 
 from lilian.chem import library as LIB
 
+def _tr(s: str) -> str:
+    """Traduit une chaîne de FORMAT avant que `%` ne la remplisse : le texte
+    rempli est différent à chaque appel et ne peut pas figurer au dictionnaire."""
+    from lilian.traduction import tr_riche
+    return tr_riche(s) or s
+
+
 ROLE = Qt.UserRole + 1
 
 
@@ -68,7 +75,7 @@ class _Peptide(QWidget):
         try:
             smi, name = self.build()
             n = len(LIB.parse_sequence(self.seq.toPlainText(), self.three.isChecked()))
-            self.preview.setText("<b>%s</b> — %d résidu(s)<br><code>%s</code>"
+            self.preview.setText(_tr("<b>%s</b> — %d résidu(s)<br><code>%s</code>")
                                  % (name, n, smi if len(smi) < 420 else smi[:420] + "…"))
         except ValueError as e:
             self.preview.setText("<span style='color:#FF8A80'>%s</span>" % e)

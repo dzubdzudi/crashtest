@@ -18,6 +18,13 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPen, QPolygonF
 from PySide6.QtWidgets import QWidget
 
+def _tr(s: str) -> str:
+    """Traduit un texte PEINT. Le parcours des widgets ne voit pas `drawText` :
+    ce texte n'est le texte d'aucun widget, il est tracé à chaque repeinture."""
+    from lilian.traduction import tr_riche
+    return tr_riche(s) or s
+
+
 
 HARTREE_KCAL = 627.5094740631
 HARTREE_KJ = 2625.499639479
@@ -110,7 +117,7 @@ class Pes2D(QWidget):
     def draw(self, p: QPainter, w: int, h: int):
         if self.Z is None or self.Z.size == 0:
             p.setPen(QColor(120, 125, 135))
-            p.drawText(QRectF(0, 0, w, h), Qt.AlignCenter, "Aucune grille à afficher.")
+            p.drawText(QRectF(0, 0, w, h), Qt.AlignCenter, _tr("Aucune grille à afficher."))
             return
         m_l, m_r, m_t, m_b = 64, 92, 24, 50
         pw, ph = max(10, w - m_l - m_r), max(10, h - m_t - m_b)
@@ -380,7 +387,7 @@ class Pes3D(QWidget):
     def draw(self, p: QPainter, w: int, h: int):
         if self.Z is None or self.Z.size == 0:
             p.setPen(QColor(120, 125, 135))
-            p.drawText(QRectF(0, 0, w, h), Qt.AlignCenter, "Aucune grille à afficher.")
+            p.drawText(QRectF(0, 0, w, h), Qt.AlignCenter, _tr("Aucune grille à afficher."))
             return
         x, y, z, zmax, zlo = self._xyz()
         SX, SY, D = self._project(x, y, z, w, h)

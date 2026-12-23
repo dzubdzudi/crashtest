@@ -17,6 +17,13 @@ from lilian.ui import panes
 from lilian.dock.interactions import COLORS, LABELS, Interaction
 from lilian.dock.interactions import group_of as I_group
 
+def _tr(s: str) -> str:
+    """Traduit un texte PEINT. Le parcours des widgets ne voit pas `drawText` :
+    ce texte n'est le texte d'aucun widget, il est tracé à chaque repeinture."""
+    from lilian.traduction import tr_riche
+    return tr_riche(s) or s
+
+
 
 
 # Rayon des pastilles de résidu. « TRP » en gras sur la première ligne et « A:293 » sur la seconde tiennent
@@ -360,7 +367,7 @@ class DiagramWidget(QWidget):
         if not self.res or not self.res.get("interactions"):
             p.setPen(QColor(110, 110, 110))
             p.drawText(QRectF(0, 0, w, h), Qt.AlignCenter,
-                       "Aucune interaction à afficher.\nLance un docking puis choisis une pose.")
+                       _tr("Aucune interaction à afficher.\nLance un docking puis choisis une pose."))
             return
         pts, bonds, syms = self._ligand_2d()
         cx, cy = w / 2, h / 2

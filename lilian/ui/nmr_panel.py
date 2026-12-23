@@ -28,6 +28,28 @@ from lilian.nmr import display, qmnmr
 from lilian.ui.nmr_dialog import StickPlot
 from lilian.ui.qmnmr_dialog import NmrSettingsWidget
 
+def _tr_journal(s) -> str:
+    """Traduit une LIGNE DE JOURNAL avant de l'afficher.
+
+    Les moteurs écrivent leurs messages en français, depuis une centaine d'endroits répartis dans
+    `screen/`, `dock/`, `qm/` et `nmr/`. Les traduire un par un demanderait de toucher chacun de ces
+    endroits, et le prochain message ajouté serait de nouveau en français sans que rien ne le
+    signale. Ils convergent tous ici, au moment d'être affichés : un seul point à traduire, et ce
+    qui s'y ajoutera plus tard passera par le même chemin. Les parties variables — un nombre, un nom
+    de molécule, un chemin — traversent intactes, la traduction ne portant que sur les morceaux
+    connus.
+    """
+    from lilian.traduction import tr_riche
+    return tr_riche(str(s)) or str(s)
+
+
+def _tr(s: str) -> str:
+    """Traduit une chaîne de FORMAT avant que `%` ne la remplisse : le texte
+    rempli est différent à chaque appel et ne peut pas figurer au dictionnaire."""
+    from lilian.traduction import tr_riche
+    return tr_riche(s) or s
+
+
 
 class NmrThread(QThread):
     log = Signal(str)
@@ -196,7 +218,7 @@ class NmrPanel(QWidget):
         self.b_run.setEnabled(False)
         self.b_stop.setEnabled(True)
         n = "1 conformère" if not s.conformers else "jusqu'à %d conformères" % s.n_conf_max
-        self.lbl.setText("Calcul lancé : %s, %s%s." % (n, qmnmr.pyscfrun.level_slug(s.level_index),
+        self.lbl.setText(_tr("Calcul lancé : %s, %s%s.") % (n, qmnmr.pyscfrun.level_slug(s.level_index),
                                                        ", TMS calculé" if s.tms_reference else ""))
         self.thread = NmrThread(m, self.workdir(), s)
         self.thread.log.connect(self._on_log)
@@ -210,7 +232,7 @@ class NmrPanel(QWidget):
             self.lbl.setText("Arrêt demandé…")
 
     def _on_log(self, line: str):
-        self.log.appendPlainText(line)
+        self.log.appendPlainText(_tr_journal(line))
 
     def _on_progress(self, frac: float, text: str):
         self.bar.setValue(int(max(0.0, min(1.0, frac)) * 1000))
@@ -233,7 +255,7 @@ class NmrPanel(QWidget):
         self.bar.setValue(1000)
         preds = res.get("preds") or []
         self._fill(preds, res)
-        self.lbl.setText("Terminé : %d signal(s). Référence : %s." % (len(preds), res.get("reference_how", "—")))
+        self.lbl.setText(_tr("Terminé : %d signal(s). Référence : %s.") % (len(preds), res.get("reference_how", "—")))
         m = self.get_mol()
         m.push_undo()
         self.b_values.setEnabled(True)
@@ -321,10 +343,10 @@ class NmrPanel(QWidget):
                 if c == 2:
                     it.setForeground(QColor(150, 110, 0) if pol else QColor(58, 111, 216))
                 if pol:
-                    it.setToolTip("Proton échangeable (%s) : son déplacement réel vient surtout des liaisons "
+                    it.setToolTip(_tr("Proton échangeable (%s) : son déplacement réel vient surtout des liaisons "
                                   "hydrogène entre molécules, absentes d'un calcul sur molécule isolée. "
                                   "Compte plusieurs ppm d'écart, et utilise « Calibrer les H échangeables… » "
-                                  "pour recaler sur une valeur mesurée dans TES conditions." % pol)
+                                  "pour recaler sur une valeur mesurée dans TES conditions.") % pol)
                 self.table.setItem(r, c, it)
         self.table.resizeColumnsToContents()
         # Deux spectres : 13C (0–220 ppm) et 1H (0–12 ppm), aux échelles usuelles.
@@ -383,7 +405,7 @@ class NmrPanel(QWidget):
             return
         with open(f, "w", encoding="utf-8-sig") as fh:
             fh.write(self._table_text(";"))
-        self.lbl.setText("Enregistré : %s" % f)
+        self.lbl.setText(_tr("Enregistré : %s") % f)
 
     # ------------------------------------------------------------ calibration des H échangeables
     def _calibrate(self):
@@ -437,5 +459,5 @@ class NmrPanel(QWidget):
         if box is not None:
             box.setValue(round(box.value() + delta, 2))
         self.cfg.polar.setChecked(True)
-        self.lbl.setText("Décalage %s réglé à %+.2f ppm d'après ta mesure. Relance le calcul pour l'appliquer."
+        self.lbl.setText(_tr("Décalage %s réglé à %+.2f ppm d'après ta mesure. Relance le calcul pour l'appliquer.")
                          % (kind, self.cfg.ps[kind].value()))

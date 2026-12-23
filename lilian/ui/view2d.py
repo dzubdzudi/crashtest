@@ -30,6 +30,13 @@ RING_TOOLS = [("r3", "ring3", "Cyclopropane"), ("r4", "ring4", "Cyclobutane"), (
               ("benz", "benz", "Benzène")]
 from lilian.ui.theme import BAR_CSS
 
+def _tr(s: str) -> str:
+    """Traduit un texte PEINT. Le parcours des widgets ne voit pas `drawText` :
+    ce texte n'est le texte d'aucun widget, il est tracé à chaque repeinture."""
+    from lilian.traduction import tr_riche
+    return tr_riche(s) or s
+
+
 FRAME_CSS = BAR_CSS
 
 
@@ -924,7 +931,7 @@ class View2D(QWidget):
         heavy = self._drawn()
         if not heavy and not m.shapes:
             p.setPen(QColor(150, 150, 150))
-            p.drawText(self.rect(), Qt.AlignCenter, "Choisis un élément à gauche ou un cycle à droite, puis clique ici")
+            p.drawText(self.rect(), Qt.AlignCenter, _tr("Choisis un élément à gauche ou un cycle à droite, puis clique ici"))
         labels = {i: self._label(i) for i in heavy}
         font = self._font()
         p.setFont(font)
@@ -1172,8 +1179,8 @@ class View2D(QWidget):
         if undef:
             p.setFont(QFont(self.font().family(), 9))
             p.drawText(QPointF(10, self.height() - 10),
-                       "%d centre(s) asymétrique(s) sans configuration précisée : trace une liaison en "
-                       "coin pour choisir l'énantiomère." % len(undef))
+                       _tr("%d centre(s) asymétrique(s) sans configuration précisée : trace une "
+                           "liaison en coin pour choisir l'énantiomère.") % len(undef))
 
     def _draw_shapes(self, p):
         for sh in self.mol.shapes:

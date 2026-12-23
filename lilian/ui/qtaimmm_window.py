@@ -32,6 +32,28 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog,
 
 from lilian.dock import qtaimmm as Q
 
+def _tr_journal(s) -> str:
+    """Traduit une LIGNE DE JOURNAL avant de l'afficher.
+
+    Les moteurs écrivent leurs messages en français, depuis une centaine d'endroits répartis dans
+    `screen/`, `dock/`, `qm/` et `nmr/`. Les traduire un par un demanderait de toucher chacun de ces
+    endroits, et le prochain message ajouté serait de nouveau en français sans que rien ne le
+    signale. Ils convergent tous ici, au moment d'être affichés : un seul point à traduire, et ce
+    qui s'y ajoutera plus tard passera par le même chemin. Les parties variables — un nombre, un nom
+    de molécule, un chemin — traversent intactes, la traduction ne portant que sur les morceaux
+    connus.
+    """
+    from lilian.traduction import tr_riche
+    return tr_riche(str(s)) or str(s)
+
+
+def _tr(s: str) -> str:
+    """Traduit une chaîne de FORMAT avant que `%` ne la remplisse : le texte
+    rempli est différent à chaque appel et ne peut pas figurer au dictionnaire."""
+    from lilian.traduction import tr_riche
+    return tr_riche(s) or s
+
+
 
 #: Figures proposées à l'onglet 5. Chacune coûte du temps de calcul : on choisit.
 FIGURES = [
@@ -71,12 +93,17 @@ class QtaimMmWindow(QMainWindow):
 
     launched = Signal(dict)
 
-    def __init__(self, parent=None, get_mol: Callable = None, runner: Optional[Callable] = None):
+    def __init__(self, parent=None, get_mol: Callable = None, runner: Optional[Callable] = None,
+                 on_result: Optional[Callable] = None):
         super().__init__(parent)
         self.setWindowTitle("Lilian — docking QtaiM/MM")
         self.resize(1500, 920)
         self.get_mol = get_mol
         self.runner = runner
+        # Une campagne terminée N'APPARAISSAIT PAS dans « Results » : cette fenêtre était la seule à
+        # ne recevoir aucun collecteur. Le calcul le plus long du logiciel était donc le seul dont
+        # il ne restait aucune trace dans le projet, et il fallait retrouver son dossier à la main.
+        self.on_result = on_result
         self.s = Q.Settings()
         self.molecules: List[Dict] = []        # [{"name", "smiles", "mol", "confs": [ndarray]}]
         self.rec_atoms: List[dict] = []
@@ -624,7 +651,7 @@ class QtaimMmWindow(QMainWindow):
         if d is None:
             self.lbl_out.setText("Indique un emplacement et un nom de dossier.")
             return
-        self.lbl_out.setText("Tout sera écrit dans <code>%s</code>%s"
+        self.lbl_out.setText(_tr("Tout sera écrit dans <code>%s</code>%s")
                              % (d, " — <b>ce dossier existe déjà</b>" if d.exists() else ""))
 
     def _refresh_molecules(self):
@@ -663,7 +690,7 @@ class QtaimMmWindow(QMainWindow):
             # désigner une molécule pour que ses conformères apparaissent.
             self.list_mol.setCurrentRow(0)
         n = sum(len(d["confs"]) for d in self.molecules)
-        self.lbl_state.setText("%d molécule(s), %d conformère(s) au total." % (len(self.molecules), n))
+        self.lbl_state.setText(_tr("%d molécule(s), %d conformère(s) au total.") % (len(self.molecules), n))
 
     def _generate(self):
         if not self.molecules:
@@ -792,7 +819,7 @@ class QtaimMmWindow(QMainWindow):
         self._auto_box()
         self._refresh_box()
         self._test_qm(quiet=True)
-        self.lbl_state.setText("structure chargée : %d atomes, %d composant(s) hétéro"
+        self.lbl_state.setText(_tr("structure chargée : %d atomes, %d composant(s) hétéro")
                                % (len(self.rec_atoms), self.list_comp.count()))
 
     def _fill_components(self):
@@ -843,7 +870,7 @@ class QtaimMmWindow(QMainWindow):
             for s, val in zip(self.cxyz, c):
                 s.setValue(float(val))
             self.rb_colig.setChecked(True)
-            self.lbl_colig.setText("Ligand co-cristallisé : <b>%s</b> %s%s — centre %.3f, %.3f, %.3f Å"
+            self.lbl_colig.setText(_tr("Ligand co-cristallisé : <b>%s</b> %s%s — centre %.3f, %.3f, %.3f Å")
                                    % (key[0], key[1], key[2], c[0], c[1], c[2]))
         else:
             self.rb_manual.setChecked(True)
@@ -877,8 +904,8 @@ class QtaimMmWindow(QMainWindow):
         self.sp_box.blockSignals(True)
         self.sp_box.setValue(side)
         self.sp_box.blockSignals(False)
-        self.lbl_box.setText("%.0f Å : la plus grande molécule (<i>%s</i>) mesure %.1f Å, plus 10 Å de "
-                             "marge pour ses rotations." % (side, who, span))
+        self.lbl_box.setText(_tr("%.0f Å : la plus grande molécule (<i>%s</i>) mesure %.1f Å, plus 10 Å de "
+                             "marge pour ses rotations.") % (side, who, span))
         self._refresh_box()
 
     def _components_changed(self, *_a):
@@ -1117,7 +1144,7 @@ class QtaimMmWindow(QMainWindow):
                            self.chk_side.isChecked(), extra)
         self._qm_teste = True
         self.lbl_region.setText(
-            "%s<br>Essai fait avec <i>%s</i>, la plus grosse molécule, posée au centre de la boîte.%s"
+            _tr("%s<br>Essai fait avec <i>%s</i>, la plus grosse molécule, posée au centre de la boîte.%s")
             % (Q.region_report(info, float(self.sp_radius.value()), self.chk_side.isChecked()),
                d["name"], note_mode))
         inside = self._residues_of(info["indices"], rec)
@@ -1513,12 +1540,12 @@ class QtaimMmWindow(QMainWindow):
                 self, "Campagne",
                 "Aucune pose : le docking a échoué sur %d conformère(s).\n\n%s\n\nLe journal complet "
                 "est dans l'écran de chargement." % (len(echecs), "\n".join(echecs[:4])))
-            self.lbl_state.setText("Docking en échec : %s" % echecs[0][:160])
+            self.lbl_state.setText(_tr("Docking en échec : %s") % echecs[0][:160])
             return
         if phase == "dock":
             self.docked = True
             msg = "Docking terminé : %d pose(s) retenue(s) après élagage." % n
-            self.lbl_dock.setText("%s Tableau et fichiers dans %s. Choisis les poses à analyser."
+            self.lbl_dock.setText(_tr("%s Tableau et fichiers dans %s. Choisis les poses à analyser.")
                                   % (msg, where))
             # L'onglet 4 est celui où l'on CHOISIT ce qu'on analyse ; sauter directement au 5 faisait
             # passer par-dessus cette décision.
@@ -1538,8 +1565,33 @@ class QtaimMmWindow(QMainWindow):
                     len(rates), "; ".join("%s : %s" % (a, str(b)[:80]) for a, b in rates[:2]))
         if res.get("stopped"):
             msg = "Arrêté — " + msg
+        self._enregistrer_resultat(res, phase, where, n)
         QMessageBox.information(self, "Campagne", "%s\n\nRésultats dans :\n%s" % (msg, where))
         self.lbl_state.setText("%s — %s" % (msg, where))
+
+    def _enregistrer_resultat(self, res: Dict, phase: str, where: str, n: int):
+        """Inscrit la campagne dans « Results », avec son code et son dossier.
+
+        Les deux phases sont enregistrées séparément : un docking sans analyse reste un résultat
+        qu'on veut retrouver — ses poses sont sur le disque et son code les refait à l'identique.
+        """
+        if not self.on_result:
+            return
+        try:
+            s = self.settings()
+            titre = ("dock QTAIM/MM — %d pose(s)" % n if phase == "dock"
+                     else "QTAIM/MM — %d pose(s) analysée(s)" % n)
+            params = {"engine": "qtaimmm", "phase": phase,
+                      "receptor": getattr(s, "receptor", "") or "",
+                      "molecules": len(getattr(self, "molecules", []) or []),
+                      "level": getattr(s, "level", "") or ""}
+            resume = {"poses": n, "figures": sum(len(r.get("figures") or {})
+                                                 for r in (res.get("rows") or [])),
+                      "csv": res.get("csv", "")}
+            self.on_result("dock_qtaimmm", titre, params, resume, self.code_repro(), where)
+        except Exception as e:                      # l'enregistrement ne doit jamais perdre un calcul
+            self.lbl_state.setText(_tr("%s — résultat non inscrit au projet (%s)")
+                                   % (self.lbl_state.text(), e))
 
     def resizeEvent(self, ev):
         super().resizeEvent(ev)
@@ -1966,7 +2018,10 @@ class Gallery(QWidget):
         self.list_figs = QListWidget()
         self.list_figs.currentRowChanged.connect(lambda *_a: self._montrer())
         gauche.addWidget(self.list_figs, 2)
-        self.b_aide = QPushButton("?  À quoi sert cette figure")
+        # Le « ? » en tête était un reste d'icône : il se lisait comme une question posée au
+        # lecteur, et « À quoi sert cette figure » traduit mot à mot donnait « What this figure is
+        # for », qui ne se dit pas. Le bouton dit maintenant ce qu'il fait : lire la figure.
+        self.b_aide = QPushButton("Comment lire cette figure")
         self.b_aide.clicked.connect(self._aide)
         gauche.addWidget(self.b_aide)
         self.b_save = QPushButton("Enregistrer cette figure…")
@@ -2043,6 +2098,35 @@ class Gallery(QWidget):
         lay.addLayout(droite, 6)
         self._courant = ""
         self._zoom = 1.0
+
+    def charger_dossier(self, dossier) -> int:
+        """Remplit la galerie depuis un dossier de campagne DÉJÀ CALCULÉ, sans rien relancer.
+
+        Une campagne écrit un sous-dossier par pose, avec ses figures en PNG et son travail de
+        figures. Tout est donc sur le disque : rouvrir un résultat n'a pas à refaire l'analyse, il
+        suffit de relire ce que la campagne a laissé. C'est ce qui permet au double-clic sur un
+        résultat de montrer les figures en une seconde plutôt qu'en une heure.
+        """
+        from lilian.ui.qtaim3d import GROUPE_DE
+        d = Path(dossier or "")
+        if not d.is_dir():
+            return 0
+        lignes = []
+        for sub in sorted(x for x in d.rglob("*") if x.is_dir()):
+            figures = {}
+            for png in sorted(sub.glob("*.png")):
+                figures[png.stem] = str(png)
+            if not figures and not list(sub.glob("figures_job_*.pkl")):
+                continue
+            # Le nom de la molécule et le numéro de pose se lisent sur le chemin : c'est la campagne
+            # qui les a écrits ainsi, et c'est la seule source quand le tableau n'est plus en mémoire.
+            rel = sub.relative_to(d)
+            parties = list(rel.parts)
+            lignes.append({"molecule": parties[0] if parties else sub.name,
+                           "pose": parties[-1] if len(parties) > 1 else "1",
+                           "folder": str(sub), "figures": figures})
+        self.charger(lignes)
+        return len(lignes)
 
     def charger(self, rows, failed=()):
         """Remplit la galerie depuis les lignes du tableau final."""
@@ -2194,7 +2278,7 @@ class Gallery(QWidget):
         self.panneau3d = Graphe3D(self.hote3d, d)
         self.hote3d.layout().addWidget(self.panneau3d)
         self.pile.setCurrentWidget(self.hote3d)
-        self.caption.setText("graphe QTAIM en trois dimensions — %s" % d)
+        self.caption.setText(_tr("graphe QTAIM en trois dimensions — %s") % d)
 
     def _montrer_cartes(self):
         """Pose le panneau de cartes de la pose courante, en le bâtissant la première fois."""
@@ -2424,7 +2508,7 @@ class RunOverlay(QWidget):
         self.stopped.emit()
 
     def append(self, line: str):
-        self.log.appendPlainText(str(line))
+        self.log.appendPlainText(_tr_journal(line))
         sb = self.log.verticalScrollBar()
         sb.setValue(sb.maximum())
 

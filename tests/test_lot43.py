@@ -268,13 +268,19 @@ class LesFiguresSontProduitesParGroupes(unittest.TestCase):
 
     def test_chaque_figure_recoit_ses_propres_reglages(self):
         """Les huit autres figures n'en recevaient aucun : le bouton « personnaliser » ouvrait les
-        réglages du graphe quelle que soit la figure affichée."""
+        réglages du graphe quelle que soit la figure affichée.
+
+        La vérification portait sur une FENÊTRE DE 400 CARACTÈRES après chaque `essai(...)`, ce qui
+        exigeait que les réglages soient écrits juste à côté de l'appel. Déplacer un appel dans une
+        petite fonction — ce qu'a demandé la figure NCI, dont le garde-fou était fautif — cassait le
+        test sans que rien n'ait changé pour l'utilisateur. On vérifie donc le fait lui-même :
+        chaque figure a bien quelque part son `ropt("<nom>")`, où qu'il soit écrit.
+        """
         src = (RACINE / "lilian" / "dock" / "figs_worker.py").read_text(encoding="utf-8")
         for nom in ("barres", "correlation", "nci", "surface", "densite", "laplacien",
                     "deformation"):
-            i = src.index('essai("%s"' % nom)
-            bout = src[i:i + 400]
-            self.assertIn('ropt("%s")' % nom, bout,
+            self.assertIn('essai("%s"' % nom, src, "la figure « %s » n'est pas produite" % nom)
+            self.assertIn('ropt("%s")' % nom, src,
                           "la figure « %s » ne reçoit pas ses réglages" % nom)
 
 

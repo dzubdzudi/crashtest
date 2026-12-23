@@ -21,6 +21,13 @@ from typing import List, Optional, Tuple
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QImage, QPainter, QPen
 
+def _tr(s: str) -> str:
+    """Traduit un texte PEINT. Le parcours des widgets ne voit pas `drawText` :
+    ce texte n'est le texte d'aucun widget, il est tracé à chaque repeinture."""
+    from lilian.traduction import tr_riche
+    return tr_riche(s) or s
+
+
 #: Taille d'une poignée, en pixels d'écran. Les poignées ne suivent PAS le zoom : une poignée
 #: devenue minuscule parce qu'on a dézoomé serait introuvable, et c'est l'inverse du but.
 POIGNEE = 9.0
@@ -290,5 +297,5 @@ class CalqueImages:
         else:
             p.setPen(QPen(QColor(120, 126, 140)))
             p.drawText(QRectF(cadre.left(), cadre.top() - 16, 200, 14), Qt.AlignLeft,
-                       "verrouillée")
+                       _tr("verrouillée"))
         p.restore()

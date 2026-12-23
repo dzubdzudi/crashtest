@@ -26,6 +26,28 @@ from lilian.ui.pes_views import Pes2D, Pes3D, HARTREE_KJ
 from lilian.ui.scan_dialog import ScanDialog
 from lilian.repro import code as repro
 
+def _tr_journal(s) -> str:
+    """Traduit une LIGNE DE JOURNAL avant de l'afficher.
+
+    Les moteurs écrivent leurs messages en français, depuis une centaine d'endroits répartis dans
+    `screen/`, `dock/`, `qm/` et `nmr/`. Les traduire un par un demanderait de toucher chacun de ces
+    endroits, et le prochain message ajouté serait de nouveau en français sans que rien ne le
+    signale. Ils convergent tous ici, au moment d'être affichés : un seul point à traduire, et ce
+    qui s'y ajoutera plus tard passera par le même chemin. Les parties variables — un nombre, un nom
+    de molécule, un chemin — traversent intactes, la traduction ne portant que sur les morceaux
+    connus.
+    """
+    from lilian.traduction import tr_riche
+    return tr_riche(str(s)) or str(s)
+
+
+def _tr(s: str) -> str:
+    """Traduit un texte PEINT. Le parcours des widgets ne voit pas `drawText` :
+    ce texte n'est le texte d'aucun widget, il est tracé à chaque repeinture."""
+    from lilian.traduction import tr_riche
+    return tr_riche(s) or s
+
+
 STAR = "★"
 EV = tasks.HARTREE_EV
 
@@ -148,14 +170,14 @@ class SpectrumWidget(QWidget):
             x = self._fx(fr, w, left, right)
             p.drawLine(QPointF(x, base), QPointF(x, base + 4))
             p.drawText(QRectF(x - 24, base + 5, 48, 14), Qt.AlignCenter, str(fr))
-        p.drawText(QRectF(left, h - 20, w - left - right, 16), Qt.AlignCenter, "Nombre d'onde (cm⁻¹)")
+        p.drawText(QRectF(left, h - 20, w - left - right, 16), Qt.AlignCenter, _tr("Nombre d'onde (cm⁻¹)"))
         p.save()
         p.translate(14, (top + base) / 2)
         p.rotate(-90)
-        p.drawText(QRectF(-110, -10, 220, 18), Qt.AlignCenter, "Transmittance (%)" if self.transmittance else "Intensité IR (km·mol⁻¹)")
+        p.drawText(QRectF(-110, -10, 220, 18), Qt.AlignCenter, "Transmittance (%)" if self.transmittance else _tr("Intensité IR (km·mol⁻¹)"))
         p.restore()
         if not self.vibs:
-            p.drawText(QRectF(left, top, w - left - right, base - top), Qt.AlignCenter, "Lance « Optimisation + fréquences »")
+            p.drawText(QRectF(left, top, w - left - right, base - top), Qt.AlignCenter, _tr("Lance « Optimisation + fréquences »"))
             return
         xs, y, has_int, mx = self._curve()
         ymax = max(float(y.max()), 1e-9)
@@ -233,6 +255,31 @@ class SpectrumWidget(QWidget):
             self.sel = min(pos)[1]
             self.picked.emit(self.sel)
             self.update()
+
+
+def pas_de_graduation(etendue: float, cibles: int = 7, candidats=()) -> float:
+    """Un pas de graduation lisible pour une étendue donnée.
+
+    Les deux axes du scan avaient un pas FIGÉ : 0,5 Å pour les distances, 50 kJ/mol pour les
+    énergies. C'est juste pour l'étendue qu'on avait en tête en l'écrivant, et faux pour toutes les
+    autres. Un scan de 2,5 à 1,5 Å — une étendue de 1 Å, ce qui est courant pour une liaison qu'on
+    étire — ne pouvait donner que trois traits : 2,5, 2,0 et 1,5. On lisait la courbe en comptant
+    les pixels. Une barrière de 20 kJ/mol, elle, n'avait aucune graduation du tout.
+
+    Le pas est donc choisi d'après l'étendue, parmi des valeurs qu'un lecteur reconnaît au premier
+    coup d'œil (1, 2, 2,5 et 5, et leurs multiples par une puissance de dix) : un pas de 0,3 ou de
+    0,7 oblige à faire une addition pour lire une position.
+    """
+    etendue = abs(float(etendue))
+    if not (etendue > 0) or etendue != etendue:
+        return 1.0
+    brut = etendue / max(1, cibles)
+    expo = math.floor(math.log10(brut)) if brut > 0 else 0
+    base = 10.0 ** expo
+    for mult in (candidats or (1.0, 2.0, 2.5, 5.0, 10.0)):
+        if base * mult >= brut:
+            return base * mult
+    return base * 10.0
 
 
 class ScanWidget(QWidget):
@@ -433,7 +480,7 @@ class ScanWidget(QWidget):
         if not self.d:
             p.setPen(QColor(120, 120, 120))
             p.drawText(QRectF(0, 0, w, h), Qt.AlignCenter,
-                       "Scan relaxé : choisis deux atomes, puis lance le calcul.")
+                       _tr("Scan relaxé : choisis deux atomes, puis lance le calcul."))
             return
         emin, emax = self._erange()
         rects = self._rects(w, h)
@@ -443,11 +490,14 @@ class ScanWidget(QWidget):
             return y1 - (v - emin) / ((emax - emin) or 1e-9) * (y1 - y0)
 
         # ---- étiquettes de l'axe des énergies, une seule fois pour les deux panneaux
-        step_e = 50.0
+        # Le pas suit l'étendue : une barrière de 20 kJ/mol n'avait aucune graduation avec 50.
+        step_e = pas_de_graduation(emax - emin, cibles=6)
         p.setPen(QColor(110, 115, 125))
         v = math.ceil(emin / step_e) * step_e
         while v <= emax + 1e-6:
-            p.drawText(QRectF(0, yof(v) - 8, self.L - 6, 16), Qt.AlignRight | Qt.AlignVCenter, "%.0f" % v)
+            fmt = "%.0f" if step_e >= 1 else ("%.1f" if step_e >= 0.1 else "%.2f")
+            p.drawText(QRectF(0, yof(v) - 8, self.L - 6, 16), Qt.AlignRight | Qt.AlignVCenter,
+                       fmt % v)
             v += step_e
         p.save()
         p.translate(14, (y0 + y1) / 2)
@@ -472,18 +522,24 @@ class ScanWidget(QWidget):
                 p.setPen(QPen(QColor(150, 156, 168), 1.4))
                 p.drawLine(QPointF(r.x(), yof(0.0)), QPointF(r.right(), yof(0.0)))
                 p.setPen(QPen(QColor(226, 230, 236), 1))
-            first = math.floor(lo * 2) / 2.0
+            # Le pas des distances suivait lui aussi une constante (0,5 Å) : pour un scan de
+            # 2,5 à 1,5 Å cela faisait trois traits en tout. Il se calcule maintenant sur l'étendue
+            # réellement balayée, et l'étiquette gagne une décimale quand le pas est fin.
+            step_d = pas_de_graduation(hi - lo, cibles=7)
+            dec_d = 1 if step_d >= 0.1 else 2
+            first = math.floor(lo / step_d) * step_d
             v = first
             while v <= hi + 1e-9:
                 if lo <= v <= hi:
                     p.drawLine(QPointF(xof(v), y0), QPointF(xof(v), y1))
-                v += 0.5
+                v += step_d
             p.setPen(QColor(110, 115, 125))
             v = first
             while v <= hi + 1e-9:
                 if lo <= v <= hi:
-                    p.drawText(QRectF(xof(v) - 24, y1 + 2, 48, 14), Qt.AlignCenter, "%.1f" % v)
-                v += 0.5
+                    p.drawText(QRectF(xof(v) - 24, y1 + 2, 48, 14), Qt.AlignCenter,
+                               ("%%.%df" % dec_d) % v)
+                v += step_d
             p.setPen(QColor(90, 95, 105))
             p.drawLine(QPointF(r.x(), y1), QPointF(r.right(), y1))
             p.drawLine(QPointF(r.x(), y0), QPointF(r.x(), y1))
@@ -1501,8 +1557,8 @@ class CalcPanel(QWidget):
         self._esp_shown = True
         ntri = sum(len(m["tris"]) for m in meshes)
         self.esp_info.setText(
-            "Échelle de <b>%+.0f</b> à <b>%+.0f kcal/mol</b> — %d bandes, %d triangles, isovaleur %.4f "
-            "e/bohr³.<br>Grille du calcul : %s points, pas %.3f Å."
+            _tr("Échelle de <b>%+.0f</b> à <b>%+.0f kcal/mol</b> — %d bandes, %d triangles, isovaleur %.4f "
+            "e/bohr³.<br>Grille du calcul : %s points, pas %.3f Å.")
             % (lo, hi, len(meshes), ntri, self.esp_iso.value(),
                "×".join(str(x) for x in meta.get("dims", [])), meta.get("step", 0.0)))
 
@@ -1567,7 +1623,7 @@ class CalcPanel(QWidget):
         if ip is not None and ea is not None:
             extra = ("<br>Potentiel d'ionisation %.2f eV, affinité électronique %.2f eV (différences "
                      "d'énergie entre états, pas le théorème de Koopmans)." % (ip * 27.2114, ea * 27.2114))
-        self.fk_info.setText("Lobes de <b>%s</b> à l'isovaleur %.4f — %d maillage(s), %d triangles.%s"
+        self.fk_info.setText(_tr("Lobes de <b>%s</b> à l'isovaleur %.4f — %d maillage(s), %d triangles.%s")
                              % (self.fk_which.currentText().split("—")[0].strip(), self.fk_iso.value(),
                                 len(meshes), sum(len(m["tris"]) for m in meshes), extra))
 
@@ -1606,7 +1662,7 @@ class CalcPanel(QWidget):
         try:
             self._qtaim = qtaim.find(md, bonds, rings, log=self.logbox.appendPlainText)
         except Exception as e:
-            self.qtaim_info.setText("<span style='color:#FF8A80'>Échec : %s</span>" % e)
+            self.qtaim_info.setText(_tr("<span style='color:#FF8A80'>Échec : %s</span>") % e)
             self.b_qtaim.setEnabled(True)
             return
         self.b_qtaim.setEnabled(True)
@@ -1856,7 +1912,7 @@ class CalcPanel(QWidget):
         else:
             self.b_solv.setText("Solvatation : " + (f"{mod} · {sol}" if mod else "phase gaz"))
         self.task = self.setup.task()
-        self.b_run.setToolTip("Lancer : %s — %s" % (self.setup.slug(), self.task))
+        self.b_run.setToolTip(_tr("Lancer : %s — %s") % (self.setup.slug(), self.task))
 
     def _set_solvent(self, m, s):
         self.solvent = (m, s)
@@ -1911,7 +1967,7 @@ class CalcPanel(QWidget):
         self.extra["mult"] = prop
         self.mult.setValue(prop)
         self.mult_note.setText(("⚠ " if not s.sure else "✔ ") + s.reason)
-        self.lbl.setText("Multiplicité corrigée à %d avant le lancement." % prop)
+        self.lbl.setText(_tr("Multiplicité corrigée à %d avant le lancement.") % prop)
         return True
 
     # ------------------------------------------------------------ passerelle vers l'ancien modèle
@@ -2138,14 +2194,21 @@ class CalcPanel(QWidget):
     #: configuration du scan choisie dans la fenêtre « Type de scan… »
     scan_cfg: dict = {"mode": "simple"}
 
-    def _show_scan_config(self, on: bool):
+    def _show_scan_config(self, on: bool, en_cours: bool = True):
         """Replie ou déplie les réglages du scan (type, distances, images).
 
         Déplier la configuration veut dire qu'on prépare un nouveau scan : l'avancement et le journal du
         précédent n'ont plus lieu d'être et laissent la place aux réglages.
+
+        `en_cours` dit si un calcul tourne. La zone d'avancement — barre et journal — ne se montre
+        que dans ce cas. Elle restait affichée APRÈS la fin, ce qui faisait deux défauts d'un coup :
+        le journal se lisait en double, puisque celui du bas est là aussi, et ses cent douze pixels
+        étaient pris sur la courbe, de sorte que le résultat du scan — la seule chose qu'on regarde
+        une fois le calcul fini — se retrouvait à l'étroit ou hors champ. Le journal n'est pas perdu
+        pour autant : celui du bas garde tout, et « Modifier la configuration » ramène la zone.
         """
         if hasattr(self, "scan_run"):
-            self.scan_run.setVisible(not on)
+            self.scan_run.setVisible((not on) and bool(en_cours))
         for w in getattr(self, "scan_cfg_widgets", []):
             w.setVisible(bool(on) and (w is not self.scan_legs[1]["box"]
                                        or getattr(self, "scan_mode", "simple") in ("grid", "seq")))
@@ -2338,7 +2401,7 @@ class CalcPanel(QWidget):
         self.b_solv.setVisible(bool(on))
         self.b_cfg_again.setVisible(not on)
         if not on:
-            self.b_cfg_again.setText("Modifier la configuration  (%s · %s)"
+            self.b_cfg_again.setText(_tr("Modifier la configuration  (%s · %s)")
                                      % (self.setup.slug(), self.task))
 
     def _goto_tab(self, idx: int):
@@ -2404,8 +2467,8 @@ class CalcPanel(QWidget):
                 if abs(self.scan_d.value() - 3.0) < 1e-9:   # valeur par défaut : on propose un écartement
                     self.scan_d.setValue(round(dist(i, j) + 1.5, 3))
                 self.scan_info.setText(
-                    "Atomes choisis : <b>%s</b> et <b>%s</b> — distance actuelle <b>%.3f Å</b>. "
-                    "Indique la distance finale, puis lance le scan." % (nm(i), nm(j), dist(i, j)))
+                    _tr("Atomes choisis : <b>%s</b> et <b>%s</b> — distance actuelle <b>%.3f Å</b>. "
+                    "Indique la distance finale, puis lance le scan.") % (nm(i), nm(j), dist(i, j)))
                 self.scan_info.setTextFormat(Qt.RichText)
             return
         parts = []
@@ -2636,6 +2699,7 @@ class CalcPanel(QWidget):
 
     def _append_log(self, s: str):
         """Une ligne de journal va dans les deux vues : celle du bas et celle de l'onglet Scan."""
+        s = _tr_journal(s)
         self.logbox.appendPlainText(s)
         self.scan_log.appendPlainText(s)
         sb = self.scan_log.verticalScrollBar()
@@ -2721,9 +2785,9 @@ class CalcPanel(QWidget):
             self.b_follow.setEnabled(bool(n_true))
             if n_true:
                 self.ir_info.setText(
-                    "⚠ <b>%d vraie(s) fréquence(s) imaginaire(s)</b> : %s — la structure n'est pas un minimum : "
+                    _tr("⚠ <b>%d vraie(s) fréquence(s) imaginaire(s)</b> : %s — la structure n'est pas un minimum : "
                     "c'est un point selle (état de transition) ou un conformère mal placé. Le bouton orange "
-                    "ci-dessous déforme la géométrie le long du mode le plus bas et relance le calcul."
+                    "ci-dessous déforme la géométrie le long du mode le plus bas et relance le calcul.")
                     % (n_true, ", ".join("%.0f cm⁻¹" % x for x in neg if x < xtb.SOFT_LIMIT)))
                 self.ir_info.setStyleSheet("color:#b71c1c;font-weight:bold;")
                 self.tabs.setTabText(self._ir_tab, "IR  ⚠")
@@ -2793,7 +2857,7 @@ class CalcPanel(QWidget):
             self.scan_plot.setVisible(False)
             self.b_csv.setEnabled(True)
             self.scan_slider.setRange(0, max(0, len(self.scan_frames) - 1))
-            self._show_scan_config(False)
+            self._show_scan_config(False, en_cours=False)
             E = np.asarray(res["energies"], float)
             # Zéro sur le PREMIER point optimisé, c'est-à-dire la géométrie de départ : « combien ça
             # coûte à partir d'ici ». Des valeurs négatives sont donc normales et signifient simplement
@@ -2801,8 +2865,8 @@ class CalcPanel(QWidget):
             from lilian.ui.pes_views import relative_kcal
             rel = relative_kcal(E)
             self.scan_info.setText(
-                "Grille %d × %d = %d images ; de <b>%.1f</b> à <b>%+.1f kcal/mol</b> par rapport au "
-                "premier point (%.1f à %+.1f kJ/mol) ; optimisations convergées : %s, non convergées : %s"
+                _tr("Grille %d × %d = %d images ; de <b>%.1f</b> à <b>%+.1f kcal/mol</b> par rapport au "
+                "premier point (%.1f à %+.1f kJ/mol) ; optimisations convergées : %s, non convergées : %s")
                 % (E.shape[0], E.shape[1], E.size, float(np.nanmin(rel)), float(np.nanmax(rel)),
                    float(np.nanmin(rel)) * 4.184, float(np.nanmax(rel)) * 4.184,
                    res.get("converged", "?"), res.get("failed", "?")))
@@ -2827,7 +2891,7 @@ class CalcPanel(QWidget):
             for note in (res.get("notes") or []):
                 self.logbox.appendPlainText("\nÀ SAVOIR : " + note)
             self.scan_plot.set_data(res["dists"], e, res.get("n_imag"), res.get("legs"), leg_labels)
-            self._show_scan_config(False)
+            self._show_scan_config(False, en_cours=False)
             self.scan_slider.setRange(0, len(self.scan_frames) - 1)
             self.scan_smooth = self._interpolate(self.scan_frames, 4)
             d0, d1 = res["dists"][0], res["dists"][-1]
@@ -2839,8 +2903,8 @@ class CalcPanel(QWidget):
                 cut = sum(1 for z in legs if z == 0)
                 extra = " — deux étapes, la seconde commence à l'image %d" % (cut + 1)
             self.scan_info.setText(
-                "%d images, %.2f → %.2f Å ; barrière ≈ <b>%.1f kJ/mol</b> (%.1f kcal/mol) ; optimisations "
-                "convergées : %s, non convergées : %s%s"
+                _tr("%d images, %.2f → %.2f Å ; barrière ≈ <b>%.1f kJ/mol</b> (%.1f kcal/mol) ; optimisations "
+                "convergées : %s, non convergées : %s%s")
                 % (len(self.scan_frames), d0, d1, max(e), max(e) / 4.184,
                    res.get("converged", "?"), res.get("failed", "?"), extra))
             self.scan_info.setTextFormat(Qt.RichText)
@@ -3343,8 +3407,8 @@ class CalcPanel(QWidget):
         self.scan_d.setValue(round(float(d[k1]), 3))
         self.scan_n.setValue(50)
         self.scan_info.setText(
-            "Affinage : sommet repéré vers <b>%.3f Å</b> (%.1f kJ/mol). Nouveau scan de <b>%.3f</b> à "
-            "<b>%.3f Å</b> en 50 images." % (d[k], e[k], d[k0], d[k1]))
+            _tr("Affinage : sommet repéré vers <b>%.3f Å</b> (%.1f kJ/mol). Nouveau scan de <b>%.3f</b> à "
+            "<b>%.3f Å</b> en 50 images.") % (d[k], e[k], d[k0], d[k1]))
         self.scan_info.setTextFormat(Qt.RichText)
         self.run_scan()
 

@@ -35,6 +35,19 @@ from lilian.screen import blocks as B
 from lilian.screen import pipeline as P
 from lilian.ui.blueprint import BlueprintCanvas
 
+def _tr_journal(s) -> str:
+    """Traduit une LIGNE DE JOURNAL avant de l'afficher (voir `calc_panel._tr_journal`)."""
+    from lilian.traduction import tr_riche
+    return tr_riche(str(s)) or str(s)
+
+
+def _tr(s: str) -> str:
+    """Traduit une chaîne de FORMAT avant que `%` ne la remplisse : le texte
+    rempli est différent à chaque appel et ne peut pas figurer au dictionnaire."""
+    from lilian.traduction import tr_riche
+    return tr_riche(s) or s
+
+
 CSS = """
 QWidget#side{background:#171C22;border:1px solid #333B45;border-radius:6px;}
 QLabel#sidetitle{color:#80D8FF;font-weight:bold;font-size:11px;}
@@ -52,7 +65,7 @@ class BrickChip(QFrame):
         col = B.DIFFICULTY_COLOR.get(d.difficulty, (150, 150, 150))
         self.setFixedSize(186, 62)
         self.setCursor(Qt.OpenHandCursor)
-        self.setToolTip("%s\n\nDifficulté %d/5 — %s\nCoût : %s\n\nGlisse-la sur le canevas."
+        self.setToolTip(_tr("%s\n\nDifficulté %d/5 — %s\nCoût : %s\n\nGlisse-la sur le canevas.")
                         % (d.help, d.difficulty, B.DIFFICULTY_LABEL[d.difficulty], d.cost))
         self.setStyleSheet("QFrame{background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 rgb%s,stop:0.35 #fafafc,"
                            "stop:1 #e9ebf1);border:2px solid rgb%s;border-radius:7px;}"
@@ -481,7 +494,7 @@ class ScreeningWindow(QMainWindow):
             if d.difficulty == diff:
                 self.cat_layout.addWidget(BrickChip(d, self._add_kind))
         self.cat_layout.addStretch(1)
-        self.cat_title.setText("Catégorie %d/5 — %s   (glisse une brique sur le canevas, ou double-clique dessus)"
+        self.cat_title.setText(_tr("Catégorie %d/5 — %s   (glisse une brique sur le canevas, ou double-clique dessus)")
                                % (diff, B.DIFFICULTY_LABEL[diff]))
         self.catalog.show()
         self.catalog.raise_()
@@ -519,7 +532,7 @@ class ScreeningWindow(QMainWindow):
         if d is None:
             return
         if d.unique and any(b["kind"] == kind for b in self.chain):
-            self.lbl.setText("« %s » ne peut figurer qu'une fois." % d.label)
+            self.lbl.setText(_tr("« %s » ne peut figurer qu'une fois.") % d.label)
             return
         self._push_undo()
         blk = self._new_block(kind)
@@ -528,14 +541,14 @@ class ScreeningWindow(QMainWindow):
         blk["pos"] = [(max(xs) + 336.0) if xs else 20.0, (ys[-1] + 30.0) if ys else 36.0]
         self.chain.append(blk)
         self.canvas.set_blocks(self.chain, len(self.chain) - 1, self.canvas.links)
-        self.lbl.setText("« %s » ajoutée. Double-clique dessus pour ses réglages." % d.label)
+        self.lbl.setText(_tr("« %s » ajoutée. Double-clique dessus pour ses réglages.") % d.label)
 
     def _drop_brick(self, kind: str, x: float, y: float):
         d = B.BY_KIND.get(kind)
         if d is None:
             return
         if d.unique and any(b["kind"] == kind for b in self.chain):
-            self.lbl.setText("« %s » ne peut figurer qu'une fois." % d.label)
+            self.lbl.setText(_tr("« %s » ne peut figurer qu'une fois.") % d.label)
             return
         self._push_undo()
         blk = self._new_block(kind)
@@ -544,8 +557,8 @@ class ScreeningWindow(QMainWindow):
         self.canvas.set_blocks(self.chain, len(self.chain) - 1, self.canvas.links)
         # pas d'ouverture automatique des réglages : une fenêtre modale qui surgit à chaque dépôt empêche
         # d'enchaîner les briques. Le double-clic (ou le menu contextuel) ouvre les réglages quand on le veut.
-        self.lbl.setText("« %s » posée. Double-clique dessus pour ses réglages, tire un fil depuis son tenon "
-                         "pour la relier." % d.label)
+        self.lbl.setText(_tr("« %s » posée. Double-clique dessus pour ses réglages, tire un fil depuis son tenon "
+                         "pour la relier.") % d.label)
 
     def _remove(self, i: int):
         if not (0 <= i < len(self.chain)):
@@ -556,7 +569,7 @@ class ScreeningWindow(QMainWindow):
         del self.chain[i]
         self.canvas.links = [(a, b) for a, b in self.canvas.links if a != bid and b != bid]
         self.canvas.set_blocks(self.chain, max(0, i - 1), self.canvas.links)
-        self.lbl.setText("« %s » retirée — Ctrl+Z pour la remettre." % d.label)
+        self.lbl.setText(_tr("« %s » retirée — Ctrl+Z pour la remettre.") % d.label)
 
     def _preset_chosen(self, _idx: int):
         kinds = self.preset.currentData()
@@ -587,7 +600,7 @@ class ScreeningWindow(QMainWindow):
     def _on_selected(self, i: int):
         if 0 <= i < len(self.chain):
             d = B.BY_KIND[self.chain[i]["kind"]]
-            self.lbl.setText("%d. %s — difficulté %d/5. Double-clic = réglages." % (i + 1, d.label, d.difficulty))
+            self.lbl.setText(_tr("%d. %s — difficulté %d/5. Double-clic = réglages.") % (i + 1, d.label, d.difficulty))
 
     # ------------------------------------------------------------ réglages d'une brique
     def _edit_block(self, i: int):
@@ -701,7 +714,7 @@ class ScreeningWindow(QMainWindow):
         # perdaient leur contraste.
         img = self.canvas.render_image(600, dark=True)
         if img.save(f, "PNG"):
-            self.lbl.setText("Figure enregistrée en 600 dpi (%d × %d pixels)." % (img.width(), img.height()))
+            self.lbl.setText(_tr("Figure enregistrée en 600 dpi (%d × %d pixels).") % (img.width(), img.height()))
         else:
             self.lbl.setText("⚠ enregistrement impossible.")
 
@@ -965,7 +978,9 @@ class ScreeningWindow(QMainWindow):
         self.b_stop.setEnabled(True)
         self.t0 = time.time()
         self.thread = ScreenThread(list(chain), wd, self.b_resume.isChecked())
-        self.thread.log.connect(self.logbox.appendPlainText)
+        # Les lignes passent par la traduction avant l'affichage : les blocs du criblage écrivent
+        # leurs messages en français depuis `screen/pipeline.py`, qui n'a pas à les connaître.
+        self.thread.log.connect(lambda s: self.logbox.appendPlainText(_tr_journal(s)))
         self.thread.progress.connect(self._progress)
         self.thread.done.connect(self._finished)
         self.thread.start()

@@ -111,7 +111,9 @@ def info():
     d = InfoDialog(w)
     tabs = d.findChild(QTabWidget)
     names = [tabs.tabText(i) for i in range(tabs.count())]
-    assert names == ["Infos", "Détails", "Journal et crédits"], names
+    # Le journal des versions a quitté Info : on y va pour savoir ce que Lilian a sous le capot
+    # et quoi citer, pas pour relire l'historique des corrections.
+    assert names == ["Infos", "Détails", "Crédits", "Moteurs"], names
     html = changelog_html()
     for soft in ("PySCF", "smina", "AutoDock Vina", "OpenMM", "RDKit", "xtb", "Open Babel"):
         assert soft in html, f"{soft} absent du journal"

@@ -24,6 +24,13 @@ from PySide6.QtWidgets import (QComboBox, QFrame, QGridLayout, QHBoxLayout, QLab
 
 from lilian.qm import catalog as C
 
+def _tr(s: str) -> str:
+    """Traduit une chaîne de FORMAT avant que `%` ne la remplisse : le texte
+    rempli est différent à chaque appel et ne peut pas figurer au dictionnaire."""
+    from lilian.traduction import tr_riche
+    return tr_riche(s) or s
+
+
 
 def _grouped_combo(entries, by_key, current: str) -> QComboBox:
     """Liste déroulante avec des entêtes de famille NON SÉLECTIONNABLES.
@@ -180,7 +187,7 @@ class QmSetup(QWidget):
                 self.selected.discard(key)
             b.setStyleSheet(self._chip_style(b.isChecked(), ok))
             if not ok:
-                b.setToolTip("<b>%s</b><br>%s<br><i>Indisponible en semi-empirique.</i>"
+                b.setToolTip(_tr("<b>%s</b><br>%s<br><i>Indisponible en semi-empirique.</i>")
                              % (kw.title, kw.note))
         if not (self.selected & set(C.TASK_KEYWORDS)):
             # Sans mot-clé de géométrie, le moteur n'a rien à faire du tout : on remet « point simple »,

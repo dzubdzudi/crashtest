@@ -294,7 +294,7 @@ class PanneauFichiers(QWidget):
         lay.addWidget(self.intro)
 
         self.table = QTableWidget(0, 4)
-        self.table.setHorizontalHeaderLabels(["Fichier", "Ce que c'est", "Taille", "À quoi ça sert"])
+        self.table.setHorizontalHeaderLabels(["Fichier", "Ce que c'est", "Taille", "Rôle"])
         self.table.verticalHeader().setVisible(False)
         self.table.setSelectionBehavior(QTableWidget.SelectRows)
         self.table.setEditTriggers(QTableWidget.NoEditTriggers)

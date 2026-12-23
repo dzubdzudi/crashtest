@@ -20,6 +20,28 @@ from lilian.engines import manager
 from lilian.md import run as mdrun
 from lilian.repro import code as repro
 
+def _tr_journal(s) -> str:
+    """Traduit une LIGNE DE JOURNAL avant de l'afficher.
+
+    Les moteurs écrivent leurs messages en français, depuis une centaine d'endroits répartis dans
+    `screen/`, `dock/`, `qm/` et `nmr/`. Les traduire un par un demanderait de toucher chacun de ces
+    endroits, et le prochain message ajouté serait de nouveau en français sans que rien ne le
+    signale. Ils convergent tous ici, au moment d'être affichés : un seul point à traduire, et ce
+    qui s'y ajoutera plus tard passera par le même chemin. Les parties variables — un nombre, un nom
+    de molécule, un chemin — traversent intactes, la traduction ne portant que sur les morceaux
+    connus.
+    """
+    from lilian.traduction import tr_riche
+    return tr_riche(str(s)) or str(s)
+
+
+def _tr(s: str) -> str:
+    """Traduit un texte PEINT. Le parcours des widgets ne voit pas `drawText` :
+    ce texte n'est le texte d'aucun widget, il est tracé à chaque repeinture."""
+    from lilian.traduction import tr_riche
+    return tr_riche(s) or s
+
+
 
 class CurveWidget(QWidget):
     """Tracé simple x/y avec axes légendés (force/distance, PMF, RMSD…)."""
@@ -59,7 +81,7 @@ class CurveWidget(QWidget):
         p.restore()
         if not self.series:
             p.drawText(QRectF(left, top, w - left - right, h - top - bot), Qt.AlignCenter,
-                       "Lance une simulation pour voir les courbes.")
+                       _tr("Lance une simulation pour voir les courbes."))
             return
         xs = [v for s in self.series for v in s["x"]]
         ys = [v for s in self.series for v in s["y"] if v is not None]
@@ -533,6 +555,7 @@ class MdPanel(QWidget):
 
     def _log_line(self, line: str):
         """Journal complet dans la fenêtre des résultats, dernières lignes dans le petit journal du panneau."""
+        line = _tr_journal(line)
         self.logbox.appendPlainText(line)
         self.minilog.appendPlainText(line)
         if self.minilog.blockCount() > 400:              # le petit journal ne garde que la fin

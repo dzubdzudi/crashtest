@@ -19,6 +19,13 @@ from PySide6.QtWidgets import (QButtonGroup, QColorDialog, QComboBox, QDialog, Q
 
 from lilian.chem import elements as E
 
+def _tr(s: str) -> str:
+    """Traduit une chaîne de FORMAT avant que `%` ne la remplisse : le texte
+    rempli est différent à chaque appel et ne peut pas figurer au dictionnaire."""
+    from lilian.traduction import tr_riche
+    return tr_riche(s) or s
+
+
 
 class ColorsDialog(QDialog):
     def __init__(self, parent, mol, selected: Sequence[int]):
@@ -86,7 +93,7 @@ class ColorsDialog(QDialog):
         dark = (c.red() * 0.299 + c.green() * 0.587 + c.blue() * 0.114) < 140
         self.swatch.setStyleSheet("QPushButton{background:%s;color:%s;padding:6px 14px;border-radius:5px;"
                                   "border:1px solid #777}" % (c.name(), "#fff" if dark else "#111"))
-        self.swatch.setText("Couleur : %s" % c.name().upper())
+        self.swatch.setText(_tr("Couleur : %s") % c.name().upper())
 
     def _pick(self):
         c = QColorDialog.getColor(self.color, self, "Couleur des atomes")

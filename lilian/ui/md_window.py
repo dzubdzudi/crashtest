@@ -25,6 +25,13 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDou
 from lilian.md import run as mdrun
 from lilian.ui.md_steps import DONE, RUNNING, STALE, TODO, StepBar
 
+def _tr(s: str) -> str:
+    """Traduit une chaîne de FORMAT avant que `%` ne la remplisse : le texte
+    rempli est différent à chaque appel et ne peut pas figurer au dictionnaire."""
+    from lilian.traduction import tr_riche
+    return tr_riche(s) or s
+
+
 
 def _note(text: str) -> QLabel:
     lab = QLabel(text)
@@ -545,8 +552,7 @@ class MdWindow(QDialog):
             manquants.append("lxml (nécessaire au ligand)")
         if manquants:
             QMessageBox.warning(self, "Environnement",
-                                "Il manque : %s.\n\nReconstruis les moteurs depuis « Info → Moteurs"
-                                "calcul… »." % ", ".join(manquants))
+                                "Il manque : %s.\n\nReconstruis les moteurs depuis « Info → Moteurs »." % ", ".join(manquants))
         else:
             QMessageBox.information(self, "Environnement",
                                     "Tout ce qu'il faut pour la dynamique est présent.\nDétail dans le "
@@ -734,7 +740,7 @@ class MdWindow(QDialog):
         self.b_stop.setEnabled(True)
         self._refresh_buttons()
         label = next(l for k, l, _d in mdrun.STAGES if k == stage)
-        self.state.setText("%s en cours…" % label)
+        self.state.setText(_tr("%s en cours…") % label)
         self.on_log("\n=== %s ===" % label)
         self._timer.start(1000)
         self.runner(s, stage, self.on_log, self.on_progress, self.on_done)
@@ -790,12 +796,12 @@ class MdWindow(QDialog):
         dt = float(self.dt.value())
         hmr = bool(self.hmr.isChecked()) if hasattr(self, "hmr") else False
         if dt > 2.5 and not hmr:
-            w.setText("⚠ %.1f fs sans répartition de masse des hydrogènes : la trajectoire divergera. "
+            w.setText(_tr("⚠ %.1f fs sans répartition de masse des hydrogènes : la trajectoire divergera. "
                       "Reviens à 2 fs, ou coche « HMR » ci-dessous ET refais la Préparation — "
-                      "l'alourdissement se décide à la construction du système." % dt)
+                      "l'alourdissement se décide à la construction du système.") % dt)
             w.setVisible(True)
         elif dt > 4.5:
-            w.setText("⚠ %.1f fs est au-delà de ce que la répartition de masse permet (4 fs)." % dt)
+            w.setText(_tr("⚠ %.1f fs est au-delà de ce que la répartition de masse permet (4 fs).") % dt)
             w.setVisible(True)
         else:
             w.setVisible(False)
@@ -817,9 +823,9 @@ class MdWindow(QDialog):
             return
         try:
             Path(chemin).write_text(self.console.toPlainText(), encoding="utf-8")
-            self.state.setText("journal enregistré : %s" % chemin)
+            self.state.setText(_tr("journal enregistré : %s") % chemin)
         except Exception as e:
-            self.state.setText("journal non enregistré : %s" % e)
+            self.state.setText(_tr("journal non enregistré : %s") % e)
 
     def on_log(self, line: str):
         # TOUT passe par ici, y compris les échecs : c'est cette méthode qui ramène la vue sur la
@@ -849,9 +855,9 @@ class MdWindow(QDialog):
         f = getattr(self, "_last_frac", 0.0)
         if f > 0.02:
             left = max(0.0, done / f - done)
-            self.eta.setText("écoulé %s — reste ≈ %s" % (_hms(done), _hms(left)))
+            self.eta.setText(_tr("écoulé %s — reste ≈ %s") % (_hms(done), _hms(left)))
         else:
-            self.eta.setText("écoulé %s" % _hms(done))
+            self.eta.setText(_tr("écoulé %s") % _hms(done))
 
     def on_done(self, res: Dict):
         self._timer.stop()
@@ -861,7 +867,7 @@ class MdWindow(QDialog):
         dt = time.time() - self.t0
         self.reported.add(stage)
         if res.get("error"):
-            self.state.setText("Échec de « %s » : %s"
+            self.state.setText(_tr("Échec de « %s » : %s")
                                % (next(l for k, l, _d in mdrun.STAGES if k == stage),
                                   mdrun.explain(str(res["error"]))[:300]))
             self.on_log("ÉCHEC : %s" % res["error"])
@@ -879,7 +885,7 @@ class MdWindow(QDialog):
             # minimisation peut « réussir » sans que l'énergie ait bougé, et on ne s'en aperçoit qu'à la
             # production si personne ne l'a écrit noir sur blanc.
             bilan = _summary(stage, res)
-            self.state.setText("%s terminée en %s.%s" % (label, _hms(dt), "  " + bilan if bilan else ""))
+            self.state.setText(_tr("%s terminée en %s.%s") % (label, _hms(dt), "  " + bilan if bilan else ""))
             self.on_log("=== %s terminée en %s ===" % (label, _hms(dt)))
             if bilan:
                 self.on_log(bilan)
@@ -1022,7 +1028,7 @@ class _Ligand2D(QDialog):
 
     def __init__(self, parent, mol, key):
         super().__init__(parent)
-        self.setWindowTitle("Ligand détecté : %s %s%s" % key)
+        self.setWindowTitle(_tr("Ligand détecté : %s %s%s") % key)
         self.resize(560, 480)
         v = QVBoxLayout(self)
         v.addWidget(_note("Reconstruit à partir des coordonnées du PDB : les ordres de liaison sont "

@@ -32,6 +32,13 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QDialog, QHBoxLayou
 from lilian.chem.molecule import Atom, Bond, Molecule
 from lilian.dock.qtaimmm_figs import CP_COLORS, GREEN_EL
 
+def _tr(s: str) -> str:
+    """Traduit une chaîne de FORMAT avant que `%` ne la remplisse : le texte
+    rempli est différent à chaque appel et ne peut pas figurer au dictionnaire."""
+    from lilian.traduction import tr_riche
+    return tr_riche(s) or s
+
+
 #: Les points critiques, avec le nom que porte la case à cocher et ce qu'il faut en comprendre.
 FAMILLES = [
     ("bcp", "Points de liaison (3,−1)", "une liaison ou un contact"),
@@ -653,8 +660,8 @@ class Graphe3D(QWidget):
         self._refaire()
         if not depuis_table and not self._selectionner_ligne(n):
             self.etat.setText(
-                "Le point critique n° %d n'est pas dans le tableau : il est écarté par l'un des "
-                "filtres cochés à gauche. Remets le filtre correspondant pour le voir listé." % (n + 1))
+                _tr("Le point critique n° %d n'est pas dans le tableau : il est écarté par l'un des "
+                "filtres cochés à gauche. Remets le filtre correspondant pour le voir listé.") % (n + 1))
             return
         d = {x["n"]: x for x in classer_cps(self.job)}.get(n)
         if d is not None:
@@ -808,8 +815,8 @@ class Graphe3D(QWidget):
             mot = ("  Le site ne porte aucun hydrogène : les structures cristallographiques n'en "
                    "contiennent presque jamais, les rayons X ne les voyant pas. Les %d seuls présents "
                    "ferment les liaisons coupées au bord de la région QM." % cap)
-        self.etat.setText("%d objets affichés, %d traits.%s\nTourne avec le bouton gauche, zoome à la "
-                          "molette." % (len(m.atoms), len(m.bonds), mot))
+        self.etat.setText(_tr("%d objets affichés, %d traits.%s\nTourne avec le bouton gauche, zoome à la "
+                          "molette.") % (len(m.atoms), len(m.bonds), mot))
 
     def _cartes_sous_cet_angle(self):
         """Refait les cartes de densité et de laplacien dans le plan de l'écran."""
@@ -847,7 +854,7 @@ class Graphe3D(QWidget):
             QMessageBox.warning(self, "Figure", "La figure n'a pas pu être refaite :\n%s" % e)
         self.b_angle.setEnabled(True)
         if chemin:
-            self.etat.setText("Figure refaite sous cet angle :\n%s" % chemin)
+            self.etat.setText(_tr("Figure refaite sous cet angle :\n%s") % chemin)
 
 
 class FenetreGraphe3D(QDialog):

@@ -21,6 +21,28 @@ from lilian.ui import panes
 from lilian.ui.cartoon import CartoonView
 from lilian.ui.interactions_view import InteractionsView
 
+def _tr_journal(s) -> str:
+    """Traduit une LIGNE DE JOURNAL avant de l'afficher.
+
+    Les moteurs écrivent leurs messages en français, depuis une centaine d'endroits répartis dans
+    `screen/`, `dock/`, `qm/` et `nmr/`. Les traduire un par un demanderait de toucher chacun de ces
+    endroits, et le prochain message ajouté serait de nouveau en français sans que rien ne le
+    signale. Ils convergent tous ici, au moment d'être affichés : un seul point à traduire, et ce
+    qui s'y ajoutera plus tard passera par le même chemin. Les parties variables — un nombre, un nom
+    de molécule, un chemin — traversent intactes, la traduction ne portant que sur les morceaux
+    connus.
+    """
+    from lilian.traduction import tr_riche
+    return tr_riche(str(s)) or str(s)
+
+
+def _tr(s: str) -> str:
+    """Traduit une chaîne de FORMAT avant que `%` ne la remplisse : le texte
+    rempli est différent à chaque appel et ne peut pas figurer au dictionnaire."""
+    from lilian.traduction import tr_riche
+    return tr_riche(s) or s
+
+
 # (clé, étiquette) — les quatre mêmes sous-options pour les deux moteurs
 MODES = [("simple", "AutoDock Vina — dock simple (un PDB + le ligand de l'éditeur)"),
          ("detail", "AutoDock Vina — dock poussé (on choisit ce qu'on garde de la structure)"),
@@ -543,7 +565,7 @@ class DockPanel(QWidget):
         except Exception as e:
             QMessageBox.warning(self, "Enregistrer", "Écriture impossible : %s" % str(e)[:200])
             return
-        self.lbl.setText("Complexe écrit : %s (%d atomes de ligand)." % (Path(out).name, n))
+        self.lbl.setText(_tr("Complexe écrit : %s (%d atomes de ligand).") % (Path(out).name, n))
 
     def _cartoon_pose(self, t: Dict, index: int):
         """Charge la cible dans la vue en ruban et y place la pose choisie."""
@@ -580,7 +602,7 @@ class DockPanel(QWidget):
             for r in range(self.table.rowCount()):
                 wr.writerow([(self.table.item(r, c).text() if self.table.item(r, c) else "")
                              for c in range(self.table.columnCount())])
-        self.lbl.setText("Tableau enregistré : %s" % f)
+        self.lbl.setText(_tr("Tableau enregistré : %s") % f)
 
     @staticmethod
     def _rmsd_pair(p) -> str:
@@ -862,7 +884,7 @@ class DockPanel(QWidget):
         if line.startswith("PROGRESS"):
             self.lbl.setText(line.split(" ", 3)[3] if len(line.split(" ", 3)) > 3 else line)
         else:
-            self.log.appendPlainText(line)
+            self.log.appendPlainText(_tr_journal(line))
 
     def _stop(self):
         if self.thread:
@@ -920,11 +942,11 @@ class DockPanel(QWidget):
             if out.lower().endswith(".png") or "PNG" in sel:
                 from lilian.ui import snapshot
                 snapshot.grab(self.cartoon, 600).save(out, "PNG")
-                self.lbl.setText("Image enregistrée : %s" % Path(out).name)
+                self.lbl.setText(_tr("Image enregistrée : %s") % Path(out).name)
             else:
                 n = self.cartoon.export_scene().write(out)
-                self.lbl.setText("Modèle 3D enregistré : %s (%d triangles). Il s'ouvre directement dans "
-                                 "PowerPoint, Word ou l'explorateur Windows." % (Path(out).name, n))
+                self.lbl.setText(_tr("Modèle 3D enregistré : %s (%d triangles). Il s'ouvre directement dans "
+                                 "PowerPoint, Word ou l'explorateur Windows.") % (Path(out).name, n))
         except Exception as e:
             QMessageBox.warning(self, "Enregistrer", "Écriture impossible : %s" % str(e)[:200])
 
@@ -978,7 +1000,7 @@ class DockPanel(QWidget):
         out, _ = QFileDialog.getSaveFileName(self, "Enregistrer l'image", default_name, "Image PNG (*.png)")
         if out:
             img.save(out, "PNG")
-            self.lbl.setText("Image enregistrée : %s" % Path(out).name)
+            self.lbl.setText(_tr("Image enregistrée : %s") % Path(out).name)
 
     def _fill_redock_banner(self, res: Dict):
         """En redocking, les deux écarts quadratiques à la pose cristallographique sont LE résultat.
@@ -1001,8 +1023,8 @@ class DockPanel(QWidget):
             "QLabel{padding:7px;border-radius:6px;background:%s;color:#10240f;font-size:13px}"
             % ("#BFEFC2" if ok else "#FBD2CE"))
         self.redock_rmsd.setText(
-            "<b>Redocking %s</b> — écart à la pose cristallographique : "
-            "<b>%.2f Å</b> sur les atomes lourds, <b>%s</b> hydrogènes compris. %s"
+            _tr("<b>Redocking %s</b> — écart à la pose cristallographique : "
+            "<b>%.2f Å</b> sur les atomes lourds, <b>%s</b> hydrogènes compris. %s")
             % (tgt, heavy, ("%.2f Å" % with_h) if with_h is not None else "—",
                "Le moteur retrouve la pose expérimentale (critère usuel : moins de 2 Å)." if ok
                else "Au-delà de 2 Å : le moteur ne retrouve PAS la pose expérimentale. "
@@ -1184,7 +1206,7 @@ class DockPanel(QWidget):
         # L'intitulé reste « Score (kcal/mol) » : le nom du barème (vina, vinardo…) encombrait l'en-tête et
         # le faisait rogner. Il est dans l'infobulle et dans le paragraphe de méthodes.
         self.table.horizontalHeaderItem(2).setToolTip(
-            "Score du moteur, en kcal/mol%s. Plus il est négatif, meilleur est l'ajustement."
+            _tr("Score du moteur, en kcal/mol%s. Plus il est négatif, meilleur est l'ajustement.")
             % ((" — barème %s" % ", ".join(sorted(kinds))) if kinds else ""))
         dt = time.time() - self.t0
         ok = [t for t in res["targets"] if t["ok"]]
