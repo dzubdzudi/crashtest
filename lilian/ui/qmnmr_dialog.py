@@ -8,6 +8,12 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, 
 from lilian.nmr import qmnmr
 from lilian.qm import pyscfrun
 
+def _tr(s):
+    """Traduit une PARTIE d'un libellé composé, avant qu'il ne soit assemblé."""
+    from lilian.traduction import tr_texte
+    return tr_texte(str(s)) if s else s
+
+
 
 class NmrSettingsWidget(QWidget):
     """Réglages de la RMN quantique. Utilisé tel quel par le panneau RMN et par la fenêtre d'options."""
@@ -26,7 +32,10 @@ class NmrSettingsWidget(QWidget):
         f = QFormLayout()
         self.level = QComboBox()
         for i, (name, _m, _b, stars, _d3, note) in enumerate(pyscfrun.PYSCF_LEVELS):
-            self.level.addItem(f"{name}   {'★' * stars}{'☆' * (5 - stars)}   — {note}", i)
+            # Le nom et les étoiles traversent tels quels ; seule la NOTE est du français. Composer
+            # d'abord et traduire ensuite ne marcherait pas : le texte entier change avec le nombre
+            # d'étoiles, et aucune entrée de dictionnaire ne pourrait le suivre.
+            self.level.addItem(f"{name}   {'★' * stars}{'☆' * (5 - stars)}   — {_tr(note)}", i)
         self.level.setCurrentIndex(self.level.findData(s.level_index))
         f.addRow("Niveau de théorie", self.level)
         self.model = QComboBox()
@@ -34,7 +43,7 @@ class NmrSettingsWidget(QWidget):
         self.model.setCurrentText(s.pcm_model if s.pcm_model in pyscfrun.PCM_MODELS else "C-PCM")
         self.solv = QComboBox()
         for k in pyscfrun.SOLVENTS:
-            self.solv.addItem(f"{k}  (ε = {pyscfrun.eps_of(k):g})", k)
+            self.solv.addItem(f"{_tr(k)}  (ε = {pyscfrun.eps_of(k):g})", k)
         self.solv.setCurrentIndex(max(0, self.solv.findData(s.solvent)))
         f.addRow("Modèle de solvatation", self.model)
         f.addRow("Milieu", self.solv)

@@ -22,11 +22,29 @@ from lilian.ui.gizmo import COLORS as GCOL, NAMES as GNAMES, Gizmo
 from lilian.ui.icons import icon
 from lilian.ui.ptable import PeriodicTable
 
+def _tr_cause(s: str) -> str:
+    """Traduit la cause d'un échec de rendu, qui arrive préfixée du nom de son exception.
+
+    `LAST_ERROR` vaut « RuntimeError: contexte OpenGL refusé par le système ». Le nom de
+    l'exception n'est pas du texte d'interface et ne se traduit pas ; la phrase qui suit, si.
+    """
+    if not s:
+        return s
+    tete, sep, reste = s.partition(": ")
+    if sep and tete.endswith("Error"):
+        return tete + sep + (_tr(reste) or reste)
+    return _tr(s) or s
+
+
 def _tr(s: str) -> str:
     """Traduit un texte PEINT. Le parcours des widgets ne voit pas `drawText` :
     ce texte n'est le texte d'aucun widget, il est tracé à chaque repeinture."""
-    from lilian.traduction import tr_riche
-    return tr_riche(s) or s
+    # `tr_texte` et non `tr_riche` : la correspondance est EXACTE, donc un texte inconnu traverse
+    # intact. `tr_riche` traduit aussi les morceaux connus, ce qui est juste pour une ligne de
+    # journal et dangereux ailleurs — le morceau « contient » a transformé « ne contient pas de
+    # fichier de résultat » en « ne artifact holds pas de fichier de résultat ».
+    from lilian.traduction import tr_texte
+    return tr_texte(s) or s
 
 
 STYLES = [("Boules et bâtons", "ballstick"), ("Bâtons", "sticks"), ("Sphères", "spheres"), ("Fil", "wire")]
@@ -260,9 +278,10 @@ class View3D(QWidget):
         act_gpu = menu.addAction("Surfaces dessinées par la carte graphique")
         act_gpu.setCheckable(True)
         act_gpu.setChecked(self.use_gpu)
-        act_gpu.setToolTip("Décocher pour revenir au rendu logiciel. État : "
-                           + ("carte graphique utilisée" if _gl.available()
-                              else "indisponible (%s)" % (_gl.LAST_ERROR[:80] or "cause inconnue")))
+        act_gpu.setToolTip(_tr("Décocher pour revenir au rendu logiciel. État :") + " "
+                           + (_tr("carte graphique utilisée") if _gl.available()
+                              else _tr("indisponible") + " (%s)"
+                              % (_tr_cause(_gl.LAST_ERROR[:80]) or _tr("cause inconnue"))))
         act_gpu.toggled.connect(self._set_gpu)
         # (le diagnostic du rendu est déjà dans la première section : une seule entrée par action)
         menu.addSeparator()
@@ -312,9 +331,20 @@ class View3D(QWidget):
         self.bar.move(8, 8)
 
     def set_tool(self, k):
+        """Change d'outil, et ABANDONNE la sélection en cours.
+
+        Une sélection appartient à ce qu'on était en train de faire. En la gardant d'un outil à
+        l'autre, on se retrouve à dessiner ou à mesurer avec trois atomes encore surlignés, dont on
+        ne sait plus ni pourquoi ni depuis quand ils le sont — et le geste suivant s'applique
+        parfois à eux, ce qui n'est jamais ce qu'on voulait. `measure_ids` était déjà vidé pour
+        cette raison exacte ; la sélection suit la même règle.
+        """
+        change = (k != self.tool)
         self.tool = k
         if k != "measure":
             self.measure_ids = []
+        if change and self.selected:
+            self.selected = set()
         if k in self.tool_buttons:
             self.tool_buttons[k].setChecked(True)
         self.update()
@@ -437,6 +467,10 @@ class View3D(QWidget):
         self.update()
 
     def say(self, text: str, ms: int = 6000):
+        # Le message est rangé dans une variable, puis PEINT à chaque repeinture : il n'est le
+        # texte d'aucun widget et échappe donc à l'enrobage. C'est ici, au seul endroit par où ils
+        # passent tous, que les messages d'état se traduisent — « Structure verrouillée » compris.
+        text = _tr(text)
         self.status = text
         self.update()
         QTimer.singleShot(ms, self._clear_status)
@@ -1778,6 +1812,16 @@ class View3D(QWidget):
         if e.button() != Qt.LeftButton:
             return
         ai = self._pick_atom(x, y)
+        # UN CLIC DANS LE VIDE ABANDONNE LA SÉLECTION, quel que soit l'outil.
+        #
+        # L'outil « sélection » le faisait déjà, les autres non : on cliquait à côté pour « laisser
+        # tomber », et les atomes restaient surlignés. Maj est l'exception convenue — c'est le
+        # geste qui ajoute à une sélection, et il ne doit pas la défaire.
+        if (ai is None and self.tool != "select" and self.selected
+                and e.button() == Qt.LeftButton
+                and not (e.modifiers() & (Qt.ShiftModifier | Qt.ControlModifier))):
+            self.selected = set()
+            self.update()
         t = self.tool
         if t in ("draw", "erase", "move") and (ai is not None or t != "move") and self._locked():
             return

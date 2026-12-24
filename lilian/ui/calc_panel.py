@@ -5,7 +5,6 @@ import tempfile
 import time
 from pathlib import Path
 import traceback
-from pathlib import Path
 from typing import Callable, Dict, List, Optional
 
 import numpy as np
@@ -26,6 +25,28 @@ from lilian.ui.pes_views import Pes2D, Pes3D, HARTREE_KJ
 from lilian.ui.scan_dialog import ScanDialog
 from lilian.repro import code as repro
 
+def _sans_grilles(res: Dict) -> Dict:
+    """Le résultat, sans ses tableaux numériques — qui ne tiennent pas dans un JSON.
+
+    Une grille ESP pèse plusieurs mégaoctets et vit déjà à côté en `.npy` ; ce qui est gardé ici,
+    c'est le NOM de ces fichiers, que `relire.charger_grilles` sait remettre en place.
+    """
+    import numpy as _np
+
+    def propre(v):
+        if isinstance(v, _np.ndarray):
+            return v.tolist() if v.size <= 20000 else None
+        if isinstance(v, dict):
+            return {k: propre(x) for k, x in v.items() if propre(x) is not None or x is None}
+        if isinstance(v, (list, tuple)):
+            return [propre(x) for x in v]
+        if isinstance(v, (_np.integer, _np.floating)):
+            return v.item()
+        return v
+
+    return {k: propre(v) for k, v in res.items() if propre(v) is not None or v is None}
+
+
 def _tr_journal(s) -> str:
     """Traduit une LIGNE DE JOURNAL avant de l'afficher.
 
@@ -44,8 +65,12 @@ def _tr_journal(s) -> str:
 def _tr(s: str) -> str:
     """Traduit un texte PEINT. Le parcours des widgets ne voit pas `drawText` :
     ce texte n'est le texte d'aucun widget, il est tracé à chaque repeinture."""
-    from lilian.traduction import tr_riche
-    return tr_riche(s) or s
+    # `tr_texte` et non `tr_riche` : la correspondance est EXACTE, donc un texte inconnu traverse
+    # intact. `tr_riche` traduit aussi les morceaux connus, ce qui est juste pour une ligne de
+    # journal et dangereux ailleurs — le morceau « contient » a transformé « ne contient pas de
+    # fichier de résultat » en « ne artifact holds pas de fichier de résultat ».
+    from lilian.traduction import tr_texte
+    return tr_texte(s) or s
 
 
 STAR = "★"
@@ -667,6 +692,7 @@ class ExtrasDialog(QDialog):
     def __init__(self, parent, d: Dict, get_mol: Optional[Callable] = None):
         super().__init__(parent)
         self.get_mol = get_mol
+        self._tabs_resultat = []
         self.setWindowTitle("Extras du calcul")
         f = QFormLayout(self)
         self.charge = QSpinBox(); self.charge.setRange(-6, 6); self.charge.setValue(d["charge"])
@@ -877,6 +903,7 @@ class CalcPanel(QWidget):
                                "le calcul terminé.")
         self._waiting.setWordWrap(True)
         self._waiting.setAlignment(Qt.AlignCenter)
+        self._wait_w = self._waiting
         self.tabs.addTab(self._waiting, "Résultats")
         self.logbox = QPlainTextEdit(); self.logbox.setReadOnly(True)
         self.logbox.setFont(QFont("Consolas", 8))
@@ -978,6 +1005,7 @@ class CalcPanel(QWidget):
         # On retient l'INDICE de cet onglet. Le code marquait l'onglet « IR » en écrivant à l'indice 0,
         # qui était le bon quand l'IR était le premier onglet ; depuis l'ajout de « Résultats » devant, il
         # renommait « Résultats » en « IR » et on se retrouvait avec deux onglets IR.
+        self._tabs_resultat.append(w)
         self._ir_tab = self.tabs.addTab(w, "IR")
         # orbitales
         w = QWidget(); l = QVBoxLayout(w)
@@ -1016,6 +1044,7 @@ class CalcPanel(QWidget):
         rowa.addWidget(self.orb_alpha_lbl)
         l.addWidget(self.orb_info); l.addWidget(self.orb_list); l.addWidget(self.orb_dens)
         l.addLayout(rowq); l.addLayout(rowa); l.addWidget(self.b_lobes); l.addWidget(b)
+        self._tabs_resultat.append(w)
         self.tabs.addTab(w, "Orbitales")
         # charges / Fukui
         w = QWidget(); l = QVBoxLayout(w)
@@ -1030,6 +1059,7 @@ class CalcPanel(QWidget):
                         ("Effacer les annotations", self._clear_notes)):
             b = QPushButton(txt); b.clicked.connect(lambda _=False, f=fn: f()); l.addWidget(b)
         l.addStretch()
+        self._tabs_resultat.append(w)
         self.tabs.addTab(w, "Charges / Fukui")
         # ---------------------------------------------------------------- carte ESP
         w = QWidget(); l = QVBoxLayout(w)
@@ -1087,6 +1117,7 @@ class CalcPanel(QWidget):
         self.esp_info.setTextFormat(Qt.RichText)
         l.addWidget(self.esp_info)
         l.addStretch()
+        self._tabs_resultat.append(w)
         self.tabs.addTab(w, "ESP")
 
         # ---------------------------------------------------------------- Fukui 3D
@@ -1124,6 +1155,7 @@ class CalcPanel(QWidget):
         self.fk_info.setTextFormat(Qt.RichText)
         l.addWidget(self.fk_info)
         l.addStretch()
+        self._tabs_resultat.append(w)
         self.tabs.addTab(w, "Fukui 3D")
 
         # ---------------------------------------------------------------- QTAIM
@@ -1197,6 +1229,7 @@ class CalcPanel(QWidget):
         self.cp_table.horizontalHeader().setStretchLastSection(False)
         self.cp_table.itemSelectionChanged.connect(self._cp_selected)
         l.addWidget(self.cp_table, 1)
+        self._tabs_resultat.append(w)
         self.tabs.addTab(w, "QTAIM")
 
         # scan
@@ -1313,7 +1346,7 @@ class CalcPanel(QWidget):
         self.scan_fn = QComboBox()
         self.scan_bs = QComboBox()
         for fn in C.FUNCTIONALS:
-            self.scan_fn.addItem("%s — %s" % (fn.name, fn.family), fn.key)
+            self.scan_fn.addItem("%s — %s" % (fn.name, _tr(fn.family)), fn.key)
         for bs in C.BASES:
             self.scan_bs.addItem(bs.name, bs.key)
         lv.addWidget(self.scan_fn, 3)
@@ -1417,10 +1450,16 @@ class CalcPanel(QWidget):
         # configuration. Ils revenaient sinon vides, et on y cherchait des boutons qui ne servaient à rien.
         # « Scan » n'est PAS un onglet de résultat : c'est là qu'on choisit les deux atomes, la distance et
         # le nombre d'images. Le masquer rendait le scan relaxé impossible à lancer.
-        self._result_tabs = [i for i in range(self.tabs.count())
-                             if self.tabs.tabText(i) in ("IR", "Orbitales", "Charges / Fukui",
-                                                        "ESP", "Fukui 3D", "QTAIM")]
-        self._wait_tab = next(i for i in range(self.tabs.count()) if self.tabs.tabText(i) == "Résultats")
+        # LES ONGLETS SE REPÈRENT PAR LEUR WIDGET, jamais par leur libellé.
+        #
+        # Ces deux lignes cherchaient les onglets par le texte affiché : `tabText(i) == "Résultats"`.
+        # Cela ne pouvait marcher qu'en français, et rien ne le disait : en anglais le libellé est
+        # « Results », la recherche ne trouvait rien et la construction du panneau s'arrêtait net.
+        # Un widget, lui, ne change pas de nom avec la langue — et son index peut changer sans
+        # qu'on s'en aperçoive, ce que `indexOf` suit tout seul.
+        self._result_tabs = [self.tabs.indexOf(w) for w in self._tabs_resultat
+                             if self.tabs.indexOf(w) >= 0]
+        self._wait_tab = self.tabs.indexOf(self._wait_w)
         self.show_result_tabs(False)
         self._refresh_buttons()
 
@@ -1428,6 +1467,10 @@ class CalcPanel(QWidget):
     #: état des affichages posés sur la vue 3D par ce panneau (valeurs de classe : toujours définies,
     #: même avant le premier calcul et même si la remise à zéro n'est pas passée)
     result: dict = {}
+
+    #: Les widgets des onglets de RÉSULTAT, dans l'ordre où ils sont ajoutés. On garde les widgets
+    #: et non leurs index : un onglet inséré ou retiré décale les index, pas les widgets.
+    _tabs_resultat: list = []
     _esp_shown = False
     _fukui_shown = False
     _qtaim = None
@@ -1895,7 +1938,7 @@ class CalcPanel(QWidget):
                 sub = sm.addMenu(model)
                 for fr in pyscfrun.SOLVENTS:
                     eps = pyscfrun.eps_of(fr)
-                    a = sub.addAction(f"{fr}   (ε = {eps:g})")
+                    a = sub.addAction(f"{_tr(fr)}   (ε = {eps:g})")
                     a.triggered.connect(lambda _=False, m=model, s=fr: self._set_solvent(m, s))
             sm.addSeparator()
             gz = sm.addAction("Phase gaz (le vide n'est pas un défaut : préfère « Air »)")
@@ -1908,7 +1951,8 @@ class CalcPanel(QWidget):
             self.solvent = ("C-PCM", pyscfrun.DEFAULT_SOLVENT)
         mod, sol = self.solvent
         if mod and eng == "pyscf":
-            self.b_solv.setText(f"Milieu : {mod} · {sol} (ε = {pyscfrun.eps_of(sol):g})")
+            self.b_solv.setText(f"{_tr('Milieu :')} {mod} · {_tr(sol)} "
+                                f"(ε = {pyscfrun.eps_of(sol):g})")
         else:
             self.b_solv.setText("Solvatation : " + (f"{mod} · {sol}" if mod else "phase gaz"))
         self.task = self.setup.task()
@@ -2209,6 +2253,17 @@ class CalcPanel(QWidget):
         """
         if hasattr(self, "scan_run"):
             self.scan_run.setVisible((not on) and bool(en_cours))
+        # LE JOURNAL DU BAS SE REPLIE PENDANT ET APRÈS LE SCAN.
+        #
+        # Pendant : l'onglet Scan a le sien, et les deux ensemble donnaient le même texte deux fois.
+        # Après : on regarde la courbe, pas le journal, et ses deux cents pixels lui manquaient.
+        # Le journal n'est pas perdu — il a tout reçu, et il suffit de tirer la poignée du bas pour
+        # le rouvrir.
+        if getattr(self, "_logw", None) is not None and not on:
+            # On MASQUE seulement, on n'impose jamais l'affichage : c'est `_give_room_to_results`
+            # qui décide quand la zone du bas revient. Forcer son retour ici la faisait réapparaître
+            # au moment où l'on reprépare un scan, c'est-à-dire quand elle gêne le plus.
+            self._logw.setVisible(False)
         for w in getattr(self, "scan_cfg_widgets", []):
             w.setVisible(bool(on) and (w is not self.scan_legs[1]["box"]
                                        or getattr(self, "scan_mode", "simple") in ("grid", "seq")))
@@ -2698,7 +2753,17 @@ class CalcPanel(QWidget):
             self.thread.stop()
 
     def _append_log(self, s: str):
-        """Une ligne de journal va dans les deux vues : celle du bas et celle de l'onglet Scan."""
+        """Une ligne de journal, écrite dans les DEUX vues mais visible dans UNE SEULE.
+
+        Les deux vues existent parce qu'on ne regarde pas au même endroit selon ce qu'on fait :
+        pendant un scan on est dans l'onglet Scan, et le reste du temps dans la zone du bas. Les
+        deux étaient cependant AFFICHÉES en même temps pendant un scan, ce qui donnait le même
+        journal deux fois à l'écran et prenait la place de la courbe.
+
+        Elles reçoivent donc toutes deux les lignes — rien n'est perdu, et basculer de l'une à
+        l'autre ne fait pas apparaître un journal tronqué —, mais `_show_scan_config` n'en montre
+        qu'une à la fois.
+        """
         s = _tr_journal(s)
         self.logbox.appendPlainText(s)
         self.scan_log.appendPlainText(s)
@@ -2718,6 +2783,37 @@ class CalcPanel(QWidget):
         self.scan_lbl.setText(text)
 
     # ------------------------------------------------------------ résultats
+    def _ecrire_resultat(self, res: Dict):
+        """Écrit `result.json` dans le dossier du calcul, QUEL QUE SOIT LE MOTEUR.
+
+        C'est ce fichier que lit la réouverture d'un résultat. Or un seul moteur l'écrivait :
+        PySCF, parce que son script de travail le produit lui-même. Tout calcul xtb — c'est-à-dire
+        la plus grande partie de ce qu'on lance, puisque GFN2 est le moteur rapide — n'en laissait
+        aucun. Double-cliquer sur un résultat xtb terminé répondait donc « le dossier existe mais
+        ne contient pas de fichier de résultat », en ajoutant que le calcul n'était probablement
+        pas allé à son terme : c'était faux, et c'est ce qui rendait le message si déroutant.
+
+        Le résultat est en mémoire au moment où il arrive ici : il suffit de l'écrire. Les grilles
+        volumiques en sont retirées — elles vivent déjà à côté en `.npy` et pèsent des mégaoctets —
+        et leurs noms de fichiers restent, ce que `charger_grilles` sait relire.
+        """
+        import json
+        dossier = (self._last or {}).get("folder") or res.get("dir")
+        if not dossier:
+            return
+        d = Path(dossier)
+        if not d.is_dir():
+            return
+        f = d / "result.json"
+        if f.exists():
+            return                      # PySCF a déjà écrit le sien : on ne l'écrase pas
+        try:
+            f.write_text(json.dumps(_sans_grilles(res), ensure_ascii=False), encoding="utf-8")
+        except Exception as e:          # ne jamais perdre un calcul à cause de son classement
+            self.logbox.appendPlainText(_tr_journal(
+                "résultat non enregistré sur le disque (%s) : la réouverture ne marchera pas "
+                "pour ce calcul.") % e)
+
     def _finished(self, res: Dict):
         self.b_run.setEnabled(True); self.b_scan.setEnabled(True); self.b_stop.setEnabled(False)
         self.bar.setRange(0, 1000); self.bar.setValue(0)
@@ -2729,6 +2825,7 @@ class CalcPanel(QWidget):
         # On garde le résultat ENTIER : les onglets ESP, Fukui 3D et QTAIM y puisent leurs grilles et le
         # fichier d'orbitales, sans avoir à recopier chaque clé dans un attribut dédié.
         self.result = dict(res)
+        self._ecrire_resultat(res)
         view, m = self.get_view(), self.get_mol()
         kind = res.get("kind")
         self.show_result_tabs(True)        # le calcul a abouti : les onglets de résultats peuvent apparaître

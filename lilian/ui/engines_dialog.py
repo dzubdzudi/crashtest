@@ -4,6 +4,16 @@ from PySide6.QtWidgets import (QDialog, QHBoxLayout, QLabel, QPlainTextEdit, QPu
 
 from lilian.engines import manager
 
+def _tr(s):
+    """Traduit une PARTIE d'un texte assemblé, avant l'assemblage.
+
+    Le texte entier ne peut pas figurer dans un dictionnaire : il change avec ce qu'on y insère —
+    un nombre, une liste de composants, le nom d'une figure. Les parties fixes, elles, se retrouvent.
+    """
+    from lilian.traduction import tr_texte
+    return tr_texte(str(s)) if s else s
+
+
 # (clé de manager.status(), étiquette, à quoi ça sert)
 # (clé de manager.status(), étiquette, à quoi ça sert, licence)
 COMPONENTS = [
@@ -107,16 +117,25 @@ class PanneauMoteurs(QWidget):
         s = manager.status()
         def mark(b):
             return "<span style='color:#2a9d3f'>✔</span>" if b else "<span style='color:#c33'>✘</span>"
-        rows = "".join(f"<tr><td>{mark(s.get(k, False))}</td><td><b>{lab}</b></td><td>{what}</td>"
-                       f"<td><i>{lic}</i></td></tr>"
+        # Le libellé et le RÔLE sont du français dans la table des composants : ils se traduisent
+        # avant d'entrer dans la ligne. La licence, elle, est un identifiant (« LGPL-2.1 ») et ne
+        # se traduit pas.
+        rows = "".join(f"<tr><td>{mark(s.get(k, False))}</td><td><b>{_tr(lab)}</b></td>"
+                       f"<td>{_tr(what)}</td><td><i>{lic}</i></td></tr>"
                        for k, lab, what, lic in COMPONENTS)
-        missing = [lab for k, lab, _w, _l in COMPONENTS if not s.get(k, False)]
-        head = ("<h3 style='color:#2a9d3f'>Tous les composants sont présents.</h3>" if not missing
-                else (f"<h3 style='color:#c33'>Manquant : {', '.join(missing)}</h3>"
-                      "<p>Le diagnostic ci-dessous dit où Lilian cherche et ce qu'il trouve réellement. "
-                      "Si tu compiles sur GitHub, l'artefact <b>Lilian-build-logs</b> contient "
-                      "<code>logs/engines.txt</code> et <code>engines/BUILD_REPORT.txt</code> : c'est là qu'est écrite "
-                      "la raison exacte.</p>"))
+        missing = [_tr(lab) for k, lab, _w, _l in COMPONENTS if not s.get(k, False)]
+        # Le paragraphe d'explication se traduit D'UN BLOC. Il était auparavant rattrapé par des
+        # morceaux — « contient », « et », « : c'est là qu'est écrite… » —, et c'est un de ces
+        # morceaux qui a fini par couper une phrase sans rapport ailleurs dans le logiciel.
+        explication = _tr(
+            "<p>Le diagnostic ci-dessous dit où Lilian cherche et ce qu'il trouve réellement. "
+            "Si tu compiles sur GitHub, l'artefact <b>Lilian-build-logs</b> contient "
+            "<code>logs/engines.txt</code> et <code>engines/BUILD_REPORT.txt</code> : c'est là "
+            "qu'est écrite la raison exacte.</p>")
+        head = (_tr("<h3 style='color:#2a9d3f'>Tous les composants sont présents.</h3>")
+                if not missing
+                else (f"<h3 style='color:#c33'>{_tr('Manquant :')} {', '.join(missing)}</h3>"
+                      + explication))
         self.status.setText(head + "<table cellspacing='2' cellpadding='2'>" + rows + "</table>")
 
     def _check(self):

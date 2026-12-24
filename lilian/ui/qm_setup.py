@@ -27,8 +27,12 @@ from lilian.qm import catalog as C
 def _tr(s: str) -> str:
     """Traduit une chaîne de FORMAT avant que `%` ne la remplisse : le texte
     rempli est différent à chaque appel et ne peut pas figurer au dictionnaire."""
-    from lilian.traduction import tr_riche
-    return tr_riche(s) or s
+    # `tr_texte` et non `tr_riche` : la correspondance est EXACTE, donc un texte inconnu traverse
+    # intact. `tr_riche` traduit aussi les morceaux connus, ce qui est juste pour une ligne de
+    # journal et dangereux ailleurs — le morceau « contient » a transformé « ne contient pas de
+    # fichier de résultat » en « ne artifact holds pas de fichier de résultat ».
+    from lilian.traduction import tr_texte
+    return tr_texte(s) or s
 
 
 
@@ -46,7 +50,7 @@ def _grouped_combo(entries, by_key, current: str) -> QComboBox:
     for e in entries:
         if e.family != fam:
             fam = e.family
-            h = QStandardItem("── %s ──" % fam)
+            h = QStandardItem("── %s ──" % _tr(fam))
             h.setFlags(Qt.NoItemFlags)
             f = QFont()
             f.setBold(True)
@@ -54,7 +58,9 @@ def _grouped_combo(entries, by_key, current: str) -> QComboBox:
             model.appendRow(h)
         it = QStandardItem("%s   %s" % (e.name, "•" * e.cost))
         it.setData(e.key, Qt.UserRole)
-        it.setData(e.note, Qt.ToolTipRole)
+        # La note passe par `setData`, qui ne pose pas de « texte » au sens de Qt : l'enrobage
+        # ne peut pas la voir, elle se traduit donc ici.
+        it.setData(_tr(e.note), Qt.ToolTipRole)
         model.appendRow(it)
         if e.key == current:
             pick = model.rowCount() - 1
@@ -146,7 +152,7 @@ class QmSetup(QWidget):
         bv = QVBoxLayout(box)
         bv.setContentsMargins(7, 5, 7, 5)
         bv.setSpacing(2)
-        head = QLabel("Vous pourrez ensuite voir")
+        head = QLabel(_tr("Vous pourrez ensuite voir"))
         head.setStyleSheet("font-size:10px;color:#6a6f7d;font-weight:bold;")
         bv.addWidget(head)
         bv.addWidget(self.avail)
@@ -213,12 +219,14 @@ class QmSetup(QWidget):
 
     def _refresh_avail(self, engine: str):
         parts = []
+        # Le libellé et la raison viennent du catalogue : ce sont des DONNÉES françaises, et elles
+        # se traduisent ici, avant d'entrer dans le fragment HTML qui les entoure.
         for label, ok, why in C.available_after(self.selected, engine):
             if ok:
-                parts.append("<span style='color:#1E8E3E'>✓ %s</span>" % label)
+                parts.append("<span style='color:#1E8E3E'>✓ %s</span>" % _tr(label))
             else:
                 parts.append("<span style='color:#C0392B'>✗ %s<span style='color:#9aa0ad'>%s</span></span>"
-                             % (label, (" (%s)" % why) if why else ""))
+                             % (_tr(label), (" (%s)" % _tr(why)) if why else ""))
         self.avail.setText(" &nbsp;·&nbsp; ".join(parts))
 
     # ------------------------------------------------------------------ lecture

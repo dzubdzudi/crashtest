@@ -22,8 +22,12 @@ from lilian.chem import elements as E
 def _tr(s: str) -> str:
     """Traduit une chaîne de FORMAT avant que `%` ne la remplisse : le texte
     rempli est différent à chaque appel et ne peut pas figurer au dictionnaire."""
-    from lilian.traduction import tr_riche
-    return tr_riche(s) or s
+    # `tr_texte` et non `tr_riche` : la correspondance est EXACTE, donc un texte inconnu traverse
+    # intact. `tr_riche` traduit aussi les morceaux connus, ce qui est juste pour une ligne de
+    # journal et dangereux ailleurs — le morceau « contient » a transformé « ne contient pas de
+    # fichier de résultat » en « ne artifact holds pas de fichier de résultat ».
+    from lilian.traduction import tr_texte
+    return tr_texte(s) or s
 
 
 
@@ -38,8 +42,8 @@ class ColorsDialog(QDialog):
 
         els = sorted({a.el for a in mol.atoms})
         sel_els = sorted({mol.atoms[i].el for i in self.sel})
-        v.addWidget(QLabel("<b>%d atome(s) sélectionné(s)</b>%s"
-                           % (len(self.sel), (" — " + ", ".join(sel_els)) if sel_els else "")))
+        v.addWidget(QLabel(_tr("<b>%d atom(s) selected</b>") % len(self.sel)
+                           + ((" — " + ", ".join(sel_els)) if sel_els else "")))
 
         row = QHBoxLayout()
         self.swatch = QPushButton("Choisir la couleur…")

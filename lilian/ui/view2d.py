@@ -33,8 +33,12 @@ from lilian.ui.theme import BAR_CSS
 def _tr(s: str) -> str:
     """Traduit un texte PEINT. Le parcours des widgets ne voit pas `drawText` :
     ce texte n'est le texte d'aucun widget, il est tracé à chaque repeinture."""
-    from lilian.traduction import tr_riche
-    return tr_riche(s) or s
+    # `tr_texte` et non `tr_riche` : la correspondance est EXACTE, donc un texte inconnu traverse
+    # intact. `tr_riche` traduit aussi les morceaux connus, ce qui est juste pour une ligne de
+    # journal et dangereux ailleurs — le morceau « contient » a transformé « ne contient pas de
+    # fichier de résultat » en « ne artifact holds pas de fichier de résultat ».
+    from lilian.traduction import tr_texte
+    return tr_texte(s) or s
 
 
 FRAME_CSS = BAR_CSS
@@ -477,7 +481,9 @@ class View2D(QWidget):
         self._refresh_info()
 
     def say(self, text):
-        self._say = text
+        # Le message est rangé dans une variable puis PEINT : il n'est le texte d'aucun widget et
+        # échappe à l'enrobage. C'est ici que les messages d'état se traduisent.
+        self._say = _tr(text)
         self.update()
 
     # ------------------------------------------------------------ modèle

@@ -963,11 +963,13 @@ class LeDiagrammeNci(unittest.TestCase):
         """« déjà pk le ? au début, et ça sonne mal »."""
         src = (RACINE / "lilian" / "ui" / "qtaimmm_window.py").read_text(encoding="utf-8")
         self.assertNotIn('QPushButton("?  À quoi sert cette figure")', src)
-        self.assertIn('QPushButton("Comment lire cette figure")', src)
+        # Au PLURIEL depuis le lot 57 : le bouton ouvre le texte de toutes les figures, et non la
+        # fiche de celle qu'on regarde — fiche qui, de surcroît, se trompait de figure.
+        self.assertIn('QPushButton("Comment lire ces figures")', src)
         i18n.set_lang("en")
         try:
-            self.assertEqual("How to read this figure",
-                             traduction.tr_riche("Comment lire cette figure"))
+            self.assertEqual("How to read these figures",
+                             traduction.tr_texte("Comment lire ces figures"))
         finally:
             i18n.set_lang("fr")
 

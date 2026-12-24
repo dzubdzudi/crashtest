@@ -44,8 +44,12 @@ def _tr_journal(s) -> str:
 def _tr(s: str) -> str:
     """Traduit une chaîne de FORMAT avant que `%` ne la remplisse : le texte
     rempli est différent à chaque appel et ne peut pas figurer au dictionnaire."""
-    from lilian.traduction import tr_riche
-    return tr_riche(s) or s
+    # `tr_texte` et non `tr_riche` : la correspondance est EXACTE, donc un texte inconnu traverse
+    # intact. `tr_riche` traduit aussi les morceaux connus, ce qui est juste pour une ligne de
+    # journal et dangereux ailleurs — le morceau « contient » a transformé « ne contient pas de
+    # fichier de résultat » en « ne artifact holds pas de fichier de résultat ».
+    from lilian.traduction import tr_texte
+    return tr_texte(s) or s
 
 
 CSS = """
@@ -65,8 +69,12 @@ class BrickChip(QFrame):
         col = B.DIFFICULTY_COLOR.get(d.difficulty, (150, 150, 150))
         self.setFixedSize(186, 62)
         self.setCursor(Qt.OpenHandCursor)
+        # Le FORMAT ne suffit pas : ce qu'on insère dedans est du français lui aussi — l'aide du
+        # bloc, le libellé de difficulté, le coût. Traduire le moule et y verser du français donne
+        # une phrase à moitié traduite, ce qui est pire que pas de traduction du tout.
         self.setToolTip(_tr("%s\n\nDifficulté %d/5 — %s\nCoût : %s\n\nGlisse-la sur le canevas.")
-                        % (d.help, d.difficulty, B.DIFFICULTY_LABEL[d.difficulty], d.cost))
+                        % (_tr(d.help), d.difficulty,
+                           _tr(B.DIFFICULTY_LABEL[d.difficulty]), _tr(d.cost)))
         self.setStyleSheet("QFrame{background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 rgb%s,stop:0.35 #fafafc,"
                            "stop:1 #e9ebf1);border:2px solid rgb%s;border-radius:7px;}"
                            % (str(col), str(tuple(int(c * 0.72) for c in col))))
@@ -495,7 +503,7 @@ class ScreeningWindow(QMainWindow):
                 self.cat_layout.addWidget(BrickChip(d, self._add_kind))
         self.cat_layout.addStretch(1)
         self.cat_title.setText(_tr("Catégorie %d/5 — %s   (glisse une brique sur le canevas, ou double-clique dessus)")
-                               % (diff, B.DIFFICULTY_LABEL[diff]))
+                               % (diff, _tr(B.DIFFICULTY_LABEL[diff])))
         self.catalog.show()
         self.catalog.raise_()
         self._place_catalog()
@@ -615,8 +623,10 @@ class ScreeningWindow(QMainWindow):
         dlg.resize(560, 620)
         v = QVBoxLayout(dlg)
         col = B.DIFFICULTY_COLOR.get(d.difficulty, (120, 120, 120))
-        head = QLabel("<p style='color:rgb%s'><b>Difficulté %d/5 — %s</b><br>Coût : %s</p><p>%s</p>"
-                      % (str(col), d.difficulty, B.DIFFICULTY_LABEL[d.difficulty], d.cost, d.help))
+        head = QLabel(_tr("<p style='color:rgb%s'><b>Difficulté %d/5 — %s</b><br>Coût : %s</p>"
+                          "<p>%s</p>")
+                      % (str(col), d.difficulty, _tr(B.DIFFICULTY_LABEL[d.difficulty]),
+                         _tr(d.cost), _tr(d.help)))
         head.setWordWrap(True)
         head.setTextFormat(Qt.RichText)
         v.addWidget(head)

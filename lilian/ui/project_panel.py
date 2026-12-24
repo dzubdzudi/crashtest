@@ -123,6 +123,31 @@ class ProjectPanel(QWidget):
                   activated=lambda: self._renommer_resultat()).setContext(Qt.WidgetShortcut)
         self.results.itemDoubleClicked.connect(self._result_double)
         bl.addWidget(self.results)
+        # UN BOUTON POUR RENOMMER, et pas seulement F2 et le clic droit.
+        #
+        # Les deux existaient, et c'est justement le problème : un raccourci qu'on ne connaît pas
+        # et un menu qu'on n'ouvre pas sont invisibles. Un résultat s'appelle « xtb opt --gfn 2 »
+        # tant qu'on ne l'a pas renommé, et au bout de dix calculs la liste n'aide plus à s'y
+        # retrouver — c'est précisément là qu'on cherche comment les nommer.
+        rnrow = QHBoxLayout()
+        self.b_ren = QPushButton("Renommer…")
+        self.b_ren.setToolTip("Donner un nom parlant au résultat choisi — « Eau — opt GFN2 » "
+                              "plutôt que « xtb opt ». Raccourci : F2.")
+        self.b_ren.clicked.connect(lambda: self._renommer_resultat())
+        self.b_open = QPushButton("Rouvrir")
+        self.b_open.setToolTip("Rouvrir le résultat choisi, sans rien relancer. Double-clic dans "
+                               "la liste fait la même chose.")
+        self.b_open.clicked.connect(self._rouvrir_courant)
+        rnrow.addWidget(self.b_ren)
+        rnrow.addWidget(self.b_open)
+        bl.addLayout(rnrow)
+        # Ils n'ont de sens que sur un résultat choisi.
+        self.results.currentItemChanged.connect(
+            lambda cur, _old: [self.b_ren.setEnabled(cur is not None),
+                               self.b_open.setEnabled(cur is not None)])
+        self.b_ren.setEnabled(False)
+        self.b_open.setEnabled(False)
+
         selrow = QHBoxLayout()
         self.b_all = QPushButton("Select all")
         self.b_all.setToolTip("Cocher tous les résultats de la session")
@@ -203,6 +228,12 @@ class ProjectPanel(QWidget):
         m.addSeparator()
         m.addAction("Supprimer", lambda: self._supprimer_resultat(it))
         m.exec(self.results.viewport().mapToGlobal(pos))
+
+    def _rouvrir_courant(self):
+        """Rouvre le résultat choisi — exactement ce que fait le double-clic."""
+        it = self.results.currentItem()
+        if it is not None:
+            self._result_double(it)
 
     @staticmethod
     def _id_de(item):

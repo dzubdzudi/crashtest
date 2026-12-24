@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Callable, Dict, List, Optional
 
 import numpy as np
-from PySide6.QtCore import QThread, QUrl, Qt, Signal
+from PySide6.QtCore import QThread, QUrl, Qt, Signal, QTimer
 from PySide6.QtGui import QColor, QDesktopServices, QFont, QPixmap
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog,
                                QDialogButtonBox, QDoubleSpinBox, QStackedWidget,
@@ -50,8 +50,12 @@ def _tr_journal(s) -> str:
 def _tr(s: str) -> str:
     """Traduit une chaîne de FORMAT avant que `%` ne la remplisse : le texte
     rempli est différent à chaque appel et ne peut pas figurer au dictionnaire."""
-    from lilian.traduction import tr_riche
-    return tr_riche(s) or s
+    # `tr_texte` et non `tr_riche` : la correspondance est EXACTE, donc un texte inconnu traverse
+    # intact. `tr_riche` traduit aussi les morceaux connus, ce qui est juste pour une ligne de
+    # journal et dangereux ailleurs — le morceau « contient » a transformé « ne contient pas de
+    # fichier de résultat » en « ne artifact holds pas de fichier de résultat ».
+    from lilian.traduction import tr_texte
+    return tr_texte(s) or s
 
 
 
@@ -460,7 +464,7 @@ class QtaimMmWindow(QMainWindow):
         from lilian.qm import catalog as C
         self.cb_qm = QComboBox()
         for fn in C.FUNCTIONALS:
-            self.cb_qm.addItem("%s — %s" % (fn.name, fn.family), fn.key)
+            self.cb_qm.addItem("%s — %s" % (fn.name, _tr(fn.family)), fn.key)
         self.cb_qm.setCurrentIndex([i for i, fn in enumerate(C.FUNCTIONALS) if fn.key == "gfn2"][0])
         self.cb_qm.currentIndexChanged.connect(self._refresh_qm)
         f.addRow("QM", self.cb_qm)
@@ -1804,6 +1808,62 @@ def aide_figure(cle: str):
     return AIDE_FIGURES.get(cle, ("Figure", "Pas d'explication pour cette figure."))
 
 
+#: Rôle sous lequel la CLÉ d'une figure est rangée dans son élément de liste. Un rôle à part, et
+#: non `Qt.UserRole` qui porte déjà le chemin : les deux sont nécessaires, et les confondre
+#: reviendrait à redéduire l'un de l'autre, ce qui est précisément ce qui ne marchait pas.
+ROLE_CLE = Qt.UserRole + 11
+
+
+class AideFigures(QDialog):
+    """Comment lire TOUTES les figures, en un seul texte.
+
+    Il y avait une fiche par figure, ouverte par un bouton qui montrait celle de la figure
+    choisie — et qui se trompait de figure, le rang de la ligne ne correspondant pas à celui de la
+    clé. Une fiche par figure obligeait de toute façon à ouvrir, lire, fermer, changer de figure,
+    rouvrir : neuf fois, pour comparer deux cartes que l'on regarde côte à côte. Un seul texte se
+    parcourt d'un trait et se garde ouvert à côté des figures.
+    """
+
+    def __init__(self, parent=None, cle: str = ""):
+        super().__init__(parent)
+        self.setWindowTitle("Comment lire ces figures")
+        self.resize(720, 620)
+        v = QVBoxLayout(self)
+        from lilian.dock.qtaimmm_figs import OPTIONS_FIGURES
+        morceaux = []
+        for k in OPTIONS_FIGURES:
+            titre, corps = aide_figure(k)
+            morceaux.append("<h3 style='margin-bottom:2px'>%s</h3>%s" % (titre, corps))
+        lab = QLabel("<hr>".join(morceaux))
+        lab.setWordWrap(True)
+        lab.setTextFormat(Qt.RichText)
+        lab.setAlignment(Qt.AlignTop)
+        zone = QScrollArea()
+        zone.setWidgetResizable(True)
+        zone.setWidget(lab)
+        v.addWidget(zone)
+        b = QPushButton("Fermer")
+        b.clicked.connect(self.accept)
+        v.addWidget(b, 0, Qt.AlignRight)
+        self._lab = lab
+        # On s'ouvre sur la figure regardée quand on en connaît une : le texte entier reste
+        # accessible d'un coup de molette, mais on n'a pas à la chercher.
+        if cle:
+            QTimer.singleShot(0, lambda: self._aller_a(cle))
+
+    def _aller_a(self, cle: str):
+        from lilian.dock.qtaimmm_figs import OPTIONS_FIGURES
+        ordre = list(OPTIONS_FIGURES)
+        if cle not in ordre:
+            return
+        zone = self.findChild(QScrollArea)
+        if zone is None:
+            return
+        barre = zone.verticalScrollBar()
+        part = ordre.index(cle) / max(1, len(ordre))
+        barre.setValue(int(barre.maximum() * part))
+
+
 class AideFigure(QDialog):
     """Fiche d'explication d'une figure, ouverte par le « ? » posé à côté d'elle."""
 
@@ -1899,8 +1959,8 @@ class ReglagesFigure(QDialog):
             exterieur.addWidget(b)
             self.widgets = {}
             return
-        exterieur.addWidget(_note("Ces réglages ne concernent que « %s ». Chaque figure a les "
-                                  "siens." % titre))
+        exterieur.addWidget(_note(_tr("Ces réglages ne concernent que « %s ». Chaque figure a "
+                                      "les siens.") % titre))
         # Dans une zone défilante : la surface a sept réglages et le graphe dix, ce qui dépasse la
         # hauteur utile sur un petit écran.
         zone = QScrollArea()
@@ -2021,7 +2081,7 @@ class Gallery(QWidget):
         # Le « ? » en tête était un reste d'icône : il se lisait comme une question posée au
         # lecteur, et « À quoi sert cette figure » traduit mot à mot donnait « What this figure is
         # for », qui ne se dit pas. Le bouton dit maintenant ce qu'il fait : lire la figure.
-        self.b_aide = QPushButton("Comment lire cette figure")
+        self.b_aide = QPushButton("Comment lire ces figures")
         self.b_aide.clicked.connect(self._aide)
         gauche.addWidget(self.b_aide)
         self.b_save = QPushButton("Enregistrer cette figure…")
@@ -2158,7 +2218,17 @@ class Gallery(QWidget):
         for key, path in figs.items():
             if path and Path(path).exists():
                 self.list_figs.addItem(noms.get(key, key))
-                self.list_figs.item(self.list_figs.count() - 1).setData(Qt.UserRole, path)
+                it = self.list_figs.item(self.list_figs.count() - 1)
+                it.setData(Qt.UserRole, path)
+                # LA CLÉ EST RANGÉE DANS L'ÉLÉMENT, et non déduite de son rang.
+                #
+                # `_cle_courante` reconstruisait la liste des clés et prenait la n-ième, n étant la
+                # ligne choisie. Or la liste commence par deux entrées interactives — le graphe 3D
+                # et les cartes pilotables — quand le travail de figures existe : le rang était donc
+                # décalé de deux. Cliquer sur « Carte de densité » donnait la fiche de la TROISIÈME
+                # figure, et « personnaliser » ouvrait les réglages d'une autre. Le décalage
+                # dépendait de la présence du travail de figures, ce qui le rendait intermittent.
+                it.setData(ROLE_CLE, key)
         if self.list_figs.count():
             self.list_figs.setCurrentRow(0)
         else:
@@ -2239,13 +2309,9 @@ class Gallery(QWidget):
             self._montrer()
 
     def _cle_courante(self) -> str:
-        i = self.list_poses.currentRow()
-        j = self.list_figs.currentRow()
-        if not (0 <= i < len(self.rows)) or j < 0:
-            return ""
-        figs = self.rows[i].get("figures") or {}
-        noms = [k for k, pth in figs.items() if pth and Path(pth).exists()]
-        return noms[j] if j < len(noms) else ""
+        """La clé de la figure CHOISIE, lue sur l'élément lui-même."""
+        it = self.list_figs.currentItem()
+        return str(it.data(ROLE_CLE) or "") if it is not None else ""
 
     def _dossier_courant(self):
         i = self.list_poses.currentRow()
@@ -2415,9 +2481,8 @@ class Gallery(QWidget):
         self._montrer()
 
     def _aide(self):
-        cle = self._cle_courante()
-        if cle:
-            AideFigure(self, cle).exec()
+        """Ouvre le texte de TOUTES les figures, positionné sur celle qu'on regarde."""
+        AideFigures(self, self._cle_courante()).exec()
 
     def _enregistrer(self):
         if not self._courant:
