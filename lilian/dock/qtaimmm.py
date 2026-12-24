@@ -28,6 +28,17 @@ from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
+def _tr(s):
+    """Traduit un MODÈLE de texte avant que ses valeurs n'y entrent.
+
+    Formaté d'abord, un message ne correspond plus à aucune entrée du dictionnaire et reste dans
+    sa langue d'origine. C'est ainsi qu'une interface se retrouve à moitié traduite sans que rien
+    ne le signale.
+    """
+    from lilian.traduction import tr_texte
+    return tr_texte(str(s)) if s else s
+
+
 BOHR = 0.52917721092
 
 #: Résidus qu'on ne compte jamais comme « composant à garder » : ce sont le squelette de la protéine.
@@ -280,7 +291,7 @@ def drop_duplicates(poses: Sequence[dict], elements: Sequence[str], cutoff: floa
             kept.append(i)
         else:
             j, r = dup
-            log.append("%s écarté : RMSD %.2f Å (< %.2f) avec %s, score %.2f contre %.2f"
+            log.append(_tr("%s écarté : RMSD %.2f Å (< %.2f) avec %s, score %.2f contre %.2f")
                        % (poses[i].get("name", "pose %d" % i), r, cutoff,
                           poses[j].get("name", "pose %d" % j),
                           poses[i].get("score", float("nan")), poses[j].get("score", float("nan"))))

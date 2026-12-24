@@ -114,7 +114,7 @@ def cached_tms(s: NmrSettings) -> Optional[Dict[str, float]]:
 def save_tms(s: NmrSettings, c: float, h: float):
     f = cache_dir() / f"tms_{level_key(s)}.json"
     f.write_text(json.dumps({"C": c, "H": h, "level": pyscfrun.level_slug(s.level_index),
-                             "solvent": f"{s.pcm_model} / {s.solvent}", "date": time.strftime("%Y-%m-%d")}),
+                             "solvent": "%s / %s" % (s.pcm_model, _tr(s.solvent)), "date": time.strftime("%Y-%m-%d")}),
                  encoding="utf-8")
 
 
@@ -211,7 +211,8 @@ def tms_reference(base: Path, s: NmrSettings, log, cancel=None, holder=None) -> 
     """σ(13C) et σ(1H) du TMS au même niveau. Mise en cache : calculé une seule fois par niveau et par solvant."""
     hit = cached_tms(s)
     if hit:
-        log(f"Référence TMS : reprise du cache ({hit['level']}, calculée le {hit['date']})")
+        log(_tr("Référence TMS : reprise du cache (%s, calculée le %s)")
+            % (hit["level"], hit["date"]))
         return hit, "cache"
     from lilian.chem import rdkit_bridge as rb
     if not rb.HAS_RDKIT:
@@ -253,8 +254,9 @@ def run_nmr(m, workdir: Path, s: NmrSettings, log: Callable[[str], None] = lambd
     if not any(e == "C" for e in els):
         return {"ok": False, "error": "aucun carbone : la RMN 13C/1H n'a pas d'objet ici"}
     geoms = conformers(m, s.n_conf_max if s.conformers else 1)
-    log(f"{len(geoms)} conformère(s) de départ ; niveau {pyscfrun.level_slug(s.level_index)} ; "
-        f"milieu {s.pcm_model} / {s.solvent} (ε = {pyscfrun.eps_of(s.solvent):g})")
+    log(_tr("%d conformère(s) de départ ; niveau %s ; milieu %s / %s (ε = %g)")
+        % (len(geoms), pyscfrun.level_slug(s.level_index), s.pcm_model, _tr(s.solvent),
+           pyscfrun.eps_of(s.solvent)))
     notes: List[str] = []
     runs: List[Dict] = []
     for k, g in enumerate(geoms):
@@ -326,8 +328,9 @@ def run_nmr(m, workdir: Path, s: NmrSettings, log: Callable[[str], None] = lambd
         return {"ok": False, "error": "aucun conformère n'a abouti (voir le journal)"}
     w = boltzmann([r["E"] for r in runs], s.temperature, s.boltzmann_cut)
     kept = [(r, x) for r, x in zip(runs, w) if x > 0]
-    log(f"{len(kept)}/{len(runs)} conformère(s) retenu(s) (poids de Boltzmann ≥ {s.boltzmann_cut:g} % à "
-        f"{s.temperature:g} K) : " + ", ".join(f"{x * 100:.1f} %" for _r, x in kept))
+    log(_tr("%d/%d conformère(s) retenu(s) (poids de Boltzmann ≥ %g %% à %g K) :")
+        % (len(kept), len(runs), s.boltzmann_cut, s.temperature)
+        + " " + ", ".join("%.1f %%" % (x * 100) for _r, x in kept))
     sigma = np.zeros(len(els))
     for r, x in kept:
         sigma += x * np.asarray(r["sigma"])
@@ -337,11 +340,12 @@ def run_nmr(m, workdir: Path, s: NmrSettings, log: Callable[[str], None] = lambd
         progress(0.9, "référence TMS…")
         ref, how = tms_reference(workdir, s, log, cancel, holder)
         if ref is None:
-            notes.append(f"référence TMS indisponible ({how}) : les valeurs affichées sont des écrans σ, pas des δ")
+            notes.append(_tr("référence TMS indisponible (%s) : les valeurs affichées sont "
+                             "des écrans σ, pas des δ") % how)
     classes = equivalence_classes(m) if s.average_equivalent else list(range(len(els)))
     if any(r["gas_operators"] for r, _x in kept):
-        notes.append("écrans calculés avec les orbitales solvatées mais des opérateurs magnétiques en phase gaz "
-                     "(la réponse du continuum au champ magnétique n'est pas implémentée dans PySCF)")
+        notes.append(_tr("écrans calculés avec les orbitales solvatées mais des opérateurs magnétiques en phase gaz "
+                     "(la réponse du continuum au champ magnétique n'est pas implémentée dans PySCF)"))
 
     preds: List[Dict] = []
     group: Dict[int, List[int]] = {}
@@ -370,5 +374,5 @@ def run_nmr(m, workdir: Path, s: NmrSettings, log: Callable[[str], None] = lambd
                       "conf": "qm", "polar": kind or "", "polar_correction": corr})
     return {"ok": True, "preds": preds, "reference": ref, "reference_how": how, "weights": [x for _r, x in kept],
             "n_conf": len(runs), "n_kept": len(kept), "notes": notes,
-            "level": pyscfrun.level_slug(s.level_index), "solvent": f"{s.pcm_model} / {s.solvent}",
+            "level": pyscfrun.level_slug(s.level_index), "solvent": "%s / %s" % (s.pcm_model, _tr(s.solvent)),
             "temperature": s.temperature, "geometry": kept[0][0].get("geom")}

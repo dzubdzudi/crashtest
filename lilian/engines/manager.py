@@ -157,14 +157,70 @@ def pyscf_ok() -> bool:
 
 
 def _has_module(name: str) -> bool:
+    """Le paquet est-il installé dans l'environnement des moteurs ?
+
+    On cherchait UN SEUL dossier, sous UN SEUL nom : `site-packages/<nom>`. Cela suffit pour un
+    paquet ordinaire, mais pas pour tous, et un paquet déclaré absent n'est pas une broutille —
+    l'interface grise alors la fonction, et l'utilisateur ne peut plus s'en servir du tout.
+
+    Trois cas étaient manqués :
+
+    * le paquet d'UN SEUL FICHIER, posé en `<nom>.py` et non en dossier ;
+    * le paquet dont le dossier d'import ne porte pas le nom de distribution (tirets contre
+      soulignés, casse différente) ;
+    * et surtout le paquet dont les métadonnées sont là — `<nom>-<version>.dist-info` — ce qui est
+      la preuve même qu'il a été installé, quel que soit l'endroit où il range son code.
+
+    Le dossier de métadonnées est donc interrogé lui aussi. Cela reste une poignée de `glob`, sans
+    lancement de Python : `status()` est appelé souvent et doit rester instantané.
+    """
     e = env_dir()
-    name = name.replace(".", "/")
-    pats = [str(e / "Lib" / "site-packages" / name), str(e / "lib" / "python3*" / "site-packages" / name)]
-    return any(glob.glob(p) for p in pats)
+    chemin = name.replace(".", "/")
+    premier = chemin.split("/")[0]
+    racines = [e / "Lib" / "site-packages"]
+    racines += [Path(p) for p in glob.glob(str(e / "lib" / "python3*" / "site-packages"))]
+    for sp in racines:
+        motifs = [sp / chemin, sp / (chemin + ".py")]
+        # Les métadonnées, sous les deux orthographes usuelles du nom de distribution.
+        for variante in {premier, premier.replace("_", "-"), premier.replace("-", "_")}:
+            motifs += [sp / (variante + "-*.dist-info"), sp / (variante + "-*.egg-info")]
+        if any(glob.glob(str(m)) for m in motifs):
+            return True
+    return False
+
+
+#: Pour chaque clé de `status()`, le module qu'il faut pouvoir importer. Sert à faire primer un
+#: import RÉUSSI sur un dossier introuvable : voir `_importe_vraiment`.
+MODULE_DE_CLE = {
+    "d3": "dftd3", "geometric": "geometric", "meeko": "meeko", "pdbfixer": "pdbfixer",
+    "openmm": "openmm", "openff": "openff.toolkit", "interchange": "openff.interchange",
+    "mdtraj": "mdtraj", "openmmforcefields": "openmmforcefields", "lxml": "lxml",
+    "nagl": "openff.nagl", "openbabel": "openbabel",
+}
+
+
+def _importe_vraiment(cle: str) -> bool:
+    """Un import de ce composant a-t-il DÉJÀ réussi pendant cette session ?
+
+    `status()` juge sur l'existence d'un dossier, ce qui est rapide mais faillible : un paquet peut
+    être installé et ranger son code ailleurs que là où on le cherche. Quand le diagnostic a, lui,
+    réussi à l'importer pour de bon, c'est la preuve la plus forte qui soit — un paquet qui
+    s'importe EST là — et elle doit l'emporter sur l'absence d'un dossier.
+
+    On ne consulte que le cache : aucun lancement de Python, donc `status()` reste instantané.
+    """
+    mod = MODULE_DE_CLE.get(cle)
+    return bool(mod) and _PROBE_CACHE.get(mod, None) == ""
 
 
 def status() -> Dict[str, bool]:
     """Composants présents. Clés utilisées par l'interface pour griser ce qui manque."""
+    brut = _status_brut()
+    return {k: (v or _importe_vraiment(k)) for k, v in brut.items()}
+
+
+def _status_brut() -> Dict[str, bool]:
+    """Ce que disent les fichiers sur le disque, sans tenir compte des imports déjà réussis."""
     return {"xtb": xtb_exe() is not None, "pyscf": pyscf_ok(),
             "d3": _has_module("dftd3"), "geometric": _has_module("geometric"), "nmr": _has_module("pyscf/prop"),
             "vina": vina_exe() is not None or _has_module("vina"),
@@ -185,6 +241,12 @@ def status() -> Dict[str, bool]:
 _PROBE_CACHE: Dict[str, Dict[str, str]] = {}
 
 
+#: CE CACHE GARDE LE TEXTE D'ORIGINE, jamais sa traduction.
+#:
+#: Un message traduit AU MOMENT OÙ ON LE RANGE garde pour toujours la langue d'alors : le
+#: diagnostic rempli pendant que l'interface était en français restait français après le passage
+#: à l'anglais, et rien ne permettait de comprendre pourquoi ce coin-là résistait. La traduction
+#: se fait donc à l'affichage, où la langue courante est connue.
 def probe_modules(names: List[str], force: bool = False) -> Dict[str, str]:
     """Essaie VRAIMENT d'importer chaque module dans le Python des moteurs. Renvoie {nom: "" si OK, sinon erreur}.
 
@@ -346,14 +408,14 @@ def dll_report() -> str:
         lines.append("recherche impossible : %s" % exc)
     searched = child_env().get("LILIAN_DLLS", "").split(os.pathsep)
     if found:
-        lines.append("bibliothèque OpenMM trouvée dans : " + ", ".join(sorted(set(found))[:4]))
+        lines.append(_tr("bibliothèque OpenMM trouvée dans : ") + ", ".join(sorted(set(found))[:4]))
         missing = [d for d in sorted(set(found)) if d not in searched]
         if missing:
-            lines.append("ATTENTION : ce(s) dossier(s) ne sont PAS dans le chemin de recherche : "
+            lines.append(_tr("ATTENTION : ce(s) dossier(s) ne sont PAS dans le chemin de recherche : ")
                          + ", ".join(missing))
     else:
-        lines.append("aucune bibliothèque OpenMM trouvée dans %s : le paquet est absent ou incomplet." % e)
-    lines.append("dossiers cherchés : " + ", ".join(d for d in searched if d))
+        lines.append(_tr("aucune bibliothèque OpenMM trouvée dans %s : le paquet est absent ou incomplet.") % e)
+    lines.append(_tr("dossiers cherchés : ") + ", ".join(d for d in searched if d))
     return "\n".join(lines)
 
 
@@ -398,7 +460,8 @@ def install(log: Callable[[str], None], packages: Optional[List[str]] = None,
     try:
         mamba = download_mamba(log)
     except Exception as e:
-        log(f"ERREUR : téléchargement de micromamba impossible ({e}). Vérifie ta connexion Internet.")
+        log(_tr("ERREUR : téléchargement de micromamba impossible (%s). Vérifie ta connexion "
+                "Internet.") % e)
         return 1
     root().mkdir(parents=True, exist_ok=True)
     env = env_dir()
@@ -411,7 +474,7 @@ def install(log: Callable[[str], None], packages: Optional[List[str]] = None,
         return rc
     py = python_exe()
     if py:                                              # PySCF et ses compléments viennent de PyPI (roues Windows)
-        log("Installation des paquets PyPI : " + ", ".join(PIP_PACKAGES))
+        log(_tr("Installation des paquets PyPI :") + " " + ", ".join(PIP_PACKAGES))
         rc = run_stream([str(py), "-m", "pip", "install", "--no-input"] + PIP_PACKAGES, log, cancel=cancel)
         if rc == 0 and PIP_NODEPS:
             log("Installation d'openmmforcefields (archive GitHub, sans ses dépendances)")
@@ -479,11 +542,12 @@ def diagnostic() -> str:
         except OSError as e:
             pkgs = [f"(illisible : {e})"]
         lines.append(f"site-packages : {site}")
-        lines.append(f"  {len(pkgs)} entrées : " + ", ".join(pkgs[:80]) + (" …" if len(pkgs) > 80 else ""))
+        lines.append("  " + _tr("%d entrées :") % len(pkgs) + " " + ", ".join(pkgs[:80])
+                     + (" …" if len(pkgs) > 80 else ""))
     rep = root() / "BUILD_REPORT.txt"
     lines.append("")
     if rep.exists():
-        lines.append("--- BUILD_REPORT.txt (écrit à la compilation) ---")
+        lines.append(_tr("--- BUILD_REPORT.txt (écrit à la compilation) ---"))
         lines.append(rep.read_text(encoding="utf-8", errors="replace")[:6000])
     else:
         lines.append(_tr("BUILD_REPORT.txt ABSENT du dossier des moteurs : la construction des moteurs n'est pas allée "
@@ -505,6 +569,46 @@ MODULES_LOCAUX = {
     "geometric": "geometric",
     "matplotlib": "matplotlib",
 }
+
+
+#: Les paquets dont on lit la version DANS le Python des moteurs. C'est là que vivent les paquets
+#: embarqués, et c'est donc le seul endroit où leur numéro est celui qui fait vraiment les calculs.
+#: Tout paquet qui figure au tableau de l'onglet Info doit être ici, sinon il s'y affiche « ? »
+#: sans que personne ne l'ait lu — ce qui ressemble à une panne alors que rien n'est cassé.
+SONDE_VERSIONS = (
+    "pyscf", "rdkit", "openmm", "meeko", "mdtraj", "dftd3", "geometric", "pdbfixer", "openbabel",
+    "numpy", "scipy",
+    # Noms pointés et paquets sans `__version__`, qui restaient tous à « ? ».
+    "openff.toolkit", "openff.interchange", "openff.nagl", "openmmforcefields",
+    "lxml", "tinydb", "validators", "importlib_resources", "pyscf_properties",
+)
+
+
+#: Le script EXACT que la sonde exécute dans le Python des moteurs.
+#:
+#: Sorti ici pour qu'un test puisse le FAIRE TOURNER, et pas seulement en reproduire
+#: l'idée : un script dans le logiciel et une copie dans le test, ce sont deux choses qui
+#: divergent un jour sans que rien ne le signale.
+CODE_SONDE_VERSIONS = ("import json,importlib\nimport importlib.metadata as md\nd={}\n"
+    "for n in %r:\n"
+    # `importlib.metadata` D'ABORD : elle lit le numéro sans charger le paquet, et
+    # surtout elle répond pour ceux qui n'ont PAS d'attribut `__version__` — pdbfixer,
+    # validators, tinydb, importlib_resources en font partie, et c'est pour cela qu'ils
+    # restaient à « ? » alors qu'ils étaient installés et fonctionnels.
+    "    v=''\n"
+    "    for cand in (n, n.replace('_','-'), n.replace('.','-')):\n"
+    "        try:\n            v=md.version(cand); break\n"
+    "        except Exception:\n            pass\n"
+    "    if not v:\n"
+    # `importlib.import_module`, et non `__import__` : pour un nom pointé comme
+    # « openff.toolkit », `__import__` rend le paquet RACINE (`openff`), qui n'a pas de
+    # `__version__`. Le tableau affichait donc « ? » pour un paquet parfaitement présent.
+    "        try:\n"
+    "            m=importlib.import_module(n)\n"
+    "            v=getattr(m,'__version__','') or getattr(m,'version','')\n"
+    "        except Exception:\n            v=''\n"
+    "    d[n]=str(v) if v else 'ABSENT'\n"
+    "print('LILIANVERS'+json.dumps(d))" % (SONDE_VERSIONS,))
 
 
 def _version_module(mod: str) -> str:
@@ -560,21 +664,21 @@ def versions(with_pyscf: bool = True) -> Dict[str, str]:
             out["xtb"] = "?"
     py = python_exe()
     if with_pyscf and py and pyscf_ok():
-        code = ("import json;d={}\n"
-                # geometric, pdbfixer, openbabel et scipy manquaient à cette liste : ils figurent
-                # dans le tableau d'Info, donc ils s'y affichaient « ? » sans que rien ne les lise.
-                "for n in ('pyscf','rdkit','openmm','meeko','mdtraj','openff.toolkit','dftd3',\n"
-                "          'geometric','pdbfixer','openbabel','numpy','scipy'):\n"
-                "    try:\n"
-                "        m=__import__(n); d[n]=getattr(m,'__version__','?')\n"
-                "    except Exception as e:\n"
-                "        d[n]='absent'\n"
-                "print(json.dumps(d))")
+        code = CODE_SONDE_VERSIONS
         try:
-            r = subprocess.run([str(py), "-c", code], capture_output=True, text=True, env=child_env(),
-                               stdin=subprocess.DEVNULL, creationflags=NO_WINDOW, timeout=180)
+            # LE PRÉAMBULE EST INDISPENSABLE ICI. Il déclare les dossiers de DLL avec
+            # `os.add_dll_directory` ; sans lui, sous Windows, `openmm` et `pdbfixer` échouent à
+            # l'import alors que les fichiers sont bien là, et ils étaient donc rangés parmi les
+            # absents — alors que la dynamique moléculaire, elle, marchait, puisque tout lancement
+            # de moteur passe par ce préambule. Seule cette sonde-ci ne le faisait pas.
+            from lilian.engines.preamble import PREAMBLE
+            r = subprocess.run([str(py), "-c", PREAMBLE + "\n" + code], capture_output=True,
+                               text=True, env=child_env(), stdin=subprocess.DEVNULL,
+                               creationflags=NO_WINDOW, timeout=180, cwd=str(root()))
             import json as _json
-            out.update(_json.loads(r.stdout.strip().splitlines()[-1]))
+            ligne = [l for l in (r.stdout or "").splitlines() if l.startswith("LILIANVERS")]
+            if ligne:
+                out.update(_json.loads(ligne[-1][10:]))
         except Exception:
             out["pyscf"] = "?"
     return out

@@ -34,6 +34,17 @@ import numpy as np
 from lilian.dock import qtaimmm as Q
 from lilian.qm import orbitals, qtaim
 
+def _tr(s):
+    """Traduit un MODÈLE de texte avant que ses valeurs n'y entrent.
+
+    Formaté d'abord, un message ne correspond plus à aucune entrée du dictionnaire et reste dans
+    sa langue d'origine. C'est ainsi qu'une interface se retrouve à moitié traduite sans que rien
+    ne le signale.
+    """
+    from lilian.traduction import tr_texte
+    return tr_texte(str(s)) if s else s
+
+
 BOHR = 0.52917721092
 
 
@@ -448,7 +459,7 @@ class Campaign:
             try:
                 got = self.dock(m, k, xyz, folder)
             except Exception as e:
-                self.failures.append("%s conformère %d : %s" % (m["name"], k + 1, e))
+                self.failures.append(_tr("%s conformère %d : %s") % (m["name"], k + 1, e))
                 self.log("DOCKING IMPOSSIBLE — %s conformère %d : %s" % (m["name"], k + 1, e))
                 continue
             for p in got:
@@ -464,7 +475,8 @@ class Campaign:
             return
         kept, journal = Q.drop_duplicates(poses, heavy, self.s.dedup_rmsd)
         self.dropped.extend("%s : %s" % (m["name"], j) for j in journal)
-        self.log("%s : %d pose(s) gardée(s) sur %d" % (m["name"], len(kept), len(poses)))
+        self.log(_tr("%s : %d pose(s) gardée(s) sur %d")
+                 % (m["name"], len(kept), len(poses)))
         rows = []
         for n, p in enumerate(kept):
             if self.cancel():

@@ -15,6 +15,16 @@ découvrir l'écart après coup.
 from typing import Dict, List, Optional, Sequence
 
 from lilian.chem import elements as E
+def _tr(s):
+    """Traduit un MODÈLE de texte avant que ses valeurs n'y entrent.
+
+    Formaté d'abord, un message ne correspond plus à aucune entrée du dictionnaire et reste dans
+    sa langue d'origine. C'est ainsi qu'une interface se retrouve à moitié traduite sans que rien
+    ne le signale.
+    """
+    from lilian.traduction import tr_texte
+    return tr_texte(str(s)) if s else s
+
 
 #: Valence usuelle de l'élément NEUTRE. Au-delà, on signale.
 USUAL: Dict[str, int] = {"H": 1, "B": 3, "C": 4, "N": 3, "O": 2, "F": 1,
@@ -99,7 +109,7 @@ def summary(odds: Sequence[Odd], limit: int = 6) -> str:
     for o in odds[:limit]:
         lines.append("• " + o.phrase())
     if len(odds) > limit:
-        lines.append("• … et %d autre(s)" % (len(odds) - limit))
+        lines.append(_tr("• … et %d autre(s)") % (len(odds) - limit))
     lines += ["", "Ce n'est pas une erreur : c'est peut-être voulu — une forme limite, un intermédiaire, "
                   "ou des charges qu'il reste à noter. Rien n'est modifié ni interdit.",
               "", "À savoir : exporté en SMILES, un tel atome peut être relu autrement par un autre "

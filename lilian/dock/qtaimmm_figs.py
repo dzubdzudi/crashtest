@@ -449,11 +449,12 @@ def _frame(p: QPainter, rect: QRectF, extent, title: str, sub: str = "") -> None
     p.setPen(QPen(INK, 1.2))
     p.drawRect(rect)
     p.setFont(_font(15, True))
-    p.drawText(QRectF(rect.left(), rect.top() - 42, rect.width(), 20), Qt.AlignLeft, title)
-    if sub:
+    p.drawText(QRectF(rect.left(), rect.top() - 42, rect.width(), 20), Qt.AlignLeft, _tr(title))
+    if sub:  # le sous-titre est peint lui aussi, donc traduit ici
         p.setFont(_font(11))
         p.setPen(QPen(QColor(92, 97, 112)))
-        p.drawText(QRectF(rect.left(), rect.top() - 22, rect.width(), 18), Qt.AlignLeft, sub)
+        p.drawText(QRectF(rect.left(), rect.top() - 22, rect.width(), 18), Qt.AlignLeft,
+                   _tr(sub))
     p.setFont(_font(10))
     p.setPen(QPen(QColor(92, 97, 112)))
     p.drawText(QRectF(rect.left(), rect.bottom() + 3, rect.width(), 16), Qt.AlignHCenter,
@@ -866,6 +867,7 @@ OPTIONS_FIGURES: Dict[str, List[Tuple]] = {
          "choix", "energie", ("energie", "ligand"), 0, 0),
         ("couleur_type", "Couleur par type de contact", "Liaison H, halogène, van der Waals, "
          "stérique — plutôt qu'une seule couleur.", "bool", True, 0, 0, 0),
+        ("note_methode", "Phrase d'explication sur la figure", "La phrase qui rappelle comment la figure est construite. DÉSACTIVÉE par défaut : une figure se télécharge pour être publiée, et le texte d'explication se met dans la légende de l'article, pas dans l'image. L'explication reste disponible par « Comment lire ces figures ».", "bool", False, 0, 0, 0),
     ],
 
     "correlation": [
@@ -877,6 +879,7 @@ OPTIONS_FIGURES: Dict[str, List[Tuple]] = {
         ("hbond_seul", "Liaisons hydrogène seules", "La corrélation ρ–E est établie pour les "
          "liaisons hydrogène ; y mêler des contacts de van der Waals dégrade l'ajustement sans que "
          "cela veuille dire quoi que ce soit.", "bool", False, 0, 0, 0),
+        ("note_methode", "Phrase d'explication sur la figure", "La phrase qui rappelle comment la figure est construite. DÉSACTIVÉE par défaut : une figure se télécharge pour être publiée, et le texte d'explication se met dans la légende de l'article, pas dans l'image. L'explication reste disponible par « Comment lire ces figures ».", "bool", False, 0, 0, 0),
     ],
 
     "nci": [
@@ -910,6 +913,11 @@ OPTIONS_FIGURES: Dict[str, List[Tuple]] = {
         ("valeurs", "Valeurs sur les axes", "Les graduations chiffrées.", "bool", False, 0, 0, 0),
         ("remplir", "Polygones remplis", "Remplis à moitié, ou seulement contournés. Au-delà de "
          "quatre molécules, le contour seul se lit mieux.", "bool", True, 0, 0, 0),
+        ("note_methode", "Phrase d'explication sur la figure", "La phrase qui rappelle comment la "
+         "figure est construite. DÉSACTIVÉE par défaut : une figure se télécharge pour être "
+         "publiée, et le texte d'explication se met dans la légende de l'article, pas dans "
+         "l'image. L'explication reste disponible par « Comment lire ces figures ».",
+         "bool", False, 0, 0, 0),
     ],
 }
 
@@ -1075,7 +1083,7 @@ def qtaim_graph(cl: Dict, cps: Sequence, iface: Sequence[Dict], path: str, plane
     p.setPen(QPen(INK, 1.2))
     p.drawRect(rect)
     p.setFont(_font(16, True))
-    p.drawText(QRectF(rect.left(), 30, rect.width(), 22), Qt.AlignLeft, title)
+    p.drawText(QRectF(rect.left(), 30, rect.width(), 22), Qt.AlignLeft, _tr(title))
     p.setFont(_font(11))
     p.setPen(QPen(QColor(92, 97, 112)))
     p.drawText(QRectF(rect.left(), 54, rect.width() + largeur_leg - 20, 18), Qt.AlignLeft,
@@ -1298,13 +1306,14 @@ def radar(rows: Sequence[Dict], keys: Sequence[str], path: str, labels: Optional
     # titre et légende
     p.setFont(_font(16, True))
     p.setPen(QPen(INK))
-    p.drawText(QRectF(40, 24, 740, 22), Qt.AlignLeft, title)
-    p.setFont(_font(10))
-    p.setPen(QPen(QColor(92, 97, 112)))
-    p.drawText(QRectF(40, 46, 740, 16), Qt.AlignLeft,
-               _tr("chaque axe est normalisé sur les molécules comparées et orienté « vers "
-                   "l'extérieur = meilleur » · les rayons se comparent entre molécules, jamais "
-                   "entre axes"))
+    p.drawText(QRectF(40, 24, 740, 22), Qt.AlignLeft, _tr(title))
+    if o.get("note_methode"):
+        p.setFont(_font(10))
+        p.setPen(QPen(QColor(92, 97, 112)))
+        p.drawText(QRectF(40, 46, 740, 16), Qt.AlignLeft,
+                   _tr("chaque axe est normalisé sur les molécules comparées et orienté « vers "
+                       "l'extérieur = meilleur » · les rayons se comparent entre molécules, jamais "
+                       "entre axes"))
     p.setFont(_font(11))
     for idx, r in enumerate(rows[:8]):
         col = QColor(*palette[idx % len(palette)])
@@ -1575,11 +1584,11 @@ def density_surface(md, cl: Dict, iface: Sequence[Dict], cps: Sequence, path: st
     p.setPen(QPen(QColor(92, 97, 112)))
     if _o_surf["legende"]:
         p.drawText(QRectF(24, 42, w - 48, 18), Qt.AlignLeft,
-                   "teinte froide : côté site · teinte chaude : côté ligand · la couture marque le "
-                   "contact"
-                   + (" · pastilles jaunes : points de liaison d'interface (valeur de ρ)"
+                   _tr("teinte froide : côté site · teinte chaude : côté ligand · la couture marque le "
+                   "contact")
+                   + (_tr(" · pastilles jaunes : points de liaison d'interface (valeur de ρ)")
                       if _o_surf["cps"] else "")
-                   + (" · pastilles vertes : résidus du site" if _o_surf["residus"] else ""))
+                   + (_tr(" · pastilles vertes : résidus du site") if _o_surf["residus"] else ""))
     p.setFont(_font(10))
     p.drawText(QRectF(24, h + 74, w - 48, 16), Qt.AlignLeft,
                _tr("%d triangles · pas de grille %.2f Å") % (len(tris), st))
@@ -1779,13 +1788,13 @@ def nci_diagram(data: Dict, path: str, scale: float = 1.0,
     p.setBrush(Qt.NoBrush)
     p.setFont(_font(16, True))
     p.setPen(QPen(INK))
-    p.drawText(QRectF(rect.left(), 28, rect.width(), 22), Qt.AlignLeft, title)
+    p.drawText(QRectF(rect.left(), 28, rect.width(), 22), Qt.AlignLeft, _tr(title))
     p.setFont(_font(11))
     p.setPen(QPen(QColor(92, 97, 112)))
     p.drawText(QRectF(rect.left(), 52, rect.width(), 18), Qt.AlignLeft,
-               ("bleu : attractif et dirigé (λ₂ < 0) · vert : van der Waals (λ₂ ≈ 0) · "
-                "rouge : gêne stérique (λ₂ > 0)" if o["couleur_lambda"]
-                else "couleur par λ₂ désactivée : seule la forme du nuage est lisible")
+               (_tr("bleu : attractif et dirigé (λ₂ < 0) · vert : van der Waals (λ₂ ≈ 0) · "
+                "rouge : gêne stérique (λ₂ > 0)") if o["couleur_lambda"]
+                else _tr("couleur par λ₂ désactivée : seule la forme du nuage est lisible"))
                + " · %d points" % len(x))
     p.setFont(_font(12, True))
     p.setPen(QPen(INK))
@@ -1823,7 +1832,15 @@ def contacts_barres(iface: Sequence[Dict], cl: Dict, path: str, scale: float = 1
     else:
         gardes = sorted(gardes, key=lambda c: c["E_espinosa_kcal"])
     rows = gardes[:int(o["n_max"])]
-    img, p = _canvas(900, max(320, 90 + 34 * len(rows) + 60), scale)
+    # LA HAUTEUR SUIT LE CONTENU, sans plancher.
+    #
+    # Le plancher de 320 px laissait une large bande blanche sous les bâtons dès qu'il y en avait
+    # peu — trois contacts donnaient presque un tiers d'image vide. Dans l'application cela ne se
+    # remarque guère ; dans une figure qu'on télécharge pour la publier, cela oblige à recadrer.
+    # 70 px au-dessus pour le titre et la légende, 34 par bâton, et la place de la note sur les
+    # contacts écartés SEULEMENT s'il y en a une à écrire.
+    note_en_bas = (len(gardes) - len(rows)) > 0 or seuil > 0
+    img, p = _canvas(900, 70 + 34 * max(1, len(rows)) + (46 if note_en_bas else 16), scale)
     # La barre s'arrête AVANT le bord : son libellé s'écrit à sa droite et doit tenir dans l'image.
     rect = QRectF(260, 70, 420, 34 * max(1, len(rows)))
     emin = min([c["E_espinosa_kcal"] for c in rows] + [-0.1])
@@ -1839,13 +1856,28 @@ def contacts_barres(iface: Sequence[Dict], cl: Dict, path: str, scale: float = 1
 
     p.setFont(_font(16, True))
     p.setPen(QPen(INK))
-    p.drawText(QRectF(60, 26, 800, 22), Qt.AlignLeft, title)
-    p.setFont(_font(11))
-    p.setPen(QPen(QColor(92, 97, 112)))
-    p.drawText(QRectF(60, 50, 800, 16), Qt.AlignLeft,
-               "estimation d'Espinosa, E ≈ ½·V au point critique du contact"
-               + (" · vert : allure de liaison hydrogène" if o["couleur_type"] else "")
-               + (" · triés par atome du ligand" if o["tri"] == "ligand" else ""))
+    p.drawText(QRectF(60, 26, 800, 22), Qt.AlignLeft, _tr(title))
+    # L'EXPLICATION DE MÉTHODE NE S'ÉCRIT PLUS SUR L'IMAGE PAR DÉFAUT.
+    #
+    # Une figure se télécharge pour être publiée : la phrase qui rappelle d'où vient l'estimation
+    # appartient à la légende de l'article, et imprimée dans l'image elle oblige à la recadrer ou
+    # à la refaire. Elle reste accessible par « Comment lire ces figures », et l'option
+    # « note_methode » la remet sur l'image pour qui la veut.
+    #
+    # Ce qui RESTE, en revanche : la légende des couleurs et l'ordre de tri. Ce ne sont pas des
+    # explications mais la clé de lecture — sans elles, le vert ne veut plus rien dire et on ne
+    # sait plus si les bâtons sont triés par énergie ou par atome.
+    bandeau = []
+    if o.get("note_methode"):
+        bandeau.append(_tr("estimation d'Espinosa, E ≈ ½·V au point critique du contact"))
+    if o["couleur_type"]:
+        bandeau.append(_tr("vert : allure de liaison hydrogène"))
+    if o["tri"] == "ligand":
+        bandeau.append(_tr("triés par atome du ligand"))
+    if bandeau:
+        p.setFont(_font(11))
+        p.setPen(QPen(QColor(92, 97, 112)))
+        p.drawText(QRectF(60, 50, 800, 16), Qt.AlignLeft, " · ".join(bandeau))
     for k, c in enumerate(rows):
         y = rect.top() + k * 34
         larg = abs(c["E_espinosa_kcal"]) / abs(emin) * rect.width()
@@ -1871,10 +1903,9 @@ def contacts_barres(iface: Sequence[Dict], cl: Dict, path: str, scale: float = 1
         p.setPen(QPen(QColor(120, 126, 140)))
         bouts = []
         if seuil > 0:
-            bouts.append("contacts sous %.1f kcal/mol écartés" % seuil)
+            bouts.append(_tr("contacts sous %.1f kcal/mol écartés") % seuil)
         if reste > 0:
-            bouts.append("%d contact%s de plus non tracé%s" % (reste, "s" if reste > 1 else "",
-                                                               "s" if reste > 1 else ""))
+            bouts.append(_tr("%d contact(s) de plus non tracé(s)") % reste)
         p.drawText(QRectF(60, rect.bottom() + 14, 800, 16), Qt.AlignLeft, " · ".join(bouts))
     p.end()
     img.save(path)
@@ -1958,7 +1989,7 @@ def correlation_rho_energie(iface: Sequence[Dict], path: str, scale: float = 1.0
     p.setBrush(Qt.NoBrush)
     p.setFont(_font(16, True))
     p.setPen(QPen(INK))
-    p.drawText(QRectF(rect.left(), 28, rect.width(), 22), Qt.AlignLeft, title)
+    p.drawText(QRectF(rect.left(), 28, rect.width(), 22), Qt.AlignLeft, _tr(title))
     p.setFont(_font(12, True))
     p.drawText(QRectF(rect.left(), rect.bottom() + 24, rect.width(), 18), Qt.AlignCenter,
                _tr("ρ au point critique (u.a.)"))

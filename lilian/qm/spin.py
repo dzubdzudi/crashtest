@@ -13,6 +13,17 @@ from typing import Dict, List, Optional, Sequence, Tuple
 
 from lilian.qm.xtb import ATOMIC_NUMBER
 
+def _tr(s):
+    """Traduit un MODÈLE de texte avant que ses valeurs n'y entrent.
+
+    Formaté d'abord, un message ne correspond plus à aucune entrée du dictionnaire et reste dans
+    sa langue d'origine. C'est ainsi qu'une interface se retrouve à moitié traduite sans que rien
+    ne le signale.
+    """
+    from lilian.traduction import tr_texte
+    return tr_texte(str(s)) if s else s
+
+
 # métaux de transition (3d, 4d, 5d) et nombre d'électrons d pour l'état d'oxydation courant
 TRANSITION = set("Sc Ti V Cr Mn Fe Co Ni Cu Zn Y Zr Nb Mo Tc Ru Rh Pd Ag Cd Hf Ta W Re Os Ir Pt Au Hg".split())
 # {(élément, degré d'oxydation) : (électrons d, multiplicité haut spin la plus fréquente)}
@@ -169,13 +180,13 @@ def from_molecule(m, charge: int = 0, user_mult: int = 0) -> Spin:
         s = guess(sub, q, r, 0)
         if s.unpaired:
             unpaired += s.unpaired
-            why.append("%s : %d célibataire(s)" % (_formula_key(sub), s.unpaired))
+            why.append(_tr("%s : %d célibataire(s)") % (_formula_key(sub), s.unpaired))
         sure = sure and s.sure
     if (unpaired % 2) != (ne % 2):
         # Il reste un désaccord de parité : un fragment est mal décrit. On recale d'un électron, et on le
         # signale comme douteux plutôt que de laisser xtb s'arrêter sur un nombre d'électrons impossible.
         unpaired += 1
-        why.append("ajusté de 1 pour respecter la parité de %d électrons" % ne)
+        why.append(_tr("ajusté de 1 pour respecter la parité de %d électrons") % ne)
         sure = False
     m_tot = unpaired + 1
     txt = ("%d fragments, %d électrons au total : multiplicité %d" % (len(frags), ne, m_tot)

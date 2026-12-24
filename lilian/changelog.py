@@ -40,6 +40,140 @@ class Software:
 
 
 # ----------------------------------------------------------------------------- logiciels tiers
+#: Le rôle de chaque composant EN ANGLAIS, par son nom dans `SOFTWARE`.
+#:
+#: La colonne « Role in Lilian » de l'onglet Info portait son titre en anglais et son contenu en
+#: français : vingt-huit lignes de français dans la version anglaise, au seul endroit du logiciel
+#: où l'on va chercher quoi citer dans un article.
+#:
+#: Pourquoi un dictionnaire à part plutôt qu'un champ de plus : ces textes sont des PHRASES, et la
+#: traduction par correspondance exacte se casse au moindre espace ou à la moindre virgule changée
+#: d'un côté sans l'autre, sans rien signaler. Ici, le lien se fait par le NOM du composant, qui
+#: est stable, et le test `test_chaque_logiciel_a_un_role_anglais` échoue si un composant est
+#: ajouté sans sa version anglaise.
+#:
+#: L'anglais est écrit en premier, par convention.
+ROLES_EN: dict = {
+    "RDKit": "2D drawing, chemical perception, MMFF94/UFF, ETKDGv3 conformers, SMILES, "
+             "descriptors, PAINS",
+    "Qt for Python (PySide6)": "the whole graphical interface",
+    "NumPy": "numerical computing (geometry, grids, meshes)",
+    "SciPy": "matrix square root (Löwdin charges)",
+    "xtb": "GFN-FF, GFN1-xTB and GFN2-xTB semi-empirical methods; ALPB solvation",
+    "PySCF": "HF, DFT, MP2, CCSD(T), frequencies, thermochemistry, GIAO NMR shieldings, "
+             "PCM/COSMO solvation",
+    "pyscf-properties": "GIAO NMR shieldings (nmr module)",
+    "simple-dftd3": "D3(BJ) dispersion correction, energy and gradient added to PySCF",
+    "geomeTRIC": "geometry optimisation in internal coordinates, distance constraints",
+    "AutoDock Vina": "docking (official executable, bundled)",
+    "smina": "docking of metalloproteins: a fork of Vina that accepts a custom scoring function "
+             "(it is what makes Lilian's metal coordination term possible)",
+    "Vinardo (fonction de score)": "alternative scoring function offered in metalloprotein mode",
+    "Open Babel": "reading of chemical formats by smina (PDB, SDF, MOL2)",
+    "Meeko": "preparation of the receptor and the ligand as PDBQT for Vina",
+    "PDBFixer": "completion of structures, non-standard residues, protonation at the requested pH",
+    "OpenMM": "molecular dynamics, SMD, umbrella sampling",
+    "OpenFF Interchange": "building the MD system of a ligand parameterised by SMIRNOFF (replaces "
+                          "openmmforcefields, which requires AmberTools, unavailable on Windows)",
+    "OpenFF Toolkit": "force field for ligands",
+    "MDTraj": "reading and analysis of trajectories",
+    "micromamba / conda-forge": "building the bundled environment at compile time",
+    "PyInstaller": "building the Windows executable",
+    "Inno Setup": "building the installer",
+    "openmmforcefields": "SMIRNOFF residue template generator for the ligand in OpenMM",
+    "OpenFF NAGL": "partial charges of the ligand by a neural network, when AM1-BCC is unavailable",
+    "lxml": "writing the residue template, required by openmmforcefields",
+    "TinyDB": "dependency of Meeko",
+    "validators": "dependency of Meeko",
+    "importlib_resources": "dependency of Meeko",
+}
+
+
+#: Les listes d'auteurs EN ANGLAIS. Les NOMS ne se traduisent pas ; ce sont les mots qui les
+#: relient — « et collaborateurs », « puis », « et le projet… » — qui étaient français.
+#:
+#: Entrée par entrée, et non par remplacement des connecteurs : un «  et  » remplacé partout finit
+#: par frapper un nom propre, et un nom d'auteur abîmé dans une page de crédits est une faute qu'on
+#: ne rattrape pas — c'est précisément ce qu'on doit à ceux dont on emploie le travail.
+AUTEURS_EN: dict = {
+    "RDKit": "Greg Landrum and contributors",
+    "Qt for Python (PySide6)": "The Qt Company and the Qt Project",
+    "NumPy": "Charles R. Harris and contributors",
+    "SciPy": "Pauli Virtanen and contributors",
+    "xtb": "Stefan Grimme, Christoph Bannwarth, Sebastian Ehlert and contributors",
+    "PySCF": "Qiming Sun and contributors",
+    "geomeTRIC": "Lee-Ping Wang and Chenchen Song",
+    "AutoDock Vina": "Oleg Trott, Arthur J. Olson, then Jerome Eberhardt, Diogo Santos-Martins, "
+                     "Andreas F. Tillack, Stefano Forli",
+    "Vinardo (fonction de score)": "Rodrigo Quiroga and Marcos A. Villarreal",
+    "Open Babel": "Noel M. O'Boyle, Michael Banck and contributors",
+    "PDBFixer": "Peter Eastman and the OpenMM project",
+    "OpenMM": "Peter Eastman, Vijay S. Pande and contributors",
+    "MDTraj": "Robert T. McGibbon and contributors",
+    "micromamba / conda-forge": "QuantStack, Mamba and the conda-forge community",
+    "PyInstaller": "the PyInstaller project",
+    "openmmforcefields": "John D. Chodera, Peter Eastman and contributors",
+    "lxml": "Stefan Behnel and contributors",
+    "validators": "Konsta Vesterinen and contributors",
+    "importlib_resources": "Jason R. Coombs and the Python Packaging Authority",
+}
+
+#: Les licences dont le LIBELLÉ comporte une explication en français. Le nom de la licence
+#: (« MIT », « GPL-2.0 ») ne se traduit évidemment pas ; ce qui l'entoure, si.
+LICENCES_EN: dict = {
+    "Vinardo (fonction de score)": "included in smina",
+    "PyInstaller": "GPL-2.0 with exception",
+    "OpenMM": "MIT (API, Reference and CPU platforms); LGPL-3.0-or-later (CUDA, OpenCL and HIP "
+              "platforms — these are the ones Lilian uses for dynamics on a graphics card)",
+}
+
+
+#: Les NOMS de composants qui comportent une précision en français. Le nom propre lui-même ne
+#: change pas — seule la parenthèse qui l'explique.
+NOMS_EN: dict = {
+    "Vinardo (fonction de score)": "Vinardo (scoring function)",
+}
+
+
+#: Les RÉFÉRENCES dont une partie est une indication en français. La citation elle-même — auteurs,
+#: revue, année, pages — se recopie à l'identique dans les deux langues : la traduire la rendrait
+#: fausse. Seul ce qui l'accompagne change.
+REFERENCES_EN: dict = {
+    "simple-dftd3": "S. Grimme et al., J. Comput. Chem. 2011, 32, 1456–1465 (D3(BJ)); "
+                    "implementation: https://github.com/dftd3/simple-dftd3",
+}
+
+
+def nom_de(s: "Software", anglais: bool) -> str:
+    """Le nom du composant dans la langue demandée."""
+    return (NOMS_EN.get(s.name) or s.name) if anglais else s.name
+
+
+def reference_de(s: "Software", anglais: bool) -> str:
+    """La référence à citer, dans la langue demandée."""
+    return (REFERENCES_EN.get(s.name) or s.reference) if anglais else s.reference
+
+
+def auteurs_de(s: "Software", anglais: bool) -> str:
+    """Les auteurs dans la langue demandée, le texte d'origine à défaut de traduction."""
+    return (AUTEURS_EN.get(s.name) or s.authors) if anglais else s.authors
+
+
+def licence_de(s: "Software", anglais: bool) -> str:
+    """La licence dans la langue demandée, le texte d'origine à défaut de traduction."""
+    return (LICENCES_EN.get(s.name) or s.licence) if anglais else s.licence
+
+
+def role_de(s: "Software", anglais: bool) -> str:
+    """Le rôle du composant dans la langue demandée.
+
+    En anglais, faute de traduction, on rend le texte français plutôt que rien : une case vide
+    dans un tableau de crédits se lit comme une information manquante sur le logiciel, alors que
+    c'est nous qui n'avons pas fini.
+    """
+    return (ROLES_EN.get(s.name) or s.role) if anglais else s.role
+
+
 SOFTWARE: List[Software] = [
     Software("RDKit", "voir Info", "BSD-3-Clause", "Greg Landrum et collaborateurs",
              "G. Landrum et al., RDKit: Open-source cheminformatics, https://www.rdkit.org",
@@ -181,6 +315,113 @@ INSPIRED: List[Tuple[str, str]] = [
 
 # ----------------------------------------------------------------------------- journal des versions
 CHANGELOG: List[Release] = [
+    Release(
+        "0.52.0", "2026-12-24",
+        "Chaque méthode est éprouvée de bout en bout, et l'anglais est mesuré là où il se voit : "
+        "à l'écran",
+        added=[
+            "<b>Un essai par méthode, du panneau jusqu'au fichier.</b> Quantique xtb, quantique "
+            "PySCF, scan, RMN, docking Vina, docking smina, criblage avec docking dedans, dock "
+            "QTAIM/MM : chacun est lancé par son panneau, avec le moteur remplacé à sa frontière "
+            "la plus basse. Tout ce qui vient avant et après — préparation, lecture de la sortie, "
+            "affichage, tableau, code de reproductibilité — s'exécute pour de vrai. Les "
+            "substituts rendent la molécule qu'on leur donne, et non une molécule mémorisée : un "
+            "substitut infidèle ferait passer des tests sans rien garantir.",
+            "<b>Un cinquième relevé d'anglais, qui part de la source et ne présume rien.</b> Les "
+            "quatre premiers suivaient chacun un chemin et annonçaient tous zéro ; celui-ci "
+            "relève toute chaîne passée à un appel qui peut la montrer, reconstitue la phrase "
+            "telle qu'elle sera lue, et la soumet au traducteur. Il a trouvé 186 textes, puis 117 "
+            "de plus une fois qu'il a su regarder DANS les enrobages — car un texte enrobé sans "
+            "entrée au dictionnaire reste français sans rien signaler.",
+            "<b>Un cliquet sur le français visible.</b> Un relevé qui ouvre les fenêtres et lit "
+            "jusqu'aux infobulles des widgets imbriqués compte ce qu'un utilisateur a réellement "
+            "sous les yeux — et ce compte n'est pas zéro. Il est inscrit dans les tests, et il "
+            "lui est interdit de remonter.",
+        ],
+        fixed=[
+            "<b>Plus de 640 textes passés à l'anglais</b> : les modèles de message dont la valeur "
+            "était insérée avant traduction, le catalogue des méthodes et des bases, les blocs de "
+            "criblage, les étapes de dynamique, les champs de forces, les solvants, et les "
+            "intitulés de la bibliographie. Les guillemets français des références deviennent "
+            "anglais dans la page anglaise ; les citations elles-mêmes se recopient à "
+            "l'identique, puisque les traduire les rendrait fausses.",
+            "<b>Un message de diagnostic restait figé dans la langue où il avait été produit</b> "
+            "— il était traduit AVANT d'être mis en cache. Le texte d'origine est désormais "
+            "gardé, et la traduction se fait à l'affichage.",
+            "<b>Vingt-quatre entrées de dictionnaire étaient tronquées</b>, avec la traduction "
+            "complète en face : appliquées, elles auraient fait échouer un formatage. Un contrôle "
+            "compare maintenant les marques de format des deux côtés de chaque entrée.",
+            "<b>Quatre textes avaient été abîmés par ma propre réécriture</b> : un « _tr( » "
+            "inséré à l'intérieur d'une f-string s'y écrit comme des caractères ordinaires, et le "
+            "fichier reste pourtant valide — la corruption passe toutes les vérifications "
+            "automatiques et ne se voit qu'en lisant le résultat.",
+            "<b>Deux outils de relevé mentaient.</b> L'un gardait une copie vieillie de son "
+            "détecteur et annonçait 85 textes français qui étaient déjà traduits ; l'autre "
+            "n'examinait que les morceaux d'un message au lieu de la phrase assemblée, et "
+            "annonçait zéro alors que neuf sur onze l'étaient encore.",
+        ],
+    ),
+    Release(
+        "0.51.0", "2026-12-24",
+        "On peut désormais n'analyser QUE le QTAIM/MM, à partir d'un complexe déjà formé — sans "
+        "refaire un docking dont on ne voulait pas",
+        added=[
+            "<b>Analyser une pose qu'on a déjà.</b> À partir d'un PDB contenant la protéine ET le "
+            "ligand — un docking fait ailleurs, une structure cristallographique, une image tirée "
+            "d'une trajectoire — Lilian lit la pose au lieu de la calculer, et n'exécute que "
+            "l'analyse. Tout l'aval est le code habituel : les résultats se comparent donc sans "
+            "réserve à ceux de la voie complète.",
+            "<b>Les hydrogènes manquants sont ajoutés, et c'est dit.</b> Une structure "
+            "cristallographique n'en porte presque jamais, et ce sont eux qui portent les liaisons "
+            "hydrogène, c'est-à-dire l'essentiel de ce qu'une analyse QTAIM mesure. Le récepteur "
+            "est protoné au pH choisi ; le ligand, à partir de son SMILES, sans qu'aucun atome "
+            "lourd ne bouge. Quand cela ne peut pas se faire, Lilian le dit et explique ce que "
+            "cela change sur les énergies, au lieu de rendre une analyse qui aurait l'air normale.",
+            "<b>Rouvrir un calcul xtb antérieur à la version 0.49.</b> Ces calculs n'ont pas de "
+            "fichier de résultat — Lilian n'en écrivait pas encore pour xtb. Le résultat est "
+            "reconstitué depuis la sortie du moteur, et présenté comme tel.",
+        ],
+        changed=[
+            "<b>Les figures QTAIM/MM ne portent plus d'explication de méthode.</b> Une figure se "
+            "télécharge pour être publiée : cette phrase appartient à la légende de l'article. Ce "
+            "qui reste sur l'image est ce qu'il faut pour la lire — titre, clé des couleurs, et ce "
+            "qui a été écarté. L'explication est dans « Comment lire ces figures », et un réglage "
+            "la remet sur la figure pour qui la veut. La hauteur suit maintenant le contenu, sans "
+            "la bande blanche qui obligeait à recadrer.",
+            "<b>Un double-clic ne relance plus rien.</b> Sur un résultat sans dossier, le code de "
+            "reproductibilité était appliqué d'office, ce qui lançait un nouveau calcul : on "
+            "demandait à voir, et on déclenchait des heures de travail. Lilian demande maintenant.",
+        ],
+        fixed=[
+            "<b>Les versions manquantes du tableau Info.</b> Les noms pointés (OpenFF Toolkit) "
+            "étaient lus par <code>__import__</code>, qui rend le paquet racine ; et les paquets "
+            "sans attribut de version (PDBFixer, TinyDB, validators, importlib_resources) "
+            "n'étaient lus par rien. Les uns et les autres affichaient « ? » alors qu'ils étaient "
+            "installés. Les outils de compilation, eux, le disent franchement plutôt que « ? » : "
+            "ils ne sont plus là quand le logiciel tourne.",
+            "<b>OpenMM et PDBFixer déclarés absents alors que la dynamique moléculaire "
+            "tournait.</b> Deux causes. La sonde de versions s'exécutait SANS le préambule qui "
+            "déclare les dossiers de DLL : sous Windows, ces deux paquets-là échouent alors à "
+            "l'import bien que les fichiers soient présents. Et la recherche d'un paquet ne "
+            "regardait qu'un seul endroit, sous un seul nom ; elle interroge maintenant aussi les "
+            "métadonnées d'installation, et un import réussi l'emporte désormais sur un dossier "
+            "introuvable.",
+            "<b>La colonne « Role in Lilian » était française</b> — vingt-huit lignes, au seul "
+            "endroit du logiciel où l'on cherche quoi citer dans un article. Les rôles, les "
+            "auteurs, les licences et les noms de composants ont leur version anglaise, et un test "
+            "échoue si un logiciel est ajouté sans la sienne.",
+            "<b>Le bouton de verrouillage restait français en 2D comme en 3D</b> : le « ✕ » collé "
+            "devant « Verrouillée » en faisait une chaîne distincte, qui n'avait pas de traduction.",
+            "<b>La réouverture d'un calcul.</b> Le message d'échec affirmait que le calcul n'était "
+            "« probablement jamais allé à son terme » — ce qui accusait le calcul alors que c'est "
+            "le logiciel qui n'avait rien écrit. Il dit maintenant ce que le dossier contient. Les "
+            "messages de réouverture étaient en outre entièrement français, le chemin étant soudé "
+            "à la phrase avant toute traduction.",
+            "<b>Dix messages de journal des moteurs</b> restaient français, soudés à leurs valeurs. "
+            "Et l'outil qui les relevait n'examinait que les morceaux au lieu de la phrase "
+            "assemblée : il annonçait zéro alors que neuf sur onze l'étaient encore.",
+        ],
+    ),
     Release(
         "0.50.0", "2026-12-24",
         "Le rapport d'incident et le diagnostic des moteurs passent à l'anglais — c'est le premier "

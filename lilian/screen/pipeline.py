@@ -56,8 +56,8 @@ def read_csv(path, limit: int = 0, skip_invalid: bool = True, deduplicate: bool 
     if len(cols) < 2:
         raise ValueError(f"il faut au moins deux colonnes (ID puis SMILES) ; en-tête lu : {cols}")
     if cols[0].upper() != "ID" or cols[1].upper() not in ("SMILES", "SMILE"):
-        raise ValueError(f"la première colonne doit s'appeler « ID » et la deuxième « SMILES » ; "
-                         f"ici : « {cols[0]} » et « {cols[1]} »")
+        raise ValueError(_tr("la première colonne doit s'appeler « ID » et la deuxième "
+                             "« SMILES » ; ici : « %s » et « %s »") % (cols[0], cols[1]))
     rows: List[Row] = []
     stats = {"lues": 0, "illisibles": 0, "doublons": 0, "separateur": repr(sep), "colonnes": cols}
     seen = {}
@@ -94,8 +94,8 @@ def read_csv(path, limit: int = 0, skip_invalid: bool = True, deduplicate: bool 
             rows.append(row)
             if limit and sum(1 for r in rows if not r.get("_out")) >= limit:
                 break
-    log(f"CSV lu : {stats['lues']} ligne(s), {stats['illisibles']} SMILES illisible(s), "
-        f"{stats['doublons']} doublon(s) ; séparateur {stats['separateur']}")
+    log(_tr("CSV lu : %s ligne(s), %s SMILES illisible(s), %s doublon(s) ; séparateur %s")
+        % (stats["lues"], stats["illisibles"], stats["doublons"], stats["separateur"]))
     return rows, stats
 
 
@@ -438,10 +438,11 @@ def run_block(rows: List[Row], block: Dict, workdir: Path, log: Log, progress: P
             row["_error"] = f"{d.label} : {e}"
             row["_out"] = f"erreur — {e}"
             stats["erreurs"] += 1
-            log(f"{row['ID']} : {d.label} a échoué — {e}")
+            log(_tr("%s : %s a échoué — %s") % (row["ID"], _tr(d.label), e))
     stats["sorties"] = len(alive(rows))
-    log(f"{d.label} : {stats['entrees']} entrée(s) → {stats['sorties']} restante(s) "
-        f"({stats['ecartees']} écartée(s), {stats['erreurs']} erreur(s))")
+    log(_tr("%s : %s entrée(s) → %s restante(s) (%s écartée(s), %s erreur(s))")
+        % (_tr(d.label), stats["entrees"], stats["sorties"], stats["ecartees"],
+           stats["erreurs"]))
     return stats
 
 
@@ -519,10 +520,13 @@ def run_chain(chain: List[Dict], workdir: Path, log: Log = lambda s: None,
         block = chain[k]
         if cancel():
             save_state(workdir, rows, k, chain, stats)
-            return {"ok": False, "error": "Criblage arrêté (reprise possible : relance avec le même dossier).",
+            return {"ok": False,
+                    "error": _tr("Criblage arrêté (reprise possible : relance avec le même "
+                                 "dossier)."),
                     "rows": rows, "stats": stats, "done": k}
-        log(f"— bloc {k}/{n_blocks - 1} : {B.BY_KIND[block['kind']].label} "
-            f"(difficulté {B.BY_KIND[block['kind']].difficulty}/5)")
+        log(_tr("— bloc %d/%d : %s (difficulté %s/5)")
+            % (k, n_blocks - 1, _tr(B.BY_KIND[block["kind"]].label),
+               B.BY_KIND[block["kind"]].difficulty))
 
         def sub_progress(f: float, text: str, k=k):
             progress((k + max(0.0, min(1.0, f))) / n_blocks, text)

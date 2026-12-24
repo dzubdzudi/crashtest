@@ -119,6 +119,20 @@ def tr_texte(s: Optional[str]) -> Optional[str]:
         joint = "\n".join(lignes)
         if joint != s:
             return joint
+    # LES ESPACES ET SAUTS DE LIGNE AUTOUR NE FONT PAS PARTIE DE LA PHRASE.
+    #
+    # Un texte comme « \n--- résumé ---\n » ou «  ; échec :  » porte sa mise en page dans la chaîne
+    # même. Exiger que le dictionnaire reproduise ces espaces au caractère près est une fragilité
+    # inutile : ils se perdent au premier remaniement du code, et la traduction cesse alors de
+    # correspondre sans que rien ne le signale. On traduit donc le CŒUR du texte et on remet la
+    # mise en page autour.
+    coeur = s.strip()
+    if coeur and coeur != s:
+        traduit = tr(coeur)
+        if traduit != coeur:
+            avant = s[:len(s) - len(s.lstrip())]
+            apres = s[len(s.rstrip()):]
+            return avant + traduit + apres
     return s
 
 
@@ -1735,4 +1749,26 @@ for _groupe in _panneaux.TOUS:
 # dans un dictionnaire (« 6 résidu(s) », la liste des moteurs manquants).
 MORCEAUX.update(_panneaux.MORCEAUX_PANNEAUX)
 MORCEAUX.update(_panneaux.MORCEAUX_JOURNAUX)
+
+
+def _ajouter_formes_rognees() -> int:
+    """Enregistre AUSSI chaque entrée sans les espaces qui l'entourent.
+
+    Une clé comme « \n--- résumé ---\n » ou «  ; échec :  » porte sa mise en page dans la chaîne
+    même. Le même texte, écrit ailleurs sans ces espaces, ne correspondait alors à rien et restait
+    français — ce qui est d'autant plus déroutant qu'il est traduit juste à côté.
+
+    On n'ôte RIEN : les deux formes cohabitent, et la forme exacte reste prioritaire puisqu'elle
+    est trouvée la première. Ajouter la forme rognée ne coûte qu'une entrée de plus.
+    """
+    ajouts = {}
+    for fr, en in FR_EN.items():
+        f2, e2 = fr.strip(), en.strip()
+        if f2 and f2 != fr and f2 not in FR_EN:
+            ajouts[f2] = e2
+    FR_EN.update(ajouts)
+    return len(ajouts)
+
+
+_N_ROGNEES = _ajouter_formes_rognees()
 _reclasser()

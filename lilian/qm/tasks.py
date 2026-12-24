@@ -11,6 +11,16 @@ from typing import Callable, Dict, List, Optional, Tuple
 import numpy as np
 
 from lilian.qm import pyscfrun, xtb
+def _tr(s):
+    """Traduit un MODÈLE de texte avant que ses valeurs n'y entrent.
+
+    Formaté d'abord, un message ne correspond plus à aucune entrée du dictionnaire et reste dans
+    sa langue d'origine. C'est ainsi qu'une interface se retrouve à moitié traduite sans que rien
+    ne le signale.
+    """
+    from lilian.traduction import tr_texte
+    return tr_texte(str(s)) if s else s
+
 
 HARTREE_EV = 27.211386245988
 
@@ -375,11 +385,11 @@ def xtb_scan(ctx: Ctx, s: xtb.XtbSettings, i: int, j: int, d1: float, n_img: int
     # en solution. Le cas est assez fréquent pour mériter une phrase dans le compte rendu.
     notes = []
     if not (s.solvent or "").strip():
-        notes.append("Calcul en phase gaz (aucun solvant implicite). Si le chemin sépare des charges — "
+        notes.append(_tr("Calcul en phase gaz (aucun solvant implicite). Si le chemin sépare des charges — "
                      "substitution, départ d'un halogénure, attaque d'un nucléophile —, rien ne les stabilise : "
                      "la barrière est surestimée et xtb peut préférer un chemin qui évite la séparation de "
                      "charges, comme un transfert de proton. Relance avec ALPB pour une barrière comparable à "
-                     "une mesure en solution.")
+                     "une mesure en solution."))
     res = {"kind": "scan", "notes": notes,
            "frames": [np.array([[a[1], a[2], a[3]] for a in fr]) for fr in frames],
            "energies": energies, "pair": (i, j), "converged": conv, "failed": fail, "out": r.out, "input": inp, "args": args,

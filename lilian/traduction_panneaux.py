@@ -2071,6 +2071,193 @@ RAPPORT: Dict[str, str] = {
     "BUILD_REPORT.txt ABSENT du dossier des moteurs : la construction des moteurs n'est pas allée jusqu'au bout, ou le fichier n'a pas été copié dans l'installeur. Regarde l'artefact « Lilian-build-logs » de la compilation GitHub.":
         'BUILD_REPORT.txt MISSING from the engines folder: the engine build did not run to the end, or the file was not copied into the installer. Look at the \\u201cLilian-build-logs\\u201d artifact of the GitHub build.',
     "(illisible : %s)": "(unreadable: %s)",
+    # Onglet « Moteurs ».
+    "=== DIAGNOSTIC DES MOTEURS ===": "=== ENGINE DIAGNOSTIC ===",
+    "--- VÉRIFICATION PAR IMPORT RÉEL ---": "--- CHECKED BY ACTUALLY IMPORTING ---",
+    "s'importe": "imports fine",
+    # Le libellé du bouton UNE FOIS VERROUILLÉ. Le « ✕ » collé devant en fait une chaîne distincte
+    # de « Verrouillée », qui était traduite, elle : d'où un bouton resté français en pleine vue,
+    # en 2D comme en 3D, alors que tout le reste de la barre était passé à l'anglais.
+    "✕ Verrouillée": "✕ Locked",
+    # Réouverture d'un calcul reconstitué depuis la sortie du moteur.
+    "Ce résultat a été reconstitué à partir de la sortie du moteur (xtb.out) : le calcul est "
+    "antérieur à la version 0.49, qui n'écrivait pas encore de fichier de résultat pour xtb. Les "
+    "valeurs affichées sont celles du calcul ; en revanche les grilles et les tableaux détaillés "
+    "n'ont pas été enregistrés à l'époque. Relance le calcul si tu en as besoin.":
+        "This result was rebuilt from the engine output (xtb.out): the run predates version 0.49, "
+        "which did not yet write a result file for xtb. The values shown are those of the run; the "
+        "grids and the detailed tables, however, were not saved at the time. Run the calculation "
+        "again if you need them.",
+    "le dossier existe mais ne contient pas de fichier de résultat :":
+        "the folder exists but holds no result file:",
+    "Le dossier est vide : le calcul s'est arrêté avant d'écrire quoi que ce soit.":
+        "The folder is empty: the run stopped before writing anything at all.",
+    "contenu du dossier illisible : %s": "folder contents unreadable: %s",
+    "Résultat rouvert depuis %s": "Result reopened from %s",
+    # Les messages de la RÉOUVERTURE d'un calcul : ce que lit quelqu'un dont le résultat refuse de
+    # s'ouvrir, c'est-à-dire au moment où il a le plus besoin d'être compris.
+    "Impossible de rouvrir ce calcul :\n\n%s": "Cannot reopen this calculation:\n\n%s",
+    "ce résultat n'a pas gardé de dossier de travail.\n\nLes calculs lancés avant la version 0.42 "
+    "n'en gardaient pas toujours ; seuls leur résumé et leur code de reproductibilité sont "
+    "disponibles.":
+        "this result kept no working folder.\n\nRuns started before version 0.42 did not always "
+        "keep one; only their summary and their reproducibility code are available.",
+    "le dossier de ce calcul est introuvable :\n%s\n\nS'il a été déplacé, rouvre le projet depuis "
+    "son nouvel emplacement.":
+        "the folder of this calculation cannot be found:\n%s\n\nIf it has been moved, reopen the "
+        "project from its new location.",
+    "fichier de résultat illisible : %s": "result file unreadable: %s",
+    "Ce résultat ne garde pas de dossier de calcul : il n'y a rien à rouvrir tel quel.":
+        "This result keeps no calculation folder: there is nothing to reopen as it stands.",
+    "Il garde en revanche son code de reproductibilité. Le reprendre REMET LES RÉGLAGES de ce "
+    "calcul et en lance un nouveau — ce qui peut durer longtemps et remplacer la molécule en "
+    "cours.\n\nCode : %s":
+        "It does keep its reproducibility code. Reusing it RESTORES THE SETTINGS of that run and "
+        "starts a new one — which can take a long time and replace the molecule you are working "
+        "on.\n\nCode: %s",
+    "Reprendre le code et relancer": "Reuse the code and run again",
+    # Les TITRES des figures QTAIM/MM. Ils arrivaient par un paramètre par défaut et étaient
+    # peints : ni le parcours des widgets ni le dictionnaire ne les voyaient, et une figure
+    # téléchargée depuis la version anglaise sortait avec un titre français.
+    "Densité électronique": "Electron density",
+    "Graphe moléculaire QTAIM": "QTAIM molecular graph",
+    "Comparaison des molécules": "Comparison of the molecules",
+    "Diagramme NCI — interactions non covalentes": "NCI diagram — non-covalent interactions",
+    "Énergie des contacts ligand–site": "Energy of the ligand–site contacts",
+    "Densité au point critique et énergie du contact":
+        "Density at the critical point and energy of the contact",
+    # Les morceaux de la légende des barres, désormais assemblés un à un.
+    "estimation d'Espinosa, E ≈ ½·V au point critique du contact":
+        "Espinosa estimate, E ≈ ½·V at the critical point of the contact",
+    "vert : allure de liaison hydrogène": "green: hydrogen-bond-like",
+    "triés par atome du ligand": "sorted by ligand atom",
+    # --- Journaux de moteurs : les dix derniers messages qui restaient soudés à leurs valeurs.
+    "Couleurs d'origine rétablies": "Original colours restored",
+    " (%d atome(s) remis)": " (%d atom(s) put back)",
+    "ERREUR : téléchargement de micromamba impossible (%s). Vérifie ta connexion Internet.":
+        "ERROR: micromamba could not be downloaded (%s). Check your Internet connection.",
+    "Installation des paquets PyPI :": "Installing the PyPI packages:",
+    "la première colonne doit s'appeler « ID » et la deuxième « SMILES » ; ici : « %s » et « %s »":
+        "the first column must be called \u201cID\u201d and the second \u201cSMILES\u201d; "
+        "here: \u201c%s\u201d and \u201c%s\u201d",
+    "nuanceur de sommets :": "vertex shader:",
+    "nuanceur de fragments :": "fragment shader:",
+    "édition de liens des nuanceurs :": "shader linking:",
+    "Référence TMS : reprise du cache (%s, calculée le %s)":
+        "TMS reference: taken from the cache (%s, computed on %s)",
+    "%d/%d conformère(s) retenu(s) (poids de Boltzmann ≥ %g %% à %g K) :":
+        "%d/%d conformer(s) kept (Boltzmann weight ≥ %g %% at %g K):",
+    "SMILES indisponible :": "SMILES not available:",
+    # --- La voie « complexe déjà formé » : analyser une pose qu'on a déjà, sans redocker.
+    "Un complexe déjà formé (PDB contenant protéine + ligand)":
+        "A complex that already exists (a PDB holding protein + ligand)",
+    "La pose est LUE dans le fichier : aucun docking n'est lancé. Tout le reste — région QM, "
+    "densité, topologie, figures, tableau — est le calcul habituel.":
+        "The pose is READ from the file: no docking is run. Everything else — QM region, density, "
+        "topology, figures, table — is the usual calculation.",
+    "Choisir le PDB…": "Choose the PDB…",
+    "Code du ligand": "Ligand code",
+    "détecté tout seul": "detected on its own",
+    "Le code à trois lettres du ligand dans le PDB. Laissé vide, Lilian prend le plus gros résidu "
+    "HETATM qui ne soit ni un solvant ni un ion.":
+        "The three-letter code of the ligand in the PDB. Left empty, Lilian takes the largest "
+        "HETATM residue that is neither a solvent nor an ion.",
+    "SMILES du ligand": "Ligand SMILES",
+    "nécessaire seulement si le ligand n'a pas ses H":
+        "needed only if the ligand has no hydrogens",
+    "Le SMILES sert UNIQUEMENT à replacer les hydrogènes du ligand s'il n'en porte pas. Les atomes "
+    "lourds ne bougent pas : c'est bien la pose du fichier qui est analysée.":
+        "The SMILES is used ONLY to put back the ligand's hydrogens if it carries none. The heavy "
+        "atoms do not move: it really is the pose from the file that is analysed.",
+    "pH de protonation": "Protonation pH",
+    "pH auquel les hydrogènes manquants du récepteur sont ajoutés, si le fichier n'en porte pas.":
+        "pH at which the receptor's missing hydrogens are added, if the file carries none.",
+    "Une structure cristallographique ne porte presque jamais d'hydrogènes : les rayons X ne les "
+    "voient pas. Or ce sont eux qui portent les liaisons hydrogène, c'est-à-dire l'essentiel de ce "
+    "qu'une analyse QTAIM mesure. Lilian les ajoute, et dit toujours ce qu'il a ajouté.":
+        "A crystal structure almost never carries hydrogens: X-rays do not see them. Yet they are "
+        "what carries the hydrogen bonds, that is, most of what a QTAIM analysis measures. Lilian "
+        "adds them, and always says what it added.",
+    "Complexe protéine + ligand": "Protein + ligand complex",
+    "Analyse QTAIM de la pose fournie": "QTAIM analysis of the pose you supplied",
+    "Complexe": "Complex",
+    # Les messages de la préparation.
+    "fichier introuvable : %s": "file not found: %s",
+    "lecture du PDB impossible : %s": "the PDB could not be read: %s",
+    "ce fichier ne contient aucun atome (ni ATOM ni HETATM).":
+        "this file holds no atom at all (neither ATOM nor HETATM).",
+    "aucun ligand trouvé dans ce fichier.\n\nLilian cherche le plus gros résidu HETATM qui ne soit "
+    "ni un solvant, ni un ion, et qui porte au moins six atomes lourds. Si le ligand est là sous "
+    "un autre nom, indique son code de résidu.":
+        "no ligand found in this file.\n\nLilian looks for the largest HETATM residue that is "
+        "neither a solvent nor an ion, and that carries at least six heavy atoms. If the ligand is "
+        "there under another name, give its residue code.",
+    "ce fichier ne contient que le ligand : il n'y a pas de site à analyser.":
+        "this file holds only the ligand: there is no site to analyse.",
+    "les hydrogènes du récepteur n'ont PAS pu être ajoutés (%s). Les liaisons hydrogène du site "
+    "seront absentes de l'analyse : c'est la plus grande part de ce qu'une analyse QTAIM mesure, "
+    "et les énergies de contact en seront fortement sous-estimées.":
+        "the receptor's hydrogens could NOT be added (%s). The hydrogen bonds of the site will be "
+        "missing from the analysis: that is the largest part of what a QTAIM analysis measures, "
+        "and the contact energies will be heavily underestimated.",
+    "les hydrogènes du récepteur ont été ajoutés par PDBFixer à pH %.1f : ils ne viennent pas du "
+    "fichier d'origine.":
+        "the receptor's hydrogens were added by PDBFixer at pH %.1f: they do not come from the "
+        "original file.",
+    "LE LIGAND NE PORTE PAS D'HYDROGÈNES et ils n'ont pas pu être ajoutés (%s). L'analyse portera "
+    "sur le squelette lourd seul : ses liaisons hydrogène seront absentes et les énergies de "
+    "contact fortement sous-estimées. Donne le SMILES du ligand pour que ses hydrogènes soient "
+    "placés sans rien deviner.":
+        "THE LIGAND CARRIES NO HYDROGENS and they could not be added (%s). The analysis will cover "
+        "the heavy skeleton alone: its hydrogen bonds will be missing and the contact energies "
+        "heavily underestimated. Give the ligand's SMILES so that its hydrogens can be placed "
+        "without guesswork.",
+    "les hydrogènes du ligand ont été ajoutés d'après la géométrie : les atomes lourds, eux, n'ont "
+    "pas bougé.":
+        "the ligand's hydrogens were added from the geometry: the heavy atoms themselves did not "
+        "move.",
+    "le SMILES du ligand est nécessaire pour placer ses hydrogènes sans deviner ses liaisons":
+        "the ligand's SMILES is needed to place its hydrogens without guessing its bonds",
+    "coordonnées du ligand illisibles": "the ligand coordinates could not be read",
+    "aucune liaison perçue dans le ligand": "no bond perceived in the ligand",
+    "SMILES du ligand illisible : %s": "the ligand SMILES could not be read: %s",
+    "le SMILES décrit %d atomes lourds, le fichier en contient %d : ce n'est pas la même molécule":
+        "the SMILES describes %d heavy atoms, the file holds %d: this is not the same molecule",
+    "le ligand du fichier ne correspond pas au SMILES fourni":
+        "the ligand in the file does not match the SMILES you gave",
+    "aucun hydrogène n'a pu être placé": "no hydrogen could be placed",
+    "l'ajout des hydrogènes a déplacé les atomes lourds de %.3f Å : abandonné":
+        "adding the hydrogens moved the heavy atoms by %.3f Å: given up",
+    "PDBFixer n'a rien répondu": "PDBFixer gave no answer",
+    "échec de PDBFixer": "PDBFixer failed",
+    "le fichier protoné est vide": "the protonated file is empty",
+    # --- Préparation d'un complexe déjà formé.
+    "hydrogènes ajoutés au récepteur à pH %.1f : %d atomes → %d":
+        "hydrogens added to the receptor at pH %.1f: %d atoms → %d",
+    "hydrogènes ajoutés au ligand : %d atomes → %d":
+        "hydrogens added to the ligand: %d atoms → %d",
+    "le récepteur ne porte pas d'hydrogènes : ajout à pH %.1f":
+        "the receptor carries no hydrogens: adding them at pH %.1f",
+    "contacts sous %.1f kcal/mol écartés": "contacts below %.1f kcal/mol left out",
+    "%d contact(s) de plus non tracé(s)": "%d further contact(s) not drawn",
+    "Ce résultat ne garde ni dossier de calcul ni code de reproductibilité : il n'y a rien à "
+    "rouvrir.":
+        "This result keeps neither a calculation folder nor a reproducibility code: there is "
+        "nothing to reopen.",
+    "Le dossier contient %d fichier(s) : %s\n\nAucun n'a permis de reconstituer le résultat. Le "
+    "calcul s'est peut-être arrêté en route, ou il a été produit par une version trop ancienne.":
+        "The folder holds %d file(s): %s\n\nNone of them allowed the result to be rebuilt. The run "
+        "may have stopped on the way, or it was produced by too old a version.",
+    "Python des moteurs absent (compilation sans moteurs)":
+        "engine Python missing (built without engines)",
+    "import impossible (le Python des moteurs n'a rien répondu)":
+        "import not possible (the engine Python gave no answer)",
+    "diagnostic impossible : %s": "diagnostic not possible: %s",
+    "vérification par import impossible : %s": "import check not possible: %s",
+    "not found in the engines": "not found in the engines",
+    "introuvable dans les moteurs": "not found in the engines",
+    "outil de compilation (absent à l'exécution)": "build tool (not present at run time)",
+    "compilée dans smina, sans version propre": "compiled into smina, no version of its own",
     # Journaux dont le texte fixe était soudé aux valeurs par une f-string : la phrase entière se
     # traduit d'un bloc, puis les valeurs y sont posées.
     "reprise : %d bloc(s) déjà faits, %d molécule(s) encore en course":
@@ -2086,7 +2273,11 @@ RAPPORT: Dict[str, str] = {
 #: Un groupe plus bas l'emporte sur un plus haut en cas de doublon : les textes les plus précis
 #: vont à la fin. Cette liste doit rester APRÈS la définition de tous les groupes — placée avant,
 #: elle ne voit pas ceux qui la suivent, et la moitié du dictionnaire manquerait sans rien signaler.
+# Le lot 59 vit dans son propre fichier : ce sont 172 modèles relevés d'un coup par un balayage
+# de la SOURCE, et les garder ensemble permet de retrouver d'où ils viennent.
+from lilian.traduction_lot59 import LOT59  # noqa: E402
+
 TOUS = [DESSIN_2D, QUANTIQUE, DOCKING, DYNAMIQUE, CRIBLAGE, DIVERS, FICHIERS,
         REGLAGES_FIGURES, QTAIMMM, DERNIERS, PEINTS, JOURNAUX, LOT57,
         CRIBLAGE_DONNEES, CRIBLAGE_AIDES,
-        RAPPORT]
+        RAPPORT, LOT59]
