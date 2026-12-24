@@ -28,6 +28,37 @@ MD = {
     "%s : %d/%d pas (reste ≈ %.0f s) — %.1f ns/jour":
         "%s: %d/%d steps (about %.0f s left) — %.1f ns/day",
 
+    # ---- conduite pas à pas imposée, et réouverture d'un résultat
+    "Conduire pas à pas…": "Run step by step…",
+    "Conduite par étapes…": "Step-by-step run…",
+    "Cette tâche se mène pas à pas : chaque étape — préparation, minimisation, chauffage, "
+    "équilibrage, puis l'étape propre à la tâche — se lance et se vérifie séparément. La fenêtre "
+    "s'ouvre d'elle-même.":
+        "This task is run step by step: each stage — preparation, minimisation, heating, "
+        "equilibration, then the stage particular to the task — is launched and checked on its own. "
+        "The window opens by itself.",
+    "Ce résultat est bien là, mais une partie n'a pas pu être affichée : %s\nLes fichiers du "
+    "calcul sont intacts dans %s — rien n'est perdu.":
+        "This result is there, but part of it could not be displayed: %s\nThe calculation's files "
+        "are intact in %s — nothing is lost.",
+    "Ce calcul n'a pas pu être rouvert : %s\n\nSes fichiers sont intacts dans %s — rien n'est "
+    "perdu.":
+        "This calculation could not be reopened: %s\n\nIts files are intact in %s — nothing is "
+        "lost.",
+    "Tâche « %s » inconnue dans ce code de calcul.":
+        "Task “%s” unknown in this calculation code.",
+    "Code Vina appliqué, molécule dessinée (%d atomes).":
+        "Vina code applied, molecule drawn (%d atoms).",
+    " ⚠ Son empreinte (%s) diffère de celle du code (%s) : ce n'est pas la géométrie de départ "
+    "d'origine.":
+        " ⚠ Its fingerprint (%s) differs from the code's (%s): this is not the original "
+        "starting geometry.",
+    " Clique sur Lancer pour relancer le docking.": " Click Run to start the docking again.",
+    "O 0.0 0.0 0.117\nH 0.0 0.757 -0.469\nH 0.0 -0.757 -0.469\n\n(les coordonnées seules "
+    "suffisent — en-tête .xyz accepté aussi ; laisser vide : on utilise la molécule actuelle)":
+        "O 0.0 0.0 0.117\nH 0.0 0.757 -0.469\nH 0.0 -0.757 -0.469\n\n(the coordinates alone are "
+        "enough — an .xyz header is accepted too; leave empty: the current molecule is used)",
+
     # ---- SMD, umbrella sampling, PMF
     "SMD, tirage à vitesse constante — OpenMM": "SMD, constant-velocity pulling — OpenMM",
     "Umbrella sampling — OpenMM": "Umbrella sampling — OpenMM",

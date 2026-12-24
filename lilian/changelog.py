@@ -316,6 +316,38 @@ INSPIRED: List[Tuple[str, str]] = [
 # ----------------------------------------------------------------------------- journal des versions
 CHANGELOG: List[Release] = [
     Release(
+        "0.56.0", "2026-12-24",
+        "Un résultat rouvert montre ses résultats, un code de docking dessine sa molécule, et les "
+        "dérivés de la dynamique se mènent pas à pas",
+        fixed=[
+            "<b>Rouvrir un calcul n'affichait que la page de réglages.</b> `restore` laissait "
+            "échapper ses exceptions : le panneau était montré d'abord, puis l'affichage "
+            "s'interrompait sur un champ d'une forme inattendue. On obtenait la page de réglages, "
+            "sans résultat et sans message — l'apparence exacte d'un travail perdu, alors qu'il est "
+            "intact sur le disque. Ce qui peut s'afficher s'affiche désormais, et ce qui a échoué "
+            "est écrit noir sur blanc, avec le dossier où les fichiers se trouvent toujours.",
+            "<b>Un code de docking ne dessinait pas sa molécule.</b> La branche du docking rendait "
+            "la main avant la ligne qui dessine : on fournissait les coordonnées et il fallait "
+            "ensuite les dessiner soi-même, alors que le docking part précisément de la molécule de "
+            "l'éditeur. Le message annonce maintenant ce qui a été fait au lieu de réclamer ce "
+            "qu'on vient de donner.",
+            "<b>Demander « dynamique classique » rouvrait la fenêtre de l'umbrella.</b> Le menu "
+            "ouvrait la conduite par étapes SANS remettre la tâche : la liste gardait celle "
+            "d'avant. Le menu disait une chose, la fenêtre en montrait une autre, et rien "
+            "n'indiquait laquelle faisait foi. La tâche est posée avant l'ouverture, et l'accord "
+            "entre la fenêtre et la tâche tient en un seul endroit — c'est ce qui empêche un "
+            "troisième chemin de l'oublier à son tour.",
+            "<b>Des charges enregistrées en simple liste</b> — fichier ancien ou écrit à la main — "
+            "interrompaient tout l'affichage.",
+        ],
+        added=[
+            "<b>SMD, umbrella sampling et PMF ne se mènent plus que pas à pas.</b> Choisir l'une de "
+            "ces tâches ouvre directement la fenêtre d'étapes. Les offrir des deux façons obligeait "
+            "à régler le tirage à deux endroits sans dire lequel faisait foi ; et les lancer d'un "
+            "bloc, c'est découvrir au bout de plusieurs heures que la préparation était fautive.",
+        ],
+    ),
+    Release(
         "0.55.0", "2026-12-24",
         "La reproductibilité fonctionne pour de bon, un projet rouvre sur la session où l'on "
         "travaillait, et SMD, umbrella sampling et PMF se conduisent pas à pas",

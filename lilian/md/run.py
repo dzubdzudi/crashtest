@@ -86,6 +86,15 @@ ETAPES_PAR_TACHE = {
 }
 
 
+#: Tâches qui ne se mènent QUE pas à pas.
+#:
+#: Un SMD, un umbrella sampling ou un PMF enchaînent une préparation, une minimisation, un
+#: chauffage, un équilibrage, puis leur propre étape — et chacune peut durer des heures. Les lancer
+#: d'un bloc, c'est découvrir à la fin que la première était fautive. Les offrir des deux façons
+#: obligeait en plus à régler le tirage à deux endroits différents, sans dire lequel faisait foi.
+PAS_A_PAS_SEULEMENT = ("smd", "us", "pmf")
+
+
 def stages_de(task: str):
     """Les étapes de cette tâche : [(clé, libellé, explication)]."""
     cles = ETAPES_PAR_TACHE.get(str(task or "md"), ETAPES_PAR_TACHE["md"])
