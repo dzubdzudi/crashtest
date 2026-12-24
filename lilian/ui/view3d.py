@@ -1262,14 +1262,15 @@ class View3D(QWidget):
         else:
             bouge = float("nan")
         if methode == "ressorts":
-            self.say("Relax : MMFF94 et UFF n'ont pas tous les paramètres de cette structure — "
-                     "repli sur les ressorts, qui ne corrigent que grossièrement (%.2f Å de "
-                     "déplacement moyen, %.2f s)." % (bouge, duree))
+            self.say(_tr("Relax : MMFF94 et UFF n'ont pas tous les paramètres de cette "
+                         "structure — repli sur les ressorts, qui ne corrigent que grossièrement "
+                         "(%.2f Å de déplacement moyen, %.2f s).") % (bouge, duree))
         elif bouge == bouge and bouge < 1e-3:
-            self.say("Relax %s : la géométrie est déjà au minimum, rien n'a bougé (%.2f s)."
-                     % (methode, duree))
+            self.say(_tr("Relax %s : la géométrie est déjà au minimum, rien n'a bougé "
+                         "(%.2f s).") % (methode, duree))
         else:
-            self.say("Relax %s : %.2f Å de déplacement moyen en %.2f s." % (methode, bouge, duree))
+            self.say(_tr("Relax %s : %.2f Å de déplacement moyen en %.2f s.")
+                     % (methode, bouge, duree))
 
     # ------------------------------------------------------------ rotation automatique
     def _sync_timer(self):

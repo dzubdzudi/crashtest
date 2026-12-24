@@ -25,6 +25,18 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDou
 from lilian.md import run as mdrun
 from lilian.ui.md_steps import DONE, RUNNING, STALE, TODO, StepBar
 
+def _tr_journal(s) -> str:
+    """Traduit une LIGNE DE JOURNAL avant de l'afficher (voir `dock_panel._tr_journal`).
+
+    `md/worker_src.py` tourne dans un sous-processus : il n'a pas accès au module de traduction et
+    écrit donc en français, de la préparation jusqu'au rapport final. Le docking, le criblage et le
+    quantique traduisent déjà leurs lignes à l'arrivée ; la dynamique était la seule à les afficher
+    telles quelles. Le faire ici traduit du même coup les journaux relus d'anciens calculs.
+    """
+    from lilian.traduction import tr_riche
+    return tr_riche(str(s)) or str(s)
+
+
 def _tr(s: str) -> str:
     """Traduit une chaîne de FORMAT avant que `%` ne la remplisse : le texte
     rempli est différent à chaque appel et ne peut pas figurer au dictionnaire."""
@@ -168,7 +180,7 @@ class MdWindow(QDialog):
         split.setStretchFactor(1, 2)
         split.setChildrenCollapsible(False)
         self.panel.setMinimumHeight(260)
-        bas.setMinimumHeight(140)
+        bas.setMinimumHeight(210)
         self._split = split
         self._split_fait = False
         v.addWidget(split, 1)
@@ -391,10 +403,11 @@ class MdWindow(QDialog):
         h = self._split.height()
         if h < 200:                       # la fenêtre n'a pas encore sa taille définitive
             return
-        # 80/20 : la console est réduite de moitié par rapport au premier partage. Les réglages de
-        # préparation sont nombreux et serrés, alors que le journal se lit en quelques lignes tant
-        # qu'on n'y cherche rien de précis — et la poignée reste là pour l'agrandir quand on cherche.
-        self._split.setSizes([int(h * 0.80), h - int(h * 0.80)])
+        # 68/32. À 80/20 la console montrait cinq ou six lignes : de quoi voir la dernière, pas de
+        # quoi suivre une préparation, qui écrit une ligne par étape — et c'est précisément pendant
+        # cette attente qu'on la regarde. Les réglages gardent la part principale, parce qu'ils
+        # sont nombreux ; la poignée reste là pour celui qui veut l'un ou l'autre en grand.
+        self._split.setSizes([int(h * 0.68), h - int(h * 0.68)])
         self._split_fait = True
 
     def showEvent(self, ev):
@@ -453,7 +466,7 @@ class MdWindow(QDialog):
         self.b_test.setEnabled(False)
         QApplication.setOverrideCursor(Qt.WaitCursor)
         try:
-            self.pdb.setText(str(fetch.get_pdb(src, log=self.console.appendPlainText)))
+            self.pdb.setText(str(fetch.get_pdb(src, log=self.on_log)))
         except Exception as e:
             QMessageBox.warning(self, "Structure", str(e))
         finally:
@@ -697,13 +710,14 @@ class MdWindow(QDialog):
                 self.bar.set_state(k, TODO)
             self.bar.set_enabled(k, has_pdb and self.current is None)
         if not has_pdb:
-            self._hint("<i>Choisis d'abord un complexe .pdb en haut de la fenêtre.</i>")
+            self._hint("<i>" + _tr("Choisis d'abord un complexe .pdb en haut de la fenêtre.")
+                       + "</i>")
             return
         cur = self.bar.current()
         if cur in stale:
-            self._hint("<span style='color:#E88A24'>Cette étape est déjà passée, mais sous d'autres "
-                       "réglages : son résultat ne correspond plus à ce qui est affiché. Relance-la "
-                       "avant de continuer.</span>")
+            self._hint("<span style='color:#E88A24'>" + _tr(
+                "Cette étape est déjà passée, mais sous d'autres réglages : son résultat ne "
+                "correspond plus à ce qui est affiché. Relance-la avant de continuer.") + "</span>")
         elif cur in order:
             i = order.index(cur)
             if i > 0 and order[i - 1] not in self.done_stages:
@@ -711,10 +725,10 @@ class MdWindow(QDialog):
                 # structure qui sort de la solvatation porte des contacts que personne n'a défaits ;
                 # la lancer en dynamique ne donne pas une trajectoire médiocre, elle n'en donne
                 # aucune. Le message disait le contraire, et c'est ce qui a coûté une semaine.
-                self._hint("<span style='color:#B3261E'>L'étape « %s » n'est pas encore passée. "
-                           "Celle-ci sera refusée : elle n'aurait aucun état à reprendre, et une "
-                           "structure non équilibrée part en NaN au premier pas.</span>"
-                           % mdrun.STAGES[i - 1][1])
+                self._hint("<span style='color:#B3261E'>" + _tr(
+                    "L'étape « %s » n'est pas encore passée. Celle-ci sera refusée : elle "
+                    "n'aurait aucun état à reprendre, et une structure non équilibrée part en NaN "
+                    "au premier pas.") % _tr(mdrun.STAGES[i - 1][1]) + "</span>")
             else:
                 self._hint("")
         else:
@@ -835,6 +849,7 @@ class MdWindow(QDialog):
         # TOUT passe par ici, y compris les échecs : c'est cette méthode qui ramène la vue sur la
         # dernière ligne. Le message d'échec s'ajoutait directement à la console et ne faisait donc
         # pas défiler ; comme c'est de loin le plus long, il restait sous le bord inférieur.
+        line = _tr_journal(line)
         self.console.appendPlainText(str(line))
         grand = getattr(self, "_journal_grand", None)
         if grand is not None:

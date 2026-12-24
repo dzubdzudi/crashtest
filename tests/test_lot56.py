@@ -94,7 +94,14 @@ def francais(s) -> bool:
         return False
     if CITATION.search(s):
         return False
-    nu = FICHIERS.sub(" ", re.sub(r"<[^>]+>", " ", s.strip()))
+    nu = re.sub(r"<[^>]+>", " ", s.strip())
+    # LES ADRESSES ET LES CHEMINS NE SE TRADUISENT PAS. Depuis que la colonne « Source » porte
+    # l'adresse en clair au lieu d'un lien nommé « source », son texte contient « https://lxml.de »
+    # — que le détecteur prenait pour du français à cause de son suffixe. Une adresse recopiée
+    # telle quelle est précisément ce qu'on veut : on l'ôte avant de chercher du français.
+    nu = re.sub(r"(?:https?://|ftp://|www\.)\S+", " ", nu)
+    nu = re.sub(r"[A-Za-z]:[\\/][^\s,;]+", " ", nu)
+    nu = FICHIERS.sub(" ", nu)
     # « et al. » est du LATIN, écrit tel quel dans une bibliographie anglaise. Le signaler comme du
     # français ferait « traduire » une citation d'article, c'est-à-dire la rendre fausse : une
     # référence se recopie à l'identique ou ne sert plus à rien.
@@ -384,7 +391,9 @@ class LesJournauxSontTraduits(unittest.TestCase):
                     self.assertEqual(fr.count(marque), en.count(marque),
                                      "%r : %d fois %s en français, %d en anglais"
                                      % (fr[:60], fr.count(marque), marque, en.count(marque)))
-                marques = lambda s: re.findall(r"%(?:%|[-+ #0-9.]*[a-z])", s)
+                # Sans l'espace dans les drapeaux : « 29 % de volume » est un pourcentage en toutes
+                # lettres, et non la conversion « % d », que le code n'emploie nulle part.
+                marques = lambda s: re.findall(r"%(?:%|[-+#0-9.]*[a-z])", s)
                 self.assertEqual(marques(fr), marques(en),
                                  "les marques de format diffèrent : %r" % fr[:60])
 

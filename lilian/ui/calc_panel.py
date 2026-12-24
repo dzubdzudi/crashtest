@@ -26,25 +26,53 @@ from lilian.ui.scan_dialog import ScanDialog
 from lilian.repro import code as repro
 
 def _sans_grilles(res: Dict) -> Dict:
-    """Le résultat, sans ses tableaux numériques — qui ne tiennent pas dans un JSON.
+    """Le résultat, prêt à être écrit en JSON.
 
     Une grille ESP pèse plusieurs mégaoctets et vit déjà à côté en `.npy` ; ce qui est gardé ici,
     c'est le NOM de ces fichiers, que `relire.charger_grilles` sait remettre en place.
+
+    RIEN NE DOIT FAIRE ÉCHOUER L'ÉCRITURE. Une seule valeur que `json` ne sait pas écrire — un
+    objet `Vib`, par exemple — et c'est le FICHIER ENTIER qui n'était pas écrit : le calcul de
+    fréquences n'en laissait aucun, et sa réouverture annonçait qu'il n'avait rien produit. Un
+    calcul perdu parce qu'une de ses valeurs se range mal est le pire échange possible.
+
+    Tout objet inconnu est donc converti par ses attributs, et à défaut écarté — en laissant trace
+    de ce qui a été écarté, pour que la relecture puisse le dire au lieu de faire comme si de rien
+    n'était.
     """
     import numpy as _np
 
-    def propre(v):
+    ecartes = []
+
+    def propre(v, chemin=""):
+        if v is None or isinstance(v, (bool, int, float, str)):
+            return v
         if isinstance(v, _np.ndarray):
             return v.tolist() if v.size <= 20000 else None
-        if isinstance(v, dict):
-            return {k: propre(x) for k, x in v.items() if propre(x) is not None or x is None}
-        if isinstance(v, (list, tuple)):
-            return [propre(x) for x in v]
         if isinstance(v, (_np.integer, _np.floating)):
             return v.item()
-        return v
+        if isinstance(v, dict):
+            return {k: propre(x, "%s.%s" % (chemin, k)) for k, x in v.items()
+                    if propre(x, "%s.%s" % (chemin, k)) is not None or x is None}
+        if isinstance(v, (list, tuple)):
+            return [propre(x, chemin) for x in v]
+        # Un objet quelconque — un mode de vibration, un réglage. On l'écrit par ses attributs :
+        # c'est ainsi que les modes survivent à la fermeture, et que l'onglet IR se remplit à la
+        # réouverture au lieu de rester vide.
+        champs = getattr(v, "__dict__", None) or {
+            n: getattr(v, n) for n in getattr(v, "__slots__", ()) if hasattr(v, n)}
+        if champs:
+            return {k: propre(x, "%s.%s" % (chemin, k)) for k, x in champs.items()
+                    if not k.startswith("_")}
+        if hasattr(v, "_asdict"):
+            return propre(dict(v._asdict()), chemin)
+        ecartes.append(chemin.lstrip("."))
+        return None
 
-    return {k: propre(v) for k, v in res.items() if propre(v) is not None or v is None}
+    out = {k: propre(v, k) for k, v in res.items() if propre(v, k) is not None or v is None}
+    if ecartes:
+        out["_ecartes"] = sorted(set(ecartes))
+    return out
 
 
 def _tr_journal(s) -> str:
@@ -1533,6 +1561,14 @@ class CalcPanel(QWidget):
         self.result = res
         self.show_result_tabs(True)
         self._poser_fichiers(res, record)
+        # LES MÊMES VUES QU'APRÈS UN CALCUL. Sans cet appel, les onglets apparaissaient mais
+        # restaient vides : le résultat était sur le disque, complet, et l'écran n'en montrait
+        # rien. Croire son travail perdu alors qu'il est intact est le pire défaut possible dans
+        # un logiciel de calcul — on relance des heures de calcul pour rien, ou on abandonne.
+        #
+        # `dt=0` : la durée appartient au calcul, pas à sa relecture. La ligne « Terminé en … »
+        # n'aurait aucun sens ici ; `afficher_resultat` l'omet quand la durée est nulle.
+        self.afficher_resultat(res, 0.0)
         # Le modèle se traduit AVANT que le chemin n'y entre : soudé à sa valeur, il ne
         # correspondait plus à rien et la ligne restait française.
         self._append_log(_tr("Résultat rouvert depuis %s") % res.get("dir", ""))
@@ -2828,30 +2864,25 @@ class CalcPanel(QWidget):
                 "résultat non enregistré sur le disque (%s) : la réouverture ne marchera pas "
                 "pour ce calcul.") % e)
 
-    def _finished(self, res: Dict):
-        self.b_run.setEnabled(True); self.b_scan.setEnabled(True); self.b_stop.setEnabled(False)
-        self.bar.setRange(0, 1000); self.bar.setValue(0)
-        dt = time.time() - self.t0
-        if res.get("error"):
-            self.lbl.setText("⚠ " + str(res["error"])[:300])
-            self.logbox.appendPlainText("\nERREUR : " + str(res["error"]))
-            return
-        # On garde le résultat ENTIER : les onglets ESP, Fukui 3D et QTAIM y puisent leurs grilles et le
-        # fichier d'orbitales, sans avoir à recopier chaque clé dans un attribut dédié.
-        self.result = dict(res)
-        self._ecrire_resultat(res)
+    def afficher_resultat(self, res: Dict, dt: float = 0.0) -> None:
+        """Remplit TOUTES les vues à partir d'un résultat : résumé, spectre, orbitales, cartes.
+
+        POURQUOI CETTE FONCTION EXISTE
+        ------------------------------
+        Il y a deux façons d'obtenir un résultat : le calculer, ou le rouvrir. Seule la première
+        remplissait les vues ; la seconde posait `self.result` et rendait les onglets visibles,
+        rien de plus. On voyait donc apparaître « Résultats », « IR », « Orbitales »… tous VIDES,
+        sans aucun moyen de deviner que le calcul était pourtant là, sur le disque, intact. On en
+        concluait, très raisonnablement, que le résultat avait été perdu.
+
+        Les deux chemins passent maintenant par ici. C'est la seule façon qu'ils ne divergent plus :
+        une vue ajoutée demain apparaîtra dans les deux cas sans que personne ait à y penser.
+        """
         view, m = self.get_view(), self.get_mol()
         kind = res.get("kind")
-        self.show_result_tabs(True)        # le calcul a abouti : les onglets de résultats peuvent apparaître
-        self._poser_fichiers(res)
-        if kind != "mesh":
-            self._give_room_to_results()
-        if self.on_result and self._last:
-            eng = str(self._last["params"].get("engine", "")).lower()
-            summ = {k: res.get(k) for k in ("E", "H", "G", "n_imag", "converged") if res.get(k) is not None}
-            self.on_result("dft", f"{eng} {self._last['params'].get('task', kind)} {self._last['params'].get('level', '')}".strip(),
-                           self._last["params"], summ, self._last["code"], self._last["folder"])
-        lines = [_tr("Terminé en %.1f s.") % dt]
+        # La durée n'a de sens que pour un calcul qu'on vient de faire. À la relecture d'un
+        # résultat ancien, annoncer « Terminé en 0,0 s » laisserait croire qu'on a recalculé.
+        lines = [_tr("Terminé en %.1f s.") % dt] if dt > 0 else [_tr("Résultat rouvert.")]
         if res.get("E") is not None:
             lines.append(f"E = {res['E']:.6f} Eh")
         if res.get("H") is not None:
@@ -3044,6 +3075,31 @@ class CalcPanel(QWidget):
             lines.append("Commande : xtb mol.xyz " + " ".join(res.get("args", [])))
         self.lbl.setText(" · ".join(lines[:3]))
         self.logbox.appendPlainText(_tr("\n--- résumé ---\n") + "\n".join(lines))
+
+    def _finished(self, res: Dict):
+        self.b_run.setEnabled(True); self.b_scan.setEnabled(True); self.b_stop.setEnabled(False)
+        self.bar.setRange(0, 1000); self.bar.setValue(0)
+        dt = time.time() - self.t0
+        if res.get("error"):
+            self.lbl.setText("⚠ " + str(res["error"])[:300])
+            self.logbox.appendPlainText("\nERREUR : " + str(res["error"]))
+            return
+        # On garde le résultat ENTIER : les onglets ESP, Fukui 3D et QTAIM y puisent leurs grilles et le
+        # fichier d'orbitales, sans avoir à recopier chaque clé dans un attribut dédié.
+        self.result = dict(res)
+        self._ecrire_resultat(res)
+        view, m = self.get_view(), self.get_mol()
+        kind = res.get("kind")
+        self.show_result_tabs(True)        # le calcul a abouti : les onglets de résultats peuvent apparaître
+        self._poser_fichiers(res)
+        if kind != "mesh":
+            self._give_room_to_results()
+        if self.on_result and self._last:
+            eng = str(self._last["params"].get("engine", "")).lower()
+            summ = {k: res.get(k) for k in ("E", "H", "G", "n_imag", "converged") if res.get(k) is not None}
+            self.on_result("dft", f"{eng} {self._last['params'].get('task', kind)} {self._last['params'].get('level', '')}".strip(),
+                           self._last["params"], summ, self._last["code"], self._last["folder"])
+        self.afficher_resultat(res, dt)
 
     def _lock_after(self, res: Dict, kind: str) -> bool:
         """Après opt, opt+freq, freq (qui optimise d'abord) ou PySCF opt : on verrouille pour ne pas casser la géométrie."""

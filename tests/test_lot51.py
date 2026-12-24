@@ -61,14 +61,25 @@ def _vue_prete(cl, hu=5.5, hv=4.3, cps=()):
     return vue
 
 
-def _cout_repeinture(vue, n=15) -> float:
-    """Secondes par repeinture, mesurées en appelant paintEvent."""
+def _cout_repeinture(vue, n=15, series=5) -> float:
+    """Secondes par repeinture : le MEILLEUR temps de plusieurs séries.
+
+    Une mesure unique sur une machine à deux cœurs capte autant l'ordonnanceur et le ramasse-miettes
+    que l'algorithme ; ce test tombait alors au milieu de la suite et passait seul, c'est-à-dire
+    qu'il signalait une panne là où il n'y en avait pas — le pire défaut d'un test, puisqu'on finit
+    par ne plus le croire. Le minimum de plusieurs séries écarte ce bruit : rien ne rend une
+    repeinture plus rapide qu'elle ne l'est, donc la série la plus rapide est la plus proche du coût
+    réel.
+    """
     ev = QPaintEvent(QRect(0, 0, 900, 700))
     vue.paintEvent(ev)                       # une passe pour amorcer les caches
-    t = time.perf_counter()
-    for _ in range(n):
-        vue.paintEvent(ev)
-    return (time.perf_counter() - t) / n
+    meilleur = float("inf")
+    for _ in range(series):
+        t = time.perf_counter()
+        for _ in range(n):
+            vue.paintEvent(ev)
+        meilleur = min(meilleur, (time.perf_counter() - t) / n)
+    return meilleur
 
 
 class RepeintureDeLaCarte(unittest.TestCase):
@@ -304,12 +315,35 @@ class OngletInfo(unittest.TestCase):
         self.assertNotIn("0.42.", self.credits)
 
     def test_les_credits_citent_auteurs_et_sources(self):
-        from lilian.changelog import SOFTWARE
+        """La colonne « Source » porte la RÉFÉRENCE à citer, et l'adresse seulement à défaut.
+
+        Elle portait un lien cliquable nommé « source ». Une adresse de dépôt ne se recopie pas
+        dans une bibliographie, et c'est pourtant ce qu'on vient chercher dans un tableau de
+        crédits : un auteur, une revue, une année. L'adresse ne reste donc que pour les logiciels
+        sans article, et en clair, pour qu'on puisse la recopier.
+        """
+        from lilian.changelog import SOFTWARE, reference_de
         for s in SOFTWARE:
             self.assertIn(s.name, self.credits, f"{s.name} absent des crédits")
         grimme = next(s for s in SOFTWARE if s.name == "xtb")
         self.assertIn("Grimme", self.credits)
-        self.assertIn(grimme.source, self.credits)
+        ref = reference_de(grimme, False)
+        self.assertTrue(ref, "xtb devrait avoir une référence bibliographique")
+        self.assertIn(ref, self.credits)
+        # et pas de lien cliquable nommé « source » pour un logiciel qui a un article
+        self.assertNotIn(">source<", self.credits)
+
+    def test_sans_article_la_source_reste_une_adresse_en_clair(self):
+        """« ou alors du github si ya pas » : le repli, vérifié sur un cas réel.
+
+        `importlib_resources` est une dépendance sans article : la colonne doit alors porter son
+        adresse, écrite en clair et non cachée derrière un lien.
+        """
+        from lilian.changelog import SOFTWARE, reference_de
+        s = next(x for x in SOFTWARE if x.name == "importlib_resources")
+        self.assertEqual(s.source, reference_de(s, False),
+                         "sans article, la référence doit se replier sur l'adresse")
+        self.assertIn(s.source, self.credits)
 
     def test_le_journal_est_dans_son_onglet(self):
         """Retiré des crédits, mais pas perdu."""

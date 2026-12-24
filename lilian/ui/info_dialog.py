@@ -137,8 +137,14 @@ def table_logiciels(versions=None, complet: bool = False) -> str:
             ver = _echappe(s.version if s.version not in ("voir Info", "—") else "?")
         fond = "#f7f8fa" if i % 2 else "#ffffff"
         if complet:
-            src = (f"<a href='{_echappe(s.source)}'>{_d('source', 'source')}</a>"
-                   if s.source else "—")
+            # LA RÉFÉRENCE PLUTÔT QU'UN LIEN.
+            #
+            # La colonne portait un lien « source » vers un dépôt. Or ce qu'on vient chercher dans
+            # un tableau de crédits, c'est CE QU'ON DOIT CITER : un article a un auteur, une revue
+            # et une année, qui se recopient dans une bibliographie ; une adresse de dépôt, non —
+            # elle change, et elle ne se cite pas. L'adresse ne reste donc que lorsqu'il n'existe
+            # aucun article, et elle est alors écrite en clair, pour qu'on puisse la recopier.
+            src = _echappe(reference_de(s, _en()) or s.source or "—")
             out.append(f"<tr style='background:{fond}'><td><b>{_echappe(nom_de(s, _en()))}</b></td>"
                        f"<td>{ver}</td><td>{_echappe(licence_de(s, _en()))}</td>"
                        f"<td>{_echappe(auteurs_de(s, _en()))}</td>"

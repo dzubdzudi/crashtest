@@ -706,6 +706,10 @@ class MdPanel(QWidget):
             # Changer de dossier de résultats doit faire reprendre les étapes qui s'y trouvent :
             # c'est le geste exact de quelqu'un qui revient le lendemain sur un calcul en cours.
             self._staged.out.editingFinished.connect(self._dossier_change)
+            # `editingFinished` ne vient pas d'un `setText()` : sans cette seconde liaison, choisir
+            # le dossier au bouton « Parcourir… » n'annonçait pas les étapes déjà franchies qui s'y
+            # trouvent, alors que c'est le geste de quelqu'un qui revient sur un calcul en cours.
+            self._staged.out.textChanged.connect(lambda _s: self._dossier_change())
             self._staged.console.appendPlainText("Dossier de travail : %s" % self._staged_dir)
             faites = self._etapes_faites()
             if faites:
@@ -730,15 +734,55 @@ class MdPanel(QWidget):
         if self.thread and self.thread.isRunning():
             on_done({"error": "une simulation est déjà en cours"})
             return
+        # LE DOSSIER EST RÉSOLU ICI, AU LANCEMENT, ET NON À L'OUVERTURE DE LA FENÊTRE.
+        #
+        # Il ne l'était qu'une fois, puis sur « editingFinished » du champ. Or `setText()` — ce que
+        # fait le bouton « Parcourir… », c'est-à-dire le geste normal — n'émet PAS ce signal. Choisir
+        # un dossier au bouton laissait donc le dossier de travail sur le dossier temporaire calculé
+        # à l'ouverture : la production s'y déroulait entièrement, et le dossier désigné restait
+        # vide. Des heures de calcul écrites à un endroit que personne ne regarde, et un « résultat »
+        # introuvable à la réouverture. Relire le champ au moment du lancement rend le choix
+        # certain, quelle que soit la façon dont il a été fait : saisi, collé, ou pris au bouton.
+        self._staged_dir = self._dossier_etapes()
+        on_log(_tr("Dossier de travail : %s") % self._staged_dir)
         lig = self._ligand_path(self._staged_dir) if settings.ligand_from_editor else settings.ligand_sdf
         settings.ligand_sdf = lig or ""
         job = mdrun.build_job(settings)
-        on_log("Code de calcul : " + repro.encode_md(job["settings"]))
+        code = repro.encode_md(job["settings"])
+        on_log("Code de calcul : " + code)
         self.thread = MdThread(self._staged_dir, job)
         self.thread.log.connect(on_log)
         self.thread.progress.connect(on_progress)
         self.thread.done.connect(on_done)
+        # UNE ÉTAPE TERMINÉE S'ENREGISTRE COMME RÉSULTAT.
+        #
+        # Seul le mode « d'un coup » appelait `on_result` : conduire la dynamique par étapes — la
+        # seule façon raisonnable de mener une production de plusieurs heures — ne laissait aucune
+        # entrée dans la liste des résultats. Les fichiers étaient sur le disque, mais rien dans
+        # Lilian ne s'y rapportait : rouvrir le projet ne montrait rien, et le dossier lui-même
+        # n'était plus retrouvable. Chaque étape réussie est donc inscrite, avec son code de
+        # reproductibilité et son dossier.
+        self.thread.done.connect(
+            lambda res, s=stage, j=job, c=code, d=self._staged_dir: self._noter_etape(res, s, j, c, d))
         self.thread.start()
+
+    def _noter_etape(self, res, stage, job, code, workdir):
+        """Inscrit une étape réussie dans la liste des résultats."""
+        if not res or not res.get("ok") or not self.on_result:
+            return
+        rep = res.get("report") or {}
+        resume = {k: rep.get(k) for k in ("atoms_solvated", "energy_after_min") if rep.get(k) is not None}
+        fichiers = rep.get("fichiers") or []
+        if fichiers:
+            resume["fichiers"] = len(fichiers)
+        try:
+            self.on_result("md", "openmm %s" % stage, job["settings"], resume, code, str(workdir))
+        except Exception as e:                      # l'enregistrement ne doit jamais coûter l'étape
+            try:
+                self._staged.console.appendPlainText(
+                    _tr("Résultat non inscrit dans le projet : %s") % e)
+            except Exception:
+                pass
 
     def _open_report(self):
         import webbrowser

@@ -69,6 +69,7 @@ def lire_resultat(record: Dict) -> Tuple[Optional[Dict], str]:
         res = reconstruire(base)
         if res is not None:
             charger_grilles(res, base)
+            rebatir_objets(res)
             res.setdefault("dir", str(base))
             return res, ""
         return None, (_tr("le dossier existe mais ne contient pas de fichier de résultat :")
@@ -78,6 +79,7 @@ def lire_resultat(record: Dict) -> Tuple[Optional[Dict], str]:
     except Exception as e:
         return None, _tr("fichier de résultat illisible : %s") % e
     charger_grilles(res, base)
+    rebatir_objets(res)
     res.setdefault("dir", str(base))
     return res, ""
 
@@ -148,6 +150,26 @@ def reconstruire(base: Path) -> Optional[Dict]:
     elif "FAILED TO CONVERGE" in texte.upper() or "NOT CONVERGED" in texte.upper():
         res["converged"] = False
     return res
+
+
+def rebatir_objets(res: Dict) -> None:
+    """Rend aux modes de vibration leur forme d'objet, perdue par le passage en JSON.
+
+    Un JSON ne connaît que des dictionnaires. Les modes relus sont donc des dictionnaires, et
+    l'onglet IR, qui attend des objets avec `.freq` et `.ir`, n'en faisait rien : le spectre
+    restait vide après réouverture alors que les fréquences étaient bien dans le fichier.
+    """
+    vibs = res.get("vibs")
+    if not vibs or not isinstance(vibs, list) or not isinstance(vibs[0], dict):
+        return
+    try:
+        from lilian.qm.xtb import Vib
+        res["vibs"] = [Vib(freq=float(v.get("freq", 0.0)), ir=float(v.get("ir", 0.0)),
+                           disp=v.get("disp") or []) for v in vibs]
+    except Exception:
+        # Mieux vaut un onglet IR vide qu'un résultat qui refuse de s'ouvrir : tout le reste —
+        # énergies, géométrie, orbitales — doit rester consultable.
+        res.pop("vibs", None)
 
 
 def charger_grilles(res: Dict, base: Path):

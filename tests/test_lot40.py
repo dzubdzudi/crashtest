@@ -140,7 +140,7 @@ class GrillePlafonnee(unittest.TestCase):
 class ConsoleDeLaDynamique(unittest.TestCase):
     """« divise hauteur console par 2 pour laisser de la place aux paramètres »."""
 
-    def test_elle_occupe_un_cinquieme(self):
+    def test_elle_occupe_environ_un_tiers(self):
         from lilian.ui.md_window import MdWindow
         _app()
         w = MdWindow(None, lambda *a, **k: None)
@@ -149,15 +149,16 @@ class ConsoleDeLaDynamique(unittest.TestCase):
         tailles = w._split.sizes()
         if sum(tailles) > 200:
             part = tailles[1] / float(sum(tailles))
-            # Sur un grand écran, le partage demandé est 80/20 ; sur une petite fenêtre, la hauteur
-            # minimale du journal le remonte un peu. Ce qui ne doit plus arriver, c'est qu'il mange
-            # le tiers de la fenêtre comme auparavant.
-            self.assertLess(part, 0.30)
-            self.assertGreater(part, 0.12, "elle doit rester lisible")
+            # Le partage demandé est 68/32. À 80/20 la console montrait cinq ou six lignes :
+            # assez pour voir la dernière, pas pour suivre une préparation, qui écrit une ligne par
+            # étape. Les deux bornes encadrent ce réglage : la console doit rester lisible sans
+            # reprendre la moitié de la fenêtre aux réglages, qui sont nombreux.
+            self.assertLess(part, 0.42, "les réglages doivent garder la part principale")
+            self.assertGreater(part, 0.26, "la console doit montrer une dizaine de lignes")
         import inspect
 
         from lilian.ui.md_window import MdWindow as W
-        self.assertIn("0.80", inspect.getsource(W._partage), "le partage demandé doit être 80/20")
+        self.assertIn("0.68", inspect.getsource(W._partage), "le partage demandé doit être 68/32")
 
 
 if __name__ == "__main__":

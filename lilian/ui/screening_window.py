@@ -85,7 +85,7 @@ class BrickChip(QFrame):
         t.setWordWrap(True)
         t.setStyleSheet("font-weight:bold;font-size:11px;color:#16181c;background:transparent;border:none;")
         v.addWidget(t)
-        s = QLabel("difficulté %d/5" % d.difficulty)
+        s = QLabel(_tr("difficulté %d/5") % d.difficulty)
         s.setStyleSheet("font-size:10px;color:#3c3f47;background:transparent;border:none;")
         v.addWidget(s)
 
@@ -245,8 +245,9 @@ class ScreeningWindow(QMainWindow):
         pièce. Seules les lignes de réglages en dessous évoluent.
         """
         d = B.BY_KIND[blk["kind"]]
-        lines = ["· " + (d.purpose or d.label)] + B.brick_lines(blk)
-        return (d.short or d.label), lines, d.difficulty, B.DIFFICULTY_COLOR.get(d.difficulty, (160, 160, 160))
+        lines = ["· " + _tr(d.purpose or d.label)] + B.brick_lines(blk)
+        return (_tr(d.short or d.label), lines, d.difficulty,
+                B.DIFFICULTY_COLOR.get(d.difficulty, (160, 160, 160)))
 
     # ------------------------------------------------------------ interface
     def _build(self):

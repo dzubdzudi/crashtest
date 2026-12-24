@@ -70,12 +70,31 @@ class EngineStatusIsHonest(unittest.TestCase):
                         f"{[k for k, v in s.items() if v]}")
 
     def test_diagnostic_says_where_it_looked(self):
+        """Le diagnostic nomme les endroits consultés — dans les DEUX langues.
+
+        Ce test affirmait du texte français sans fixer la langue. Depuis que `diagnostic()` est
+        traduit, il tombait ou passait selon la langue laissée par le test précédent : une panne
+        intermittente, qui masque les vraies. La langue est donc posée explicitement, et les deux
+        versions sont contrôlées, puisque l'une comme l'autre s'affiche.
+        """
+        from lilian import i18n
         from lilian.engines import manager
-        d = manager.diagnostic()
-        self.assertIn(str(manager.root()), d)
-        self.assertIn("python du moteur", d)
-        self.assertIn("site-packages", d)
-        self.assertIn("BUILD_REPORT", d)
+        avant = i18n.lang()
+        try:
+            i18n.set_lang("fr")
+            d = manager.diagnostic()
+            self.assertIn(str(manager.root()), d)
+            self.assertIn("python du moteur", d)
+            self.assertIn("site-packages", d)
+            self.assertIn("BUILD_REPORT", d)
+            i18n.set_lang("en")
+            d = manager.diagnostic()
+            self.assertIn(str(manager.root()), d)
+            self.assertIn("engine python", d)
+            self.assertIn("site-packages", d)
+            self.assertIn("BUILD_REPORT", d)
+        finally:
+            i18n.set_lang(avant)
 
     def test_status_keys_match_the_dialog(self):
         from lilian.engines import manager
