@@ -195,7 +195,17 @@ class MainWindow(QMainWindow):
         dock.raise_()
         if not hasattr(panel, "restore"):
             return
-        why = panel.restore(record)
+        # Une exception qui s'échappe d'ici laisse le panneau ouvert sur ses réglages, sans
+        # résultat et sans message — l'apparence exacte d'un travail perdu. Elle est donc rattrapée
+        # et dite, avec le dossier où les fichiers se trouvent toujours.
+        try:
+            why = panel.restore(record)
+        except Exception as e:
+            QMessageBox.warning(
+                self, "Rouvrir le résultat",
+                _tr("Ce calcul n'a pas pu être rouvert : %s\n\nSes fichiers sont intacts dans "
+                    "%s — rien n'est perdu.") % (e, record.get("folder", "")))
+            return
         if why:
             # Le titre passe par le mécanisme d'enrobage ; le corps, lui, est formaté ici, donc
             # il doit être traduit AVANT que la raison n'y entre.
@@ -347,21 +357,22 @@ class MainWindow(QMainWindow):
         self._captureur.commencer()
 
     def _open_md(self, task: str):
-        """La dynamique classique s'ouvre DIRECTEMENT en conduite par étapes.
+        """TOUTES les dynamiques s'ouvrent en conduite par étapes, chacune avec ses étapes.
 
-        C'est la seule façon raisonnable de mener une dynamique : on prépare, on minimise, on chauffe,
-        on équilibre, on produit — et on regarde entre chaque étape. Lancer les cinq d'un bloc, c'est
-        découvrir au bout de plusieurs heures que la préparation était fautive. Les autres tâches (SMD,
-        umbrella, PMF) restent dans le panneau latéral : elles partent d'une dynamique déjà équilibrée.
+        C'est la seule façon raisonnable de mener une dynamique : on prépare, on minimise, on
+        chauffe, on équilibre, on produit — et on regarde entre chaque étape. Lancer tout d'un bloc,
+        c'est découvrir au bout de plusieurs heures que la préparation était fautive. Cela vaut
+        autant pour un SMD ou un umbrella sampling, qui ajoutent chacun leur propre étape au bout.
+
+        LA TÂCHE EST POSÉE AVANT D'OUVRIR. Elle ne l'était pas pour la dynamique classique : la
+        liste gardait la tâche d'avant, et demander « dynamique classique » après avoir regardé un
+        umbrella rouvrait la fenêtre de l'umbrella. Le menu disait une chose, la fenêtre en montrait
+        une autre, et rien n'indiquait laquelle faisait foi.
         """
-        if task == "md":
-            self.md_panel.open_staged()
-            return
         i = self.md_panel.task.findData(task)
         if i >= 0:
             self.md_panel.task.setCurrentIndex(i)
-        self.md_dock.show()
-        self.md_panel.raise_()
+        self.md_panel.open_staged()
 
     def open_screening(self):
         """Le criblage s'ouvre PAR-DESSUS tout le reste : c'est un travail à part, pas un panneau de côté."""

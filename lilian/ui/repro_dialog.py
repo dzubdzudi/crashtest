@@ -81,13 +81,32 @@ class ReproDialog(QDialog):
         except Exception as e:
             QMessageBox.warning(self, "Reproducibility", str(e))
             return
+        # LA MOLÉCULE EST DESSINÉE POUR TOUS LES MOTEURS.
+        #
+        # Elle ne l'était que dans la branche du calcul quantique : la branche du docking rendait la
+        # main avant d'y arriver. Coller un code de docking avec ses coordonnées appliquait donc les
+        # réglages sans rien afficher — et comme le docking part de la molécule de l'éditeur, on se
+        # retrouvait à devoir la dessiner soi-même, alors qu'on venait de la fournir.
+        first = mols[0] if mols else None
+        if first is not None and first is not self.main.mol:
+            self.main.set_current(first)
         if p["engine"] == "VINA":
             self.main.dock_panel.apply_code(self.code.text())
             self.main.dock_dock.show()
-            self.out.setText(
-                _tr("Code Vina appliqué : choisis la molécule à docker dans l'éditeur (empreinte "
-                    "attendue : %s) puis clique sur Lancer.")
-                % (p["xyz"] or _tr("non précisée")))
+            # Le message disait de choisir la molécule dans l'éditeur, alors qu'on venait de la
+            # donner : il annonce maintenant ce qui a été fait, et ne réclame que ce qui manque.
+            if first is not None:
+                h = repro.xyz_hash([a.el for a in first.atoms], first.coords())
+                msg = _tr("Code Vina appliqué, molécule dessinée (%d atomes).") % len(first.atoms)
+                if p["xyz"] and p["xyz"] != h:
+                    msg += _tr(" ⚠ Son empreinte (%s) diffère de celle du code (%s) : ce n'est pas "
+                               "la géométrie de départ d'origine.") % (h, p["xyz"])
+                msg += _tr(" Clique sur Lancer pour relancer le docking.")
+            else:
+                msg = (_tr("Code Vina appliqué : choisis la molécule à docker dans l'éditeur "
+                           "(empreinte attendue : %s) puis clique sur Lancer.")
+                       % (p["xyz"] or _tr("non précisée")))
+            self.out.setText(msg)
             if run:
                 self.main.dock_panel.start()
             return
@@ -98,9 +117,6 @@ class ReproDialog(QDialog):
             QMessageBox.warning(self, "Reproducibility", str(e))
             return
         self.main.calc_dock.show()
-        first = mols[0]
-        if first is not self.main.mol:
-            self.main.set_current(first)
         h = repro.xyz_hash([a.el for a in first.atoms], first.coords())
         msg = "Code appliqué."
         if p["xyz"] and p["xyz"] != h:

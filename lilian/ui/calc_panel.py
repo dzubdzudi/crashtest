@@ -1568,7 +1568,24 @@ class CalcPanel(QWidget):
         #
         # `dt=0` : la durée appartient au calcul, pas à sa relecture. La ligne « Terminé en … »
         # n'aurait aucun sens ici ; `afficher_resultat` l'omet quand la durée est nulle.
-        self.afficher_resultat(res, 0.0)
+        # L'AFFICHAGE NE DOIT JAMAIS ÊTRE TOUT OU RIEN.
+        #
+        # Une seule section en défaut — un champ d'une forme inattendue dans un fichier ancien —
+        # interrompait tout l'affichage, et l'exception s'échappait de `restore` sans passer par le
+        # mécanisme qui explique les échecs. On obtenait donc le panneau ouvert sur sa page de
+        # réglages, sans résultat et sans message : c'est-à-dire exactement l'apparence d'un calcul
+        # perdu, alors qu'il est intact sur le disque. Ce qui peut s'afficher s'affiche, et ce qui
+        # a échoué est écrit dans le journal du panneau, avec le défaut exact.
+        try:
+            self.afficher_resultat(res, 0.0)
+        except Exception as e:
+            import traceback
+            self.show_result_tabs(True)
+            self._append_log(_tr(
+                "Ce résultat est bien là, mais une partie n'a pas pu être affichée : %s\n"
+                "Les fichiers du calcul sont intacts dans %s — rien n'est perdu.")
+                % (e, res.get("dir", "")))
+            self._append_log(traceback.format_exc())
         # Le modèle se traduit AVANT que le chemin n'y entre : soudé à sa valeur, il ne
         # correspondait plus à rien et la ligne restait française.
         self._append_log(_tr("Résultat rouvert depuis %s") % res.get("dir", ""))
@@ -2915,7 +2932,14 @@ class CalcPanel(QWidget):
                 m.changed("geom")
                 lines.append(_tr("Géométrie mise à jour (Ctrl+Z pour annuler)."))
         if res.get("charges"):
-            self.charges = res["charges"]
+            # UN RÉSULTAT ROUVERT A TRAVERSÉ JSON. Les moteurs écrivent un dictionnaire
+            # « type -> charges », mais un fichier ancien, écrit à la main ou produit par une version
+            # antérieure peut n'avoir qu'une simple liste. Lue telle quelle, elle faisait lever
+            # « 'list' object has no attribute 'values' » au milieu de l'affichage — et comme
+            # `restore` ne rattrapait rien, le panneau s'ouvrait sur sa page de réglages, sans
+            # résultat et sans la moindre explication.
+            brut = res["charges"]
+            self.charges = brut if isinstance(brut, dict) else {"Mulliken": list(brut)}
             if all(len(q) == len(m.atoms) for q in self.charges.values()):
                 m.charges = dict(self.charges)
             self.ch_type.clear()

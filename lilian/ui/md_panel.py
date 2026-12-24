@@ -214,6 +214,10 @@ class MdPanel(QWidget):
         self._task_changed()
 
     # ------------------------------------------------------------ interface
+        # La fenêtre pas à pas ne s'ouvre qu'une fois le panneau construit et réellement
+        # utilisé : pendant la construction, personne n'a encore choisi quoi que ce soit.
+        self._pret = True
+
     def _build(self):
         outer = QVBoxLayout(self)
         outer.setContentsMargins(5, 5, 5, 5)
@@ -486,9 +490,30 @@ class MdPanel(QWidget):
     def _task_changed(self):
         k = self.task.currentData()
         self.task_desc.setText(next(d for key, _l, d in mdrun.TASKS if key == k))
-        self.g_smd.setVisible(k in ("smd", "us", "pmf"))
-        self.g_us.setVisible(k in ("us", "pmf"))
+        pas_a_pas = k in mdrun.PAS_A_PAS_SEULEMENT
+        # LES RÉGLAGES DU TIRAGE NE SONT PLUS ICI POUR CES TÂCHES : ils sont dans la fenêtre pas à
+        # pas, sur l'étape à laquelle ils servent. Les laisser aux deux endroits obligeait à les
+        # régler deux fois sans dire lequel faisait foi.
+        self.g_smd.setVisible(k in ("smd", "us", "pmf") and not pas_a_pas)
+        self.g_us.setVisible(k in ("us", "pmf") and not pas_a_pas)
         self.prod.setEnabled(k == "md")
+        self.b_run.setVisible(not pas_a_pas)
+        self.b_stop.setVisible(not pas_a_pas)
+        if pas_a_pas:
+            self.b_staged.setText(_tr("Conduire pas à pas…"))
+            self.lbl.setText(_tr(
+                "Cette tâche se mène pas à pas : chaque étape — préparation, minimisation, "
+                "chauffage, équilibrage, puis l'étape propre à la tâche — se lance et se vérifie "
+                "séparément. La fenêtre s'ouvre d'elle-même."))
+        else:
+            self.b_staged.setText(_tr("Conduite par étapes…"))
+        # Et on ouvre la fenêtre, puisque c'est la seule façon de mener ces tâches. Pas pendant la
+        # construction du panneau, où rien n'est encore en place et où personne n'a rien demandé.
+        # Une fenêtre restée de la tâche précédente est jetée tout de suite, et pas seulement
+        # quand on redemande une ouverture : sinon elle attend, périmée, qu'un chemin l'oublie.
+        self._accorder_fenetre(k)
+        if pas_a_pas and getattr(self, "_pret", False):
+            self.open_staged()
 
     def _browse_pdb(self):
         f, _ = QFileDialog.getOpenFileName(self, _tr("Choisir une structure"), "", _tr("PDB (*.pdb *.ent);;Tous (*)"))
@@ -696,19 +721,39 @@ class MdPanel(QWidget):
         except Exception:
             return []
 
+    def _accorder_fenetre(self, voulue: str):
+        """Jette la fenêtre pas à pas si elle ne correspond plus à la tâche demandée.
+
+        Une fenêtre gardée telle quelle montre les étapes de la tâche précédente. Le contrôle est
+        fait ICI, à un seul endroit, et appelé aussi bien au changement de tâche qu'à l'ouverture :
+        le posséder à un seul endroit est ce qui empêche qu'un troisième chemin l'oublie — et c'est
+        exactement ainsi que le défaut était né, le menu « dynamique classique » ouvrant la fenêtre
+        sans jamais remettre la tâche.
+        """
+        fen = getattr(self, "_staged", None)
+        if fen is None:
+            return
+        try:
+            depassee = getattr(fen, "task", "md") != voulue
+        except RuntimeError:               # fenêtre déjà détruite côté Qt
+            self._staged = None
+            return
+        if not depassee:
+            return
+        try:
+            if fen.isVisible():
+                fen.close()
+            fen.deleteLater()
+        except RuntimeError:
+            pass
+        self._staged = None
+
     def open_staged(self):
         """Ouvre la conduite pas à pas, en plein écran. Les étapes partagent UN SEUL dossier de travail :
         c'est ce qui permet à chacune de reprendre l'état laissé par la précédente."""
         from lilian.ui.md_window import MdWindow
         voulue = self.task.currentData() or "md"
-        # LA FENÊTRE SUIT LA TÂCHE CHOISIE. Gardée telle quelle d'une fois sur l'autre, elle
-        # montrait les étapes de la tâche précédente : on choisissait un SMD et on retrouvait une
-        # frise de dynamique classique, sans savoir laquelle des deux faisait foi.
-        if getattr(self, "_staged", None) is not None and getattr(self._staged, "task", "md") != voulue:
-            if self._staged.isVisible():
-                self._staged.close()
-            self._staged.deleteLater()
-            self._staged = None
+        self._accorder_fenetre(voulue)
         if getattr(self, "_staged", None) is None:
             self._staged = MdWindow(self, self._run_stage, get_mol=self.get_mol, task=voulue)
             self._staged_dir = self._dossier_etapes()
