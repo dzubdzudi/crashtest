@@ -60,9 +60,22 @@ def _note(text: str) -> QLabel:
 class MdWindow(QDialog):
     """Conduite d'une dynamique, étape par étape."""
 
-    def __init__(self, parent, runner: Callable, get_mol: Callable = None):
+    def __init__(self, parent, runner: Callable, get_mol: Callable = None, task: str = "md"):
         super().__init__(parent)
-        self.setWindowTitle("Dynamique moléculaire — OpenMM")
+        # LES ÉTAPES DÉPENDENT DE LA TÂCHE.
+        #
+        # La fenêtre montrait les étapes de la dynamique classique quelle que soit la tâche, et
+        # `collect` imposait « task = md » en dur : demander un SMD puis ouvrir la conduite pas à pas
+        # donnait la même fenêtre que pour une MD, et lançait une MD. Le tirage n'était pas caché
+        # quelque part, il n'existait pas sur ce chemin.
+        self.task = str(task or "md")
+        self.stages = mdrun.stages_de(self.task)
+        titres = {"md": "Dynamique moléculaire — OpenMM",
+                  "smd": "SMD, tirage à vitesse constante — OpenMM",
+                  "us": "Umbrella sampling — OpenMM",
+                  "pmf": "PMF par WHAM — OpenMM",
+                  "minimize": "Minimisation — OpenMM"}
+        self.setWindowTitle(_tr(titres.get(self.task, titres["md"])))
         self.resize(1500, 950)
         # Une dynamique se suit longtemps : la fenêtre doit pouvoir être agrandie et mise de côté comme
         # n'importe quelle autre, pas rester une boîte figée au milieu de l'écran.
@@ -135,7 +148,7 @@ class MdWindow(QDialog):
         steps_box = QGroupBox("Étapes (clique sur une étape pour régler ses paramètres)")
         sv = QVBoxLayout(steps_box)
         items = [("general", "⚙", "Réglages généraux")]
-        items += [(k, str(i + 1), l) for i, (k, l, _d) in enumerate(mdrun.STAGES)]
+        items += [(k, str(i + 1), l) for i, (k, l, _d) in enumerate(self.stages)]
         self.bar = StepBar(items)
         self.bar.selected.connect(self._select)
         self.bar.launch.connect(self.launch)
@@ -362,6 +375,68 @@ class MdWindow(QDialog):
                       ("Nombre de répliques", self.replicas, "Sauvegarde auto (minutes)", self.autosave)])
             for wdg in (self.prod_ns, self.report_ps, self.replicas, self.autosave):
                 _on_change(wdg, self._settings_changed)
+        elif key == "smd":
+            # CE QUI FAIT LE SMD : deux groupes, une vitesse, un ressort, une distance.
+            # Ces réglages n'existaient que dans le mode « d'un coup » ; la conduite pas à pas ne les
+            # offrait nulle part, ce qui revenait à proposer un tirage sans dire sur quoi ni comment.
+            self.smd_g1 = QLineEdit("ligand")
+            self.smd_g2 = QLineEdit("protein")
+            self.smd_vel = _dsp(0.0001, 1.0, 0.01, " nm/ps")
+            self.smd_k = _dsp(1.0, 100000.0, 1000.0, " kJ/mol/nm²")
+            self.smd_dist = _dsp(0.1, 20.0, 3.0, " nm")
+            self.smd_rep = QSpinBox()
+            self.smd_rep.setRange(1, 64)
+            self.smd_rep.setValue(1)
+            _grid(f, [("Groupe tiré", self.smd_g1, "Groupe de référence", self.smd_g2),
+                      ("Vitesse de tirage", self.smd_vel, "Raideur du ressort", self.smd_k),
+                      ("Distance totale", self.smd_dist, "Tirages répétés", self.smd_rep)])
+            f.addWidget(_note(_tr(
+                "« ligand », « protein », ou une liste de résidus (« 45,78A »). La vitesse décide de "
+                "tout : trop vite, le travail mesuré s'éloigne de l'énergie libre et l'estimation de "
+                "Jarzynski devient fausse. Plusieurs tirages donnent la dispersion.")),
+                f.rowCount(), 0, 1, 4)
+            for wdg in (self.smd_g1, self.smd_g2, self.smd_vel, self.smd_k, self.smd_dist,
+                        self.smd_rep):
+                _on_change(wdg, self._settings_changed)
+        elif key == "us":
+            self.us_g1 = QLineEdit("ligand")
+            self.us_g2 = QLineEdit("protein")
+            self.us_lo = _dsp(0.0, 20.0, 0.3, " nm")
+            self.us_hi = _dsp(0.1, 30.0, 3.0, " nm")
+            self.us_n = QSpinBox()
+            self.us_n.setRange(2, 200)
+            self.us_n.setValue(28)
+            self.us_k = _dsp(1.0, 100000.0, 1000.0, " kJ/mol/nm²")
+            self.us_eq = _dsp(0.0, 10000.0, 100.0, " ps")
+            self.us_pr = _dsp(1.0, 100000.0, 500.0, " ps")
+            self.us_depuis_smd = QCheckBox(_tr("Points de départ pris sur la trajectoire SMD"))
+            self.us_depuis_smd.setChecked(True)
+            _grid(f, [("Groupe tiré", self.us_g1, "Groupe de référence", self.us_g2),
+                      ("Coordonnée : minimum", self.us_lo, "Coordonnée : maximum", self.us_hi),
+                      ("Nombre de fenêtres", self.us_n, "Raideur des fenêtres", self.us_k),
+                      ("Équilibrage par fenêtre", self.us_eq, "Production par fenêtre", self.us_pr)])
+            f.addWidget(self.us_depuis_smd, f.rowCount(), 0, 1, 4)
+            f.addWidget(_note(_tr(
+                "Chaque fenêtre est une simulation : le total vaut le nombre de fenêtres multiplié "
+                "par leur durée. Des fenêtres qui ne se recouvrent pas donnent un PMF dénué de sens "
+                "— le recouvrement est mesuré et rapporté à la fin de l'étape.")),
+                f.rowCount(), 0, 1, 4)
+            for wdg in (self.us_g1, self.us_g2, self.us_lo, self.us_hi, self.us_n, self.us_k,
+                        self.us_eq, self.us_pr, self.us_depuis_smd):
+                _on_change(wdg, self._settings_changed)
+        elif key == "wham":
+            self.wham_bins = QSpinBox()
+            self.wham_bins.setRange(10, 2000)
+            self.wham_bins.setValue(100)
+            self.wham_tol = QLineEdit("1e-5")
+            _grid(f, [("Nombre de classes", self.wham_bins, "Tolérance", self.wham_tol)])
+            f.addWidget(_note(_tr(
+                "Aucune dynamique : la reconstruction relit les fenêtres déjà écrites dans le "
+                "dossier de travail. On peut donc la relancer autant qu'on veut pour changer ces "
+                "deux réglages, sans refaire une seule fenêtre.")),
+                f.rowCount(), 0, 1, 4)
+            for wdg in (self.wham_bins, self.wham_tol):
+                _on_change(wdg, self._settings_changed)
         elif key == "analysis":
             self.contact_nm = _dsp(0.1, 2.0, 0.4, " nm")
             self.hbond_occ = _dsp(0.0, 1.0, 0.1, "")
@@ -432,8 +507,8 @@ class MdWindow(QDialog):
             self.panel_desc.setText("Valeurs communes à plusieurs étapes : thermostat, pas de temps, "
                                     "contraintes de position et matériel de calcul.")
         else:
-            i = [k for k, _l, _d in mdrun.STAGES].index(key)
-            label, desc = mdrun.STAGES[i][1], mdrun.STAGES[i][2]
+            i = [k for k, _l, _d in self.stages].index(key)
+            label, desc = self.stages[i][1], self.stages[i][2]
             self.panel_title.setText("%d · %s" % (i + 1, label))
             self.panel_desc.setText(desc)
         self._refresh_buttons()
@@ -580,7 +655,10 @@ class MdWindow(QDialog):
     def collect(self, stage: str) -> mdrun.MdSettings:
         """Assemble les réglages pour l'étape demandée."""
         s = mdrun.MdSettings()
-        s.task = "md"
+        # « md » ÉTAIT ÉCRIT EN DUR ICI. La fenêtre lançait donc une dynamique classique même quand
+        # on lui avait demandé un SMD ou un umbrella sampling : les réglages de tirage n'étaient pas
+        # seulement invisibles, ils n'étaient jamais transmis.
+        s.task = self.task
         s.stage = stage
         s.pdb = self.pdb.text().strip()
         s.ligand_sdf = self.lig.text().strip()
@@ -608,23 +686,62 @@ class MdWindow(QDialog):
         s.timestep_fs = float(self.dt.value())
         self._verifier_pas()
         s.temperature = float(self.temp.value())
-        s.pressure_bar = float(self.press.value())
+        if hasattr(self, "press"):            # page NPT : absente d'une minimisation seule
+            s.pressure_bar = float(self.press.value())
         s.friction = float(self.friction.value())
         s.nonbonded_cutoff = float(self.cutoff.value())
         s.hydrogen_mass_repartition = bool(self.hmr.isChecked())
         s.soft_start = bool(self.doux.isChecked())
-        s.minimize_steps = int(self.min_steps.value())
-        s.nvt_ps = float(self.nvt_ps.value())
-        s.npt_ps = float(self.npt_ps.value())
-        s.production_ns = float(self.prod_ns.value())
-        s.report_ps = float(self.report_ps.value())
         s.seed = int(self.seed.value())
         s.platform = self.platform.currentText()
         s.threads = int(self.threads.value())
-        s.contact_nm = float(self.contact_nm.value())
-        s.hbond_occupancy = float(self.hbond_occ.value())
-        s.skip_ns = float(self.skip_ns.value())
-        s.view_frames = int(self.view_frames.value())
+        # LES RÉGLAGES SONT LUS PAR PAGE, ET UNE PAGE N'EXISTE QUE POUR LES ÉTAPES DE LA TÂCHE.
+        #
+        # Ils étaient tous lus sans condition, ce qui convenait tant que la fenêtre ne connaissait
+        # qu'une seule tâche. Dès qu'elle en connaît plusieurs, lire « durée de production » dans un
+        # SMD lève une erreur d'attribut — à l'instant précis où l'on clique sur Lancer. Les groupes
+        # ci-dessous suivent donc exactement le découpage des pages ; la valeur par défaut du
+        # dataclass sert pour une étape absente, et elle ne part de toute façon pas au moteur,
+        # puisque `reglages_de_l_etape` ne retient que ceux dont l'étape dépend.
+        if hasattr(self, "min_steps"):
+            s.minimize_steps = int(self.min_steps.value())
+        if hasattr(self, "nvt_ps"):
+            s.nvt_ps = float(self.nvt_ps.value())
+        if hasattr(self, "npt_ps"):
+            s.npt_ps = float(self.npt_ps.value())
+        if hasattr(self, "prod_ns"):
+            s.production_ns = float(self.prod_ns.value())
+            s.report_ps = float(self.report_ps.value())
+        if hasattr(self, "contact_nm"):
+            s.contact_nm = float(self.contact_nm.value())
+            s.hbond_occupancy = float(self.hbond_occ.value())
+            s.skip_ns = float(self.skip_ns.value())
+            s.view_frames = int(self.view_frames.value())
+        # Réglages propres à la tâche : les pages ne sont construites que pour les étapes de la
+        # tâche en cours, d'où la vérification de présence.
+        if hasattr(self, "smd_g1"):
+            s.smd_group1 = self.smd_g1.text().strip() or "ligand"
+            s.smd_group2 = self.smd_g2.text().strip() or "protein"
+            s.smd_velocity = float(self.smd_vel.value())
+            s.smd_spring = float(self.smd_k.value())
+            s.smd_distance = float(self.smd_dist.value())
+            s.smd_repeats = int(self.smd_rep.value())
+        if hasattr(self, "us_lo"):
+            s.smd_group1 = self.us_g1.text().strip() or "ligand"
+            s.smd_group2 = self.us_g2.text().strip() or "protein"
+            s.us_min = float(self.us_lo.value())
+            s.us_max = float(self.us_hi.value())
+            s.us_windows = int(self.us_n.value())
+            s.us_spring = float(self.us_k.value())
+            s.us_equil_ps = float(self.us_eq.value())
+            s.us_prod_ps = float(self.us_pr.value())
+            s.us_from_smd = bool(self.us_depuis_smd.isChecked())
+        if hasattr(self, "wham_bins"):
+            s.wham_bins = int(self.wham_bins.value())
+            try:
+                s.wham_tolerance = float(self.wham_tol.text().strip())
+            except ValueError:
+                s.wham_tolerance = 1e-5
         return s
 
     def _write_detected_ligand(self) -> str:
@@ -669,7 +786,7 @@ class MdWindow(QDialog):
         Sans cela, rouvrir le projet le lendemain montrait une conduite vierge alors que l'état des
         étapes précédentes était bien là, sur le disque, prêt à être repris.
         """
-        order = [k for k, _l, _d in mdrun.STAGES]
+        order = [k for k, _l, _d in self.stages]
         for k in faites:
             if k in order and k not in self.done_stages:
                 self.done_stages.append(k)
@@ -698,7 +815,7 @@ class MdWindow(QDialog):
         src = self.pdb.text().strip()
         has_pdb = bool(src) and Path(src).exists()
         stale = set(self.stale_stages())
-        order = [k for k, _l, _d in mdrun.STAGES]
+        order = [k for k, _l, _d in self.stages]
         for k in order:
             if self.current == k:
                 self.bar.set_state(k, RUNNING)
@@ -728,7 +845,7 @@ class MdWindow(QDialog):
                 self._hint("<span style='color:#B3261E'>" + _tr(
                     "L'étape « %s » n'est pas encore passée. Celle-ci sera refusée : elle "
                     "n'aurait aucun état à reprendre, et une structure non équilibrée part en NaN "
-                    "au premier pas.") % _tr(mdrun.STAGES[i - 1][1]) + "</span>")
+                    "au premier pas.") % _tr(self.stages[i - 1][1]) + "</span>")
             else:
                 self._hint("")
         else:
@@ -747,7 +864,7 @@ class MdWindow(QDialog):
             return
         if stage in ("analysis", "mmgbsa") and "production" not in self.done_stages:
             QMessageBox.information(
-                self, mdrun.STAGES[[k for k, _l, _d in mdrun.STAGES].index(stage)][1],
+                self, self.stages[[k for k, _l, _d in self.stages].index(stage)][1],
                 "Cette étape se calcule sur la trajectoire de production : lance d'abord « Production ».")
             return
         self.current = stage
@@ -757,7 +874,7 @@ class MdWindow(QDialog):
         self.progress.setValue(0)
         self.b_stop.setEnabled(True)
         self._refresh_buttons()
-        label = next(l for k, l, _d in mdrun.STAGES if k == stage)
+        label = next(l for k, l, _d in self.stages if k == stage)
         self.state.setText(_tr("%s en cours…") % label)
         self.on_log("\n=== %s ===" % label)
         self._timer.start(1000)
@@ -887,7 +1004,7 @@ class MdWindow(QDialog):
         self.reported.add(stage)
         if res.get("error"):
             self.state.setText(_tr("Échec de « %s » : %s")
-                               % (next(l for k, l, _d in mdrun.STAGES if k == stage),
+                               % (next(l for k, l, _d in self.stages if k == stage),
                                   mdrun.explain(str(res["error"]))[:300]))
             self.on_log("ÉCHEC : %s" % res["error"])
         else:
@@ -896,10 +1013,10 @@ class MdWindow(QDialog):
             self.stage_params[stage] = self._params(stage)
             # Relancer une étape périme tout ce qui en découle : les étapes suivantes ont été menées à
             # partir d'un état qui n'existe plus.
-            order = [k for k, _l, _d in mdrun.STAGES]
+            order = [k for k, _l, _d in self.stages]
             for later in order[order.index(stage) + 1:]:
                 self.stage_params.pop(later, None)
-            label = next(l for k, l, _d in mdrun.STAGES if k == stage)
+            label = next(l for k, l, _d in self.stages if k == stage)
             # Le compte rendu dit ce qu'il FAUT REGARDER pour savoir si l'étape s'est bien passée : une
             # minimisation peut « réussir » sans que l'énergie ait bougé, et on ne s'en aperçoit qu'à la
             # production si personne ne l'a écrit noir sur blanc.

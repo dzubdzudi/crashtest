@@ -35,9 +35,27 @@ class LesEtapesNeLancentPasLaProduction(unittest.TestCase):
         self.assertIn("verifier_enchainement(st)", WORKER)
 
     def test_l_ordre_des_etapes(self):
+        """L'ordre d'une dynamique classique, et celui de chaque autre tâche.
+
+        Il n'y avait qu'un ordre, celui de la MD. Un SMD y attendait donc une production qu'il ne
+        fera jamais : les étapes propres à chaque tâche ont chacune leur enchaînement.
+        """
         from lilian.md.worker_src import WORKER
-        i = WORKER.index("ORDRE = [")
-        self.assertIn('"prep", "minimize", "nvt", "npt", "production"', WORKER[i:i + 120])
+        i = WORKER.index("ORDRES = {")
+        bloc = WORKER[i:i + 420]
+        self.assertIn('"prep", "minimize", "nvt", "npt", "production"', bloc)
+        self.assertIn('"prep", "minimize", "nvt", "npt", "smd"', bloc)
+        self.assertIn('"prep", "minimize", "nvt", "npt", "us", "wham"', bloc)
+
+    def test_chaque_tache_offerte_a_son_ordre(self):
+        """Une tâche sans ordre retomberait sur celui de la MD, donc sur une étape qui n'existe pas."""
+        import re
+        from lilian.md.run import ETAPES_PAR_TACHE
+        from lilian.md.worker_src import WORKER
+        i = WORKER.index("ORDRES = {")
+        bloc = WORKER[i:WORKER.index("ORDRE = ORDRES", i)]
+        for task in ETAPES_PAR_TACHE:
+            self.assertIn('"%s": [' % task, bloc, "la tâche « %s » n'a pas d'ordre" % task)
 
 
 class LeSystemeNEstConstruitQuUneFois(unittest.TestCase):

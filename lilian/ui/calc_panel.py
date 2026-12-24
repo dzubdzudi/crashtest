@@ -2170,15 +2170,33 @@ class CalcPanel(QWidget):
         self.level = idx
         # La configuration visible doit refléter le code appliqué, sinon l'écran annonce un niveau et le
         # calcul en lance un autre.
-        eng_c, _n, payload_c, _s, _d3c, _nt = (("xtb",) + tuple(LEVELS[idx][1:]) if LEVELS[idx][0] == "xtb"
-                                               else ("pyscf", "", LEVELS[idx][2], 0, False, ""))
+        #
+        # Il y avait ici un dépaquetage en six noms de « ("xtb",) + LEVELS[idx][1:] ». Or une entrée
+        # de LEVELS compte CINQ champs — c'est d'ailleurs ainsi qu'elle est lue dix lignes plus haut :
+        # « for i, (e, name, payload, st, note) in enumerate(LEVELS) ». Appliquer un code xtb levait
+        # donc « not enough values to unpack (expected 6, got 5) », c'est-à-dire que l'onglet
+        # Reproducibility ne fonctionnait pour aucun code xtb — le moteur le plus utilisé. Aucune des
+        # six variables n'était lue ensuite : la ligne ne calculait rien et ne faisait que planter.
+        # Ce qui suit lit LEVELS[idx] directement.
         if LEVELS[idx][0] == "xtb":
             key = {"--gfnff": "gfnff", "--gfn 1": "gfn1", "--gfn 2": "gfn2"}.get(LEVELS[idx][2], "gfn2")
             self.setup.set_state(functional=key)
         else:
             _nm, meth, bas, _st, _d3, _no = pyscfrun.level(LEVELS[idx][2])
             self.setup.set_state(functional=meth, basis=bas)
-        self.task = "opt" if p["task"] == "scan" else p["task"]
+        # LA TÂCHE EST POSÉE DANS LES RÉGLAGES, PAS SEULEMENT SUR LE PANNEAU.
+        #
+        # `self.task` est dérivé des mots-clés cochés : la première resynchronisation le recalcule à
+        # partir d'eux. L'affecter ici ne tenait donc pas — un code « OPTFREQ » repartait en simple
+        # « opt », sans erreur affichée, c'est-à-dire sans que rien ne le signale. On coche les
+        # mots-clés qui PRODUISENT la tâche ; l'affectation directe ne reste que pour un scan, qui
+        # n'est pas un mot-clé mais un mode de lancement.
+        voulue = "opt" if p["task"] == "scan" else p["task"]
+        mots = C.keywords_for_task(voulue)
+        if mots is None:
+            raise ValueError(_tr("Tâche « %s » inconnue dans ce code de calcul.") % voulue)
+        self.setup.set_state(keywords=mots)
+        self.task = voulue
         s = p["solvent"].split(":")
         self.solvent = (s[0], s[1]) if s[0] == "ALPB" else ((s[1], s[2]) if s[0] == "PCM" and len(s) >= 3 else ("", ""))
         e = self.extra

@@ -97,7 +97,7 @@ class ProjectPanel(QWidget):
     def __init__(self):
         super().__init__()
         self.project: Optional[LilianProject] = None
-        self.session_id: Optional[int] = None
+        self.session_id = None
         self.setMaximumWidth(250)                       # étroit : ce ne sont que des noms de sessions
         v = QVBoxLayout(self)
         v.setContentsMargins(4, 4, 4, 4)
@@ -181,10 +181,53 @@ class ProjectPanel(QWidget):
         split.setSizes([300, 300])
 
     # ------------------------------------------------------------ données
+    #: Session affichée. L'affectation NOTE AUSSITÔT le choix dans le projet.
+    #:
+    #: Le marquage aurait pu être répété aux cinq endroits où la session change ; c'est exactement
+    #: ainsi que la panne est née, en oubliant le sixième. Un accesseur le fait une fois pour
+    #: toutes, y compris pour le prochain endroit qu'on ajoutera sans y penser.
+    _session_id: Optional[int] = None
+
+    @property
+    def session_id(self) -> Optional[int]:
+        return self._session_id
+
+    @session_id.setter
+    def session_id(self, sid: Optional[int]):
+        self._session_id = sid
+        projet = getattr(self, "project", None)
+        if projet is not None and sid is not None:
+            try:
+                projet.noter_reperes("session_active", str(int(sid)))
+            except Exception:
+                pass                       # noter la session ne doit jamais empêcher d'en changer
+
     def set_project(self, project: Optional[LilianProject]):
+        """Ouvre un projet SUR LA SESSION OÙ L'ON TRAVAILLAIT, et non sur la première.
+
+        C'est toujours la première session qui était sélectionnée. Comme la liste des résultats est
+        propre à une session, rouvrir un projet où l'on avait travaillé ailleurs présentait une
+        liste vide : les calculs étaient bel et bien dans le fichier, mais rien ne les montrait, et
+        la seule conclusion possible était qu'ils n'avaient pas été enregistrés. Sauvegarder,
+        quitter, rouvrir — et un projet entier paraissait perdu.
+
+        La session active est donc notée dans le projet, et reprise si elle existe encore.
+        """
         self.project = project
         ss = project.sessions() if project else []
-        self.session_id = ss[0]["id"] if ss else None
+        # LE REPÈRE EST LU AVANT TOUTE AFFECTATION. L'accesseur de `session_id` écrit le repère :
+        # poser d'abord la session de repli l'écrasait, et c'est cette valeur de repli qu'on
+        # relisait ensuite. La correction ne corrigeait donc rien.
+        voulue = 0
+        if project:
+            try:
+                voulue = int(project.meta("session_active", "") or 0)
+            except (TypeError, ValueError):
+                voulue = 0
+        if ss and any(s["id"] == voulue for s in ss):
+            self.session_id = voulue
+        else:
+            self.session_id = ss[0]["id"] if ss else None
         self.refresh()
 
     def refresh(self):

@@ -3,7 +3,7 @@ from PySide6.QtWidgets import (QDialog, QHBoxLayout, QLabel, QLineEdit, QMessage
                                QTextBrowser, QVBoxLayout)
 
 from lilian.chem.molecule import Molecule
-from lilian.chem.xyzio import parse_xyz
+from lilian.chem.xyzio import parse_xyz_souple
 from lilian.repro import code as repro
 def _tr(s):
     """Traduit un MODÈLE de texte avant que ses valeurs n'y entrent.
@@ -29,7 +29,12 @@ class ReproDialog(QDialog):
         v.addWidget(QLabel("<b>Relancer un calcul à l'identique.</b> Colle un ou plusieurs xyz (séparés par une ligne vide) et le code de calcul. "
                            "Le code est affiché dans le journal de chaque calcul et via le bouton « Code » du panneau DFT."))
         self.xyz = QPlainTextEdit()
-        self.xyz.setPlaceholderText("3\neau\nO 0.0 0.0 0.117\nH 0.0 0.757 -0.469\nH 0.0 -0.757 -0.469\n\n(laisser vide : on utilise la molécule actuelle)")
+        # Les coordonnées SEULES suffisent : le nombre d'atomes se compte, et le commentaire ne sert
+        # à rien ici. Un en-tête collé avec le reste reste accepté.
+        self.xyz.setPlaceholderText(_tr(
+            "O 0.0 0.0 0.117\nH 0.0 0.757 -0.469\nH 0.0 -0.757 -0.469\n\n"
+            "(les coordonnées seules suffisent — en-tête .xyz accepté aussi ; "
+            "laisser vide : on utilise la molécule actuelle)"))
         v.addWidget(self.xyz, 1)
         self.code = QLineEdit()
         self.code.setPlaceholderText(_tr("Code de calcul, par exemple : ") + EXAMPLE)
@@ -65,7 +70,7 @@ class ReproDialog(QDialog):
             return [self.main.mol]
         mols = []
         for blk in [b for b in text.replace("\r", "").split("\n\n") if b.strip()]:
-            m = Molecule.from_atoms(parse_xyz(blk.strip() + "\n"))
+            m = Molecule.from_atoms(parse_xyz_souple(blk.strip()))
             mols.append(m)
         return mols
 

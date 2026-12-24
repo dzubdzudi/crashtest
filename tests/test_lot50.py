@@ -71,9 +71,29 @@ class SauvegardeExplicite(unittest.TestCase):
             corps = ast.get_source_segment(src, n) or ""
             if re.search(r"\b(INSERT|UPDATE|DELETE)\b", corps, re.I) \
                     and "_valider()" not in corps \
-                    and n.name not in ("_migrate", "enregistrer_sous"):
+                    and n.name not in ("_migrate", "enregistrer_sous", "noter_reperes"):
                 manquantes.append(n.name)
         self.assertEqual(manquantes, [], "ces écritures ne marquent pas le projet comme modifié")
+
+    def test_le_repere_de_navigation_ne_marque_pas_modifie(self):
+        """La seule écriture dispensée du marquage, et pourquoi.
+
+        `noter_reperes` enregistre la session affichée, pour la retrouver à la réouverture. Choisir
+        une session n'est pas un travail : si cette écriture marquait le projet modifié, cliquer
+        d'un onglet à l'autre suffirait à faire demander « veux-tu enregistrer ? » en quittant — une
+        question sans motif, qui apprend surtout à répondre sans lire. Le repère est donc écrit dans
+        la copie de travail et reporté avec la prochaine vraie sauvegarde. L'exemption est NOMMÉE
+        dans le test ci-dessus, et vérifiée ici : elle vaut pour cette méthode, pas pour la
+        prochaine qu'on ajoutera.
+        """
+        pr, _base = _projet()
+        pr.enregistrer()
+        self.assertFalse(pr.modifie)
+        pr.noter_reperes("session_active", "7")
+        self.assertFalse(pr.modifie, "un repère de navigation n'est pas une modification")
+        self.assertEqual("7", pr.meta("session_active"))
+        pr.add_session("vraie modification")
+        self.assertTrue(pr.modifie, "une vraie écriture doit toujours marquer le projet")
 
     def test_les_calculs_vont_a_cote_du_vrai_projet(self):
         """Un calcul de quatre heures doit être sur le disque tout de suite, pas dans la copie."""

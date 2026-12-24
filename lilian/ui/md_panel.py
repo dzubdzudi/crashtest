@@ -700,8 +700,17 @@ class MdPanel(QWidget):
         """Ouvre la conduite pas à pas, en plein écran. Les étapes partagent UN SEUL dossier de travail :
         c'est ce qui permet à chacune de reprendre l'état laissé par la précédente."""
         from lilian.ui.md_window import MdWindow
+        voulue = self.task.currentData() or "md"
+        # LA FENÊTRE SUIT LA TÂCHE CHOISIE. Gardée telle quelle d'une fois sur l'autre, elle
+        # montrait les étapes de la tâche précédente : on choisissait un SMD et on retrouvait une
+        # frise de dynamique classique, sans savoir laquelle des deux faisait foi.
+        if getattr(self, "_staged", None) is not None and getattr(self._staged, "task", "md") != voulue:
+            if self._staged.isVisible():
+                self._staged.close()
+            self._staged.deleteLater()
+            self._staged = None
         if getattr(self, "_staged", None) is None:
-            self._staged = MdWindow(self, self._run_stage, get_mol=self.get_mol)
+            self._staged = MdWindow(self, self._run_stage, get_mol=self.get_mol, task=voulue)
             self._staged_dir = self._dossier_etapes()
             # Changer de dossier de résultats doit faire reprendre les étapes qui s'y trouvent :
             # c'est le geste exact de quelqu'un qui revient le lendemain sur un calcul en cours.
