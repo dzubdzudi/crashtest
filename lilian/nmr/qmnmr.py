@@ -27,6 +27,17 @@ import numpy as np
 
 from lilian.qm import pyscfrun
 
+def _tr(s):
+    """Traduit un message de journal.
+
+    Le texte fixe est traduit d'un seul tenant, puis les valeurs y sont posées : un message
+    découpé en morceaux se fait recoller de travers dès qu'une langue n'a pas le même ordre de
+    mots, et c'est ainsi qu'on obtient des phrases qui ne veulent plus rien dire.
+    """
+    from lilian.traduction import tr_texte
+    return tr_texte(str(s)) if s else s
+
+
 R_KCAL = 1.987204259e-3            # kcal·mol⁻¹·K⁻¹
 HARTREE_KCAL = 627.5094740631
 
@@ -305,10 +316,10 @@ def run_nmr(m, workdir: Path, s: NmrSettings, log: Callable[[str], None] = lambd
                 if r.get("ok") or not _looks_like_memory(r.get("error")):
                     break
         if not r.get("ok"):
-            log(f"conformère {k + 1} : échec ({str(r.get('error'))[-200:]})")
+            log(_tr("conformère %d : échec (%s)") % (k + 1, str(r.get("error"))[-200:]))
             continue
         if r.get("converged") is False:
-            notes.append(f"conformère {k + 1} : optimisation non convergée")
+            notes.append(_tr("conformère %d : optimisation non convergée") % (k + 1))
         runs.append({"E": r["energy"], "sigma": r["shieldings"], "geom": r.get("geometry"),
                      "gas_operators": r.get("nmr_gas_operators", False)})
     if not runs:

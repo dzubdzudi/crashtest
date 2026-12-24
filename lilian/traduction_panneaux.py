@@ -1069,7 +1069,6 @@ MORCEAUX_PANNEAUX: Dict[str, str] = {
     " molécule(s)": " molecule(s)",
     " conformère(s)": " conformer(s)",
     " ligne(s) affichée(s)": " row(s) shown",
-    "Peptide ": "Peptide ",
     "Couleur : ": "Colour: ",
     "Manquant : ": "Missing: ",
     "(facultatif)": "(optional)",
@@ -1108,9 +1107,8 @@ MORCEAUX_PANNEAUX: Dict[str, str] = {
     "Le diagnostic ci-dessous dit où Lilian cherche et ce qu'il trouve réellement.":
         "The diagnostic below says where Lilian looks and what it actually finds.",
     "Si tu compiles sur GitHub, l'artefact ": "If you build on GitHub, the ",
-    "</code> et <code>": "</code> and <code>",
     "État : ": "State: ", "État : indisponible": "State: unavailable",
-    "indisponible": "unavailable", "disponible": "available",
+
     "Décocher pour revenir au rendu logiciel.": "Untick to return to software rendering.",
     # --- fiche de réglages, phrase bâtie avec le nom de la figure
     "Ces réglages ne concernent que « ": "These settings apply only to \u201c",
@@ -1135,7 +1133,7 @@ MORCEAUX_PANNEAUX: Dict[str, str] = {
     # Morceaux GÉNÉRIQUES, utiles quel que soit l'ordre d'application : un morceau plus court
     # appliqué avant (« microsecondes » → « microseconds ») laissait le reste de la phrase en
     # français, et la phrase n'était alors plus reconnaissable par son entrée complète.
-    "quelques ": "a few ", " par molécule": " per molecule",
+    " par molécule": " per molecule",
     "microsecondes": "microseconds", "millisecondes": "milliseconds",
     "dixièmes de seconde à secondes": "tenths of a second to seconds",
     "secondes à minutes": "seconds to minutes",
@@ -1143,7 +1141,6 @@ MORCEAUX_PANNEAUX: Dict[str, str] = {
     "instantané — quelques microsecondes par molécule": "instant — a few microseconds per molecule",
     "instantané : tout est calculé en un passage RDKit":
         "instant: everything is computed in a single RDKit pass",
-    "instantané": "instant",
     "lecture du fichier seulement": "reading the file only",
     "Liaisons rotables ≤ 10 et TPSA ≤ 140 Å².": "Rotatable bonds ≤ 10 and TPSA ≤ 140 Å².",
     "Trie les molécules restantes sur une colonne et n'en garde que les N premières. À placer "
@@ -1156,8 +1153,6 @@ MORCEAUX_PANNEAUX: Dict[str, str] = {
         "Tick the quantities to compute. To impose a restriction, tick \u201cfilter\u201d: the "
         "lower and upper bounds then appear beside the quantity. A molecule outside the bounds is "
         "discarded and the reason is written in the \u201cdiscarded by\u201d column.",
-    " contient ": " artifact holds ",
-    " : c'est là qu'est écrite la raison exacte.": ": that is where the exact reason is written.",
 }
 
 
@@ -1584,7 +1579,6 @@ JOURNAUX: Dict[str, str] = {
         "no molecule left in the running: stopping here",
     "aucun conformère généré": "no conformer generated",
     "bloc non exécutable :": "block cannot be run:",
-    "a échoué —": "failed —",
     "SMILES illisible pour": "unreadable SMILES for",
     "il faut au moins deux colonnes (ID puis SMILES) ; en-tête lu :":
         "at least two columns are needed (ID then SMILES); header read:",
@@ -1745,20 +1739,13 @@ MORCEAUX_JOURNAUX: Dict[str, str] = {
     "classement sur «": "ranked on \u201c",
     "doublon(s) ; séparateur": "duplicate(s); separator",
     "bloc(s) déjà faits,": "block(s) already done,",
-    "reprise :": "resuming:",
-    "(difficulté": "(difficulty",
     "a échoué —": "failed —",
     "bloc non exécutable :": "block cannot be run:",
-    "» et «": "\u201d and \u201c",
     "fréquence(s) imaginaire(s) à l'essai": "imaginary frequency/frequencies on this attempt",
     ", on suit le mode": ", following mode",
     "conformère(s) de départ ; niveau": "starting conformer(s); level",
     ", calculée le": ", computed on",
-    ": échec (": ": failed (",
-    "conformère": "conformer",
     "%d gradients calculés": "%d gradients computed",
-    "Niveau «": "Level \u201c",
-    "» inconnu pour": "\u201d unknown for",
     "ouvert dans la session «": "opened in session \u201c",
     "Téléchargement de micromamba :": "Downloading micromamba:",
     "score d'accessibilité synthétique indisponible :":
@@ -1769,6 +1756,12 @@ MORCEAUX_JOURNAUX: Dict[str, str] = {
         "at least two columns are needed (ID then SMILES); header read:",
     "Projet de travail impossible :": "Working project could not be created:",
     "CAT ajouté au dessin.": "CAT added to the drawing.",
+    "(difficulté ": "(difficulty ",
+    " : échec (": ": failed (",
+    "Niveau « ": "Level “ ",
+    " reprise : ": " resuming: ",
+    " » et « ": "” and “",
+    " » inconnu pour ": "” unknown for ",
     # --- familles de méthodes du catalogue quantique (libellés des listes déroulantes)
     "Fonction d'onde": "Wavefunction", "Hybride": "Hybrid", "Méta-GGA": "Meta-GGA",
     "Séparation de portée": "Range-separated", "Semi-empirique (xtb)": "Semi-empirical (xtb)",
@@ -1807,6 +1800,286 @@ MORCEAUX_JOURNAUX: Dict[str, str] = {
     "bases, maximum 30": "bases, maximum 30",
 }
 
+
+#: Textes relevés au lot 57, une fois la traduction faite à la source.
+#:
+#: Beaucoup sont des DONNÉES — noms de solvants, notes des fonctionnelles — assemblées dans un
+#: libellé au moment de l'affichage. Le libellé entier ne peut pas figurer ici : « Benzène (ε =
+#: 2.2706) » change avec la permittivité, et « B3LYP-D3BJ ★★★☆☆ — … » avec le nombre d'étoiles.
+#: Ce sont donc les parties fixes qui sont traduites, juste avant l'assemblage.
+LOT57: Dict[str, str] = {
+    # --- solvants (le nom seul : la permittivité est un nombre, elle ne se traduit pas)
+    "Eau": "Water", "Méthanol": "Methanol", "Éthanol": "Ethanol", "Acétonitrile": "Acetonitrile",
+    "Acétone": "Acetone", "Dichlorométhane": "Dichloromethane", "Chloroforme": "Chloroform",
+    "Toluène": "Toluene", "Benzène": "Benzene", "Éther diéthylique": "Diethyl ether",
+    "Acide acétique": "Acetic acid", "Acétate d'éthyle": "Ethyl acetate",
+    "CDCl3 (chloroforme deutéré)": "CDCl3 (deuterated chloroform)",
+    "D2O (eau deutérée)": "D2O (deuterated water)",
+    "Milieu :": "Medium:",
+    # --- notes des niveaux de calcul
+    "hybride classique + D3(BJ), petite base ; bon compromis pour commencer":
+        "classic hybrid + D3(BJ), small basis; a good compromise to start with",
+    "hybride classique + D3(BJ), base triple-zêta ; la référence courante en chimie organique":
+        "classic hybrid + D3(BJ), triple-zeta basis; the current reference in organic chemistry",
+    "GGA + dispersion D3(BJ) ; rapide, géométries correctes":
+        "GGA + D3(BJ) dispersion; fast, sound geometries",
+    "hybride + D3(BJ) ; bon pour les énergies et pour les écrans RMN":
+        "hybrid + D3(BJ); good for energies and for NMR shieldings",
+    "méta-hybride ; cinétique et non-covalent. Pas de dispersion ajoutée : M06-2X en contient déjà "
+    "une partie":
+        "meta-hybrid; kinetics and non-covalent. No dispersion added: M06-2X already contains part "
+        "of it",
+    "méta-hybride + D3(BJ) ; utile pour les complexes de métaux de transition":
+        "meta-hybrid + D3(BJ); useful for transition-metal complexes",
+    "méta-GGA moderne + D3(BJ). Ce n'est PAS r²SCAN-3c : la correction gCP de la famille « 3c » "
+    "est indisponible":
+        "modern meta-GGA + D3(BJ). This is NOT r²SCAN-3c: the gCP correction of the \u201c3c\u201d "
+        "family is unavailable",
+    "GGA + D3(BJ) ; souvent employée pour l'adsorption et les liaisons hydrogène":
+        "GGA + D3(BJ); often used for adsorption and hydrogen bonds",
+    "séparation de portée + D3(BJ) ajoutée (ωB97X-D d'origine, à dispersion D2, n'existe pas dans "
+    "PySCF)":
+        "range-separated + D3(BJ) added (the original ωB97X-D, with D2 dispersion, does not exist "
+        "in PySCF)",
+    "idem en triple-zêta ; très bon pour les interactions faibles":
+        "the same in triple-zeta; very good for weak interactions",
+    "Hartree–Fock, petite base ; très rapide, aucune corrélation, aucune dispersion":
+        "Hartree–Fock, small basis; very fast, no correlation, no dispersion",
+    "corrélation post-HF ; coût bien plus élevé, dispersion incluse par la méthode":
+        "post-HF correlation; far more expensive, dispersion included by the method",
+    "référence « étalon or » ; très petites molécules seulement":
+        "\u201cgold standard\u201d reference; very small molecules only",
+    # --- flèches et outils de dessin
+    "Flèche de réaction  →": "Reaction arrow  →",
+    "Flèche pointillée  ⇢": "Dashed arrow  ⇢",
+    "Équilibre  ⇌": "Equilibrium  ⇌",
+    "Résonance  ↔": "Resonance  ↔",
+    "Rétrosynthèse  ⇒": "Retrosynthesis  ⇒",
+    "Pas de réaction (barrée)": "No reaction (struck through)",
+    "Flèche courbe (paire d'électrons)": "Curly arrow (electron pair)",
+    "Demi-flèche courbe (radical)": "Fishhook arrow (radical)",
+    # --- info-bulles
+    "Choisis un rectangle : l'image est redessinée à 600 dpi, enregistrée en PNG et copiée dans le "
+    "presse-papiers. Raccourci : la touche P.":
+        "Pick a rectangle: the image is redrawn at 600 dpi, saved as PNG and copied to the "
+        "clipboard. Shortcut: the P key.",
+    "Pose une image derrière le dessin : on décalque une figure d'article ou une photo de cahier, "
+    "puis on la retire.":
+        "Places an image behind the drawing: you trace over a figure from a paper or a photo of a "
+        "notebook, then remove it.",
+    "Docking puis analyse topologique de la densité sur un modèle réduit du site : conformères, "
+    "région QM figée, descripteurs par point critique.":
+        "Docking, then topological analysis of the density on a reduced model of the site: "
+        "conformers, frozen QM region, descriptors per critical point.",
+    "Décocher pour garder exactement les atomes posés (HO⁻, radicaux, intermédiaires de "
+    "réaction).":
+        "Untick to keep exactly the atoms placed (HO⁻, radicals, reaction intermediates).",
+    "smina est absent de cette installation — voir Info → Moteurs":
+        "smina is missing from this installation — see Info → Engines",
+    "Vous pourrez ensuite voir": "You will then be able to see",
+    "Décocher pour revenir au rendu logiciel. État :": "Untick to return to software rendering. State:",
+    "carte graphique utilisée": "graphics card in use",
+    "cause inconnue": "cause unknown",
+    "demande": "requires", "ou": "or",
+    "Renommer…": "Rename…", "Rouvrir": "Reopen",
+    "Couple BLEU": "BLUE pair", "Couple ROUGE": "RED pair",
+    "Comment lire ces figures": "How to read these figures",
+    # Les familles de méthodes du catalogue quantique. Elles étaient rangées parmi les MORCEAUX, où
+    # `tr_texte` — qui ne traduit que sur correspondance exacte — ne pouvait pas les trouver.
+    "Fonction d'onde": "Wavefunction", "Hybride": "Hybrid", "Méta-GGA": "Meta-GGA",
+    "Séparation de portée": "Range-separated", "Semi-empirique (xtb)": "Semi-empirical (xtb)",
+    # « Personnalisée » est la famille d'un niveau ajouté par l'utilisateur : elle n'apparaît
+    # qu'une fois qu'il en a créé un, ce qui la rendait facile à oublier.
+    "Personnalisée": "Custom", "Spécialisées": "Specialised",
+    "Donner un nom parlant au résultat choisi — « Eau — opt GFN2 » plutôt que « xtb opt ». "
+    "Raccourci : F2.":
+        "Give the chosen result a meaningful name — \u201cWater — opt GFN2\u201d rather than "
+        "\u201cxtb opt\u201d. Shortcut: F2.",
+    "Rouvrir le résultat choisi, sans rien relancer. Double-clic dans la liste fait la même chose.":
+        "Reopen the chosen result, without running anything. Double-clicking in the list does the "
+        "same.",
+    "résultat non enregistré sur le disque (%s) : la réouverture ne marchera pas pour ce calcul.":
+        "result not saved to disk (%s): reopening will not work for this run.",
+    # --- sous-catégories du catalogue BIO (clés de `library.TREE`)
+    "Protéinogènes (22)": "Proteinogenic (22)",
+    "Non protéinogènes et bactériens": "Non-proteinogenic and bacterial",
+    "Acides gras": "Fatty acids",
+    "Glycérolipides et phospholipides": "Glycerolipids and phospholipids",
+    "Sphingolipides et stérols": "Sphingolipids and sterols",
+    "Bases": "Bases", "Nucléosides": "Nucleosides",
+    "Nucléotides et dérivés": "Nucleotides and derivatives",
+    "Modifications et sucres": "Modifications and sugars",
+    "Usuels": "Common",
+    "Dérivés (acétylés, sulfatés, phosphorylés, uroniques)":
+        "Derivatives (acetylated, sulfated, phosphorylated, uronic)",
+    "Stéroïdes": "Steroids",
+    "Amines et dérivés d'acides aminés": "Amines and amino-acid derivatives",
+    "Eicosanoïdes": "Eicosanoids",
+    "Hydrosolubles": "Water-soluble", "Liposolubles": "Fat-soluble",
+    "Anti-inflammatoires et antalgiques": "Anti-inflammatories and analgesics",
+    "Anti-infectieux": "Anti-infectives", "Anticancéreux": "Anticancer agents",
+    "Autres": "Others",
+    "<h3 style='color:#2a9d3f'>Tous les composants sont présents.</h3>":
+        "<h3 style='color:#2a9d3f'>Every component is present.</h3>",
+    "<p>Le diagnostic ci-dessous dit où Lilian cherche et ce qu'il trouve réellement. Si tu "
+    "compiles sur GitHub, l'artefact <b>Lilian-build-logs</b> contient "
+    "<code>logs/engines.txt</code> et <code>engines/BUILD_REPORT.txt</code> : c'est là qu'est "
+    "écrite la raison exacte.</p>":
+        "<p>The diagnostic below says where Lilian looks and what it actually finds. If you build "
+        "on GitHub, the <b>Lilian-build-logs</b> artifact holds <code>logs/engines.txt</code> and "
+        "<code>engines/BUILD_REPORT.txt</code>: that is where the exact reason is written.</p>",
+    "Open Babel (facultatif)": "Open Babel (optional)",
+    "Catégorie %d/5 — %s   (glisse une brique sur le canevas, ou double-clique dessus)":
+        "Category %d/5 — %s   (drag a block onto the canvas, or double-click it)",
+    "contexte OpenGL refusé par le système": "OpenGL context refused by the system",
+    "Lancer : %s — %s": "Run: %s — %s",
+    "Couleur : %s": "Colour: %s",
+    "<b>%d atom(s) selected</b>": "<b>%d atom(s) selected</b>",
+    "Ces réglages ne concernent que « %s ». Chaque figure a les siens.":
+        "These settings apply only to \u201c%s\u201d. Each figure has its own.",
+    "<b>%s</b> — %d résidu(s)<br><code>%s</code>":
+        "<b>%s</b> — %d residue(s)<br><code>%s</code>",
+    # --- les moules des infobulles du criblage : traduits SANS ce qu'on y verse, qui l'est à part
+    "%s\n\nDifficulté %d/5 — %s\nCoût : %s\n\nGlisse-la sur le canevas.":
+        "%s\n\nDifficulty %d/5 — %s\nCost: %s\n\nDrag it onto the canvas.",
+    "<p style='color:rgb%s'><b>Difficulté %d/5 — %s</b><br>Coût : %s</p><p>%s</p>":
+        "<p style='color:rgb%s'><b>Difficulty %d/5 — %s</b><br>Cost: %s</p><p>%s</p>",
+    "Catégorie %d/5 — %s   (glisse une brique sur le canevas, ou double-clique dessus)":
+        "Category %d/5 — %s   (drag a block onto the canvas, or double-click it)",
+    "Teinte le fond en bleu, vert et rouge derrière les trois domaines. Le fond reste blanc par "
+    "défaut : la couleur des points dit déjà la même chose.":
+        "Tints the background blue, green and red behind the three domains. The background stays "
+        "white by default: the colour of the points already says the same thing.",
+}
+
+
+#: Données du criblage : libellés de difficulté, coûts et aides des blocs.
+#:
+#: Ce sont des DONNÉES, dans `screen/blocks.py`, insérées dans une infobulle au moment de
+#: l'affichage. Traduire le moule sans traduire ce qu'on y verse donne une phrase à moitié
+#: française, ce qui est pire que rien.
+CRIBLAGE_DONNEES: Dict[str, str] = {
+    # --- difficulté
+    "instantané — quelques microsecondes par molécule": "instant — a few microseconds per molecule",
+    "rapide — quelques millisecondes par molécule": "fast — a few milliseconds per molecule",
+    "moyen — dixièmes de seconde à secondes par molécule":
+        "moderate — tenths of a second to seconds per molecule",
+    "lourd — secondes à minutes par molécule": "heavy — seconds to minutes per molecule",
+    "très lourd — plusieurs minutes par molécule": "very heavy — several minutes per molecule",
+    # --- coût
+    "instantané": "instant",
+    "instantané : tout est calculé en un passage RDKit":
+        "instant: everything is computed in a single RDKit pass",
+    "lecture du fichier seulement": "reading the file only",
+    "quelques millisecondes par molécule": "a few milliseconds per molecule",
+    "dixièmes de seconde à quelques secondes par molécule":
+        "tenths of a second to a few seconds per molecule",
+    "secondes à minutes par molécule": "seconds to minutes per molecule",
+    "minutes par molécule (une passe par essai)": "minutes per molecule (one pass per attempt)",
+    "dizaines de secondes à minutes par molécule et par cible":
+        "tens of seconds to minutes per molecule and per target",
+    "de l'ordre de la minute par molécule (la cible n'est préparée qu'une fois)":
+        "of the order of a minute per molecule (the target is prepared only once)",
+}
+
+#: Les AIDES des blocs de criblage, telles qu'elles figurent dans `screen/blocks.py`.
+CRIBLAGE_AIDES: Dict[str, str] = {
+    'Le fichier doit avoir « ID » en première colonne et « SMILES » en deuxième. Le séparateur est détecté (virgule, point-virgule ou tabulation). Les lignes dont le SMILES est illisible sont mises de côté et comptées, jamais supprimées en silence.':
+        'The file must have “ID” as its first column and “SMILES” as its second. The separator is detected (comma, semicolon or tab). Rows whose SMILES cannot be read are set aside and counted, never dropped silently.',
+    'chemin complet, ex. C:\\\\\\\\travail\\\\\\\\ligands.csv':
+        'full path, e.g. C:\\\\work\\\\ligands.csv',
+    "Retire les contre-ions et les fragments de sel, neutralise les charges isolées quand on le demande, et garde le plus gros fragment. Le SMILES d'origine est conservé à côté du SMILES nettoyé.":
+        'Removes counter-ions and salt fragments, neutralises isolated charges when asked, and keeps the largest fragment. The original SMILES is kept beside it, so nothing is lost.',
+    'Coche les grandeurs à calculer. Pour imposer une restriction, coche « filtrer » : les bornes minimale et maximale apparaissent alors à côté de la grandeur. Une molécule hors bornes est écartée et la raison est écrite dans la colonne « écartée par ».':
+        'Tick the quantities to compute. To impose a restriction, tick “filter”: the lower and upper bounds then appear beside the quantity. A molecule outside the bounds is discarded and the reason is written in the “discarded by” column.',
+    "Masse molaire ≤ 500, logP ≤ 5, donneurs ≤ 5, accepteurs ≤ 10. Tu peux changer chaque borne, et choisir combien de violations sont tolérées (l'usage courant en accepte une).":
+        'Molar mass ≤ 500, logP ≤ 5, donors ≤ 5, acceptors ≤ 10. You can change each bound, and choose how many violations are tolerated (common practice allows one).',
+    'Liaisons rotables ≤ 10 et TPSA ≤ 140 Å².':
+        'Rotatable bonds ≤ 10 and TPSA ≤ 140 Å².',
+    "Score d'accessibilité synthétique (1 = facile à synthétiser, 10 = difficile), calculé par le module de contribution de RDKit.":
+        "Synthetic accessibility score (1 = easy to make, 10 = hard), computed by RDKit's contribution module.",
+    "Cherche les motifs d'interférence des tests biologiques (filtres PAINS de RDKit). Par défaut la molécule est écartée ; tu peux au contraire seulement compter les motifs et tout garder.":
+        "Looks for assay-interference motifs (RDKit's PAINS filters). By default the molecule is discarded; you can instead merely count the motifs and keep it.",
+    "Donne un SMARTS : soit la molécule doit le contenir, soit elle est écartée si elle le contient. Un SMARTS est une écriture de motif, cousine du SMILES : <code>c1ccccc1</code> veut dire « un cycle benzénique », <code>[OX2H]</code> « un oxygène d'alcool », <code>[#7]</code> « n'importe quel azote ». Les exemples ci-dessous sont utilisables tels quels.":
+        'Give a SMARTS: either the molecule must contain it, or it is discarded if it does. A SMARTS is a pattern notation, a cousin of SMILES: <code>c1ccccc1</code> is an aromatic ring.',
+    'exemples : voir la liste juste en dessous':
+        'examples: see the list just below',
+    "Génère des conformères (ETKDGv3) et les optimise en MMFF94. Donne l'énergie du plus bas et le nombre de conformères distincts : utile avant un calcul quantique ou un docking.":
+        'Generates conformers (ETKDGv3) and optimises them in MMFF94. Gives the energy of the lowest one and the number of distinct conformers: useful before a quantum calculation or a docking run.',
+    "Optimise la géométrie en GFN2-xTB et donne l'énergie totale. Le milieu est choisi explicitement (ALPB ou phase gaz).":
+        'Optimises the geometry in GFN2-xTB and gives the total energy. The medium is chosen explicitly (ALPB or gas phase).',
+    "Optimise, calcule les fréquences, et si une fréquence imaginaire apparaît, déforme la géométrie le long du mode imaginaire puis recommence — jusqu'au nombre d'essais demandé, ou jusqu'à ce qu'il n'y en ait plus. Tu peux écarter les composés qui gardent une fréquence imaginaire.":
+        'Optimises, computes the frequencies, and if an imaginary frequency appears, distorts the geometry along the imaginary mode and starts again — up to the number of attempts requested.',
+    'Même chose au niveau DFT. À mettre en toute fin de chaîne, sur le petit nombre de molécules qui ont survécu aux filtres rapides.':
+        'The same at DFT level. To be placed at the very end of the chain, on the few molecules that survived the fast filters.',
+    'indice dans la liste des niveaux PySCF (2 = B3LYP-D3BJ/def2-SVP)':
+        'index in the list of PySCF levels (2 = B3LYP-D3BJ/def2-SVP)',
+    "Docke chaque molécule survivante sur une ou plusieurs cibles. La graine est enregistrée dans le code de calcul : le criblage est reproductible à l'identique.":
+        'Docks each surviving molecule onto one or more targets. The seed is recorded in the calculation code: the screening is reproducible exactly.',
+    "Trie les molécules restantes sur une colonne et n'en garde que les N premières. À placer juste avant un bloc coûteux.":
+        'Sorts the remaining molecules on one column and keeps only the first N. To be placed just before an expensive block.',
+    'La liste ne propose que les colonnes réellement produites par les blocs placés avant celui-ci.':
+        'The list offers only the columns actually produced by the blocks placed before this one.',
+}
+
+
+#: Le RAPPORT D'INCIDENT. C'est le premier texte qu'on envoie quand quelque chose ne marche pas,
+#: souvent à quelqu'un qui ne parle pas français : le laisser dans une seule langue revenait à
+#: demander à l'autre de deviner.
+RAPPORT: Dict[str, str] = {
+    "RAPPORT D'INCIDENT LILIAN": "LILIAN INCIDENT REPORT",
+    "--- MACHINE": "--- MACHINE",
+    "--- BIBLIOTHÈQUES": "--- LIBRARIES",
+    "--- RÉGLAGES": "--- SETTINGS",
+    "--- DERNIER CALCUL": "--- LAST RUN",
+    "--- TRACE PYTHON": "--- PYTHON TRACEBACK",
+    "--- FIN DU JOURNAL DU CALCUL": "--- TAIL OF THE RUN LOG",
+    "--- FIN DE erreurs.log": "--- TAIL OF erreurs.log",
+    "--- MOTEURS": "--- ENGINES",
+    "date": "date", "version": "version", "compilé (gelé)": "frozen build",
+    "système": "system", "version détaillée": "detailed version",
+    "architecture": "architecture", "processeurs": "processors",
+    "langue": "language", "dossier réglages": "settings folder",
+    "autres réglages": "other settings", "dossier": "folder",
+    "oui": "yes", "non (sources)": "no (from source)", "NON": "NO", "absent": "missing",
+    "état :": "state:",
+    "(sous le dossier d'application de l'utilisateur)":
+        "(under the user's application data folder)",
+    "(aucun calcul lancé dans cette session, ou le panneau ne l'a pas transmis)":
+        "(no run started in this session, or the panel did not report it)",
+    "diagnostic des moteurs impossible : %s": "engine diagnostic not possible: %s",
+    "Fin du rapport. Il ne contient aucun chemin de fichier personnel, seulement des noms.":
+        "End of report. It holds no personal file path, only names.",
+    "(absent)": "(missing)", "(vide)": "(empty)", "(version inconnue)": "(version unknown)",
+    # --- diagnostic des moteurs, qui est joint au rapport
+    "Lilian cherche ses moteurs dans :": "Lilian looks for its engines in:",
+    "dossier présent": "folder present", "environnement (env)": "environment (env)",
+    "python du moteur": "engine python", "moteurs embarqués": "bundled engines",
+    "non (lancement depuis les sources ?)": "no (running from source?)",
+    "(non défini)": "(not set)", "ABSENT": "MISSING",
+    "Exécutables attendus :": "Expected executables:",
+    "(cherché dans %s)": "(looked for in %s)",
+    "dossier absent": "folder missing", "illisible (%s)": "unreadable (%s)",
+    "(%d entrées) :": "(%d entries):",
+    "INTROUVABLE (l'environnement n'a pas été construit)":
+        "NOT FOUND (the environment was not built)",
+    "Contenu de engines/": "Contents of engines/",
+    "Contenu de engines/env/": "Contents of engines/env/",
+    "Contenu de engines/vina/": "Contents of engines/vina/",
+    "Exécutables de env/Library/bin/": "Executables in env/Library/bin/",
+    "Exécutables": "Executables",
+    "BUILD_REPORT.txt ABSENT du dossier des moteurs : la construction des moteurs n'est pas allée jusqu'au bout, ou le fichier n'a pas été copié dans l'installeur. Regarde l'artefact « Lilian-build-logs » de la compilation GitHub.":
+        'BUILD_REPORT.txt MISSING from the engines folder: the engine build did not run to the end, or the file was not copied into the installer. Look at the \\u201cLilian-build-logs\\u201d artifact of the GitHub build.',
+    "(illisible : %s)": "(unreadable: %s)",
+    # Journaux dont le texte fixe était soudé aux valeurs par une f-string : la phrase entière se
+    # traduit d'un bloc, puis les valeurs y sont posées.
+    "reprise : %d bloc(s) déjà faits, %d molécule(s) encore en course":
+        "resuming: %d block(s) already done, %d molecule(s) still running",
+    "conformère %d : échec (%s)": "conformer %d: failed (%s)",
+    "conformère %d : optimisation non convergée": "conformer %d: optimisation did not converge",
+    "… %d lignes précédentes non reproduites\n": "… %d earlier lines not reproduced\n",
+}
+
 # ===================================================================================================
 #  Les groupes, dans l'ordre où ils sont fusionnés
 # ===================================================================================================
@@ -1814,4 +2087,6 @@ MORCEAUX_JOURNAUX: Dict[str, str] = {
 #: vont à la fin. Cette liste doit rester APRÈS la définition de tous les groupes — placée avant,
 #: elle ne voit pas ceux qui la suivent, et la moitié du dictionnaire manquerait sans rien signaler.
 TOUS = [DESSIN_2D, QUANTIQUE, DOCKING, DYNAMIQUE, CRIBLAGE, DIVERS, FICHIERS,
-        REGLAGES_FIGURES, QTAIMMM, DERNIERS, PEINTS, JOURNAUX]
+        REGLAGES_FIGURES, QTAIMMM, DERNIERS, PEINTS, JOURNAUX, LOT57,
+        CRIBLAGE_DONNEES, CRIBLAGE_AIDES,
+        RAPPORT]

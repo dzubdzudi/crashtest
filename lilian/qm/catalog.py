@@ -15,6 +15,12 @@ choisit un niveau de théorie, pas pour un manuel : à quoi ça sert, et le piè
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
 
+def _tr(s):
+    """Traduit une PARTIE d'une raison construite mot à mot."""
+    from lilian.traduction import tr_texte
+    return tr_texte(str(s)) if s else s
+
+
 
 @dataclass(frozen=True)
 class Functional:
@@ -290,7 +296,9 @@ def available_after(selected, engine: str = "pyscf") -> List[Tuple[str, bool, st
         why = ""
         if not ok:
             holders = [kw.label for kw in KEYWORDS if key in kw.unlocks]
-            why = "demande " + " ou ".join(holders) if holders else ""
+            # Construite mot à mot, cette raison ne peut pas figurer entière dans un
+            # dictionnaire : les noms des mots-clés qui manquent changent à chaque fois.
+            why = (_tr("demande") + " " + (" %s " % _tr("ou")).join(holders)) if holders else ""
         if ok and engine == "xtb" and key in ("esp", "nmr", "uv", "qtaim"):
             ok, why = False, "indisponible en semi-empirique"
         out.append((label, ok, why))

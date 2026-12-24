@@ -182,6 +182,112 @@ INSPIRED: List[Tuple[str, str]] = [
 # ----------------------------------------------------------------------------- journal des versions
 CHANGELOG: List[Release] = [
     Release(
+        "0.50.0", "2026-12-24",
+        "Le rapport d'incident et le diagnostic des moteurs passent à l'anglais — c'est le premier "
+        "texte qu'on envoie quand quelque chose ne marche pas, souvent à quelqu'un qui ne parle "
+        "pas français",
+        added=[
+            "<b>Le rapport d'incident est traduit.</b> Il était resté entièrement français alors "
+            "que c'est précisément le texte qu'on colle dans un message pour demander de l'aide : "
+            "le laisser dans une seule langue revenait à demander à l'autre de deviner. "
+            "L'alignement des colonnes est refait APRÈS traduction, car les libellés portaient "
+            "leurs espaces dans le texte même et n'ont plus la même longueur une fois traduits.",
+            "<b>Le diagnostic des moteurs est traduit lui aussi</b> — c'est la partie du rapport "
+            "qui donne la réponse dans la moitié des cas : où Lilian cherche ses moteurs, "
+            "lesquels il trouve, et ce que contient le dossier.",
+            "<b>Des tests qui font marcher le logiciel</b>, et non qui relisent son code : un "
+            "calcul mené jusqu'au bout puis rouvert par un double-clic, un renommage par son "
+            "bouton, de vrais clics de souris dans la vue 3D, une figure choisie dans la liste, "
+            "les pixels du diagramme NCI. Chacun a été vérifié en REMETTANT le défaut en place, "
+            "pour s'assurer qu'il le voit encore — un test qui passe quoi qu'on fasse ne "
+            "garantit rien.",
+        ],
+        fixed=[
+            "<b>Deux messages de journal étaient soudés à leurs valeurs</b> par une f-string (la "
+            "reprise d'un criblage, l'échec d'un conformère en RMN) : le texte fixe et les "
+            "nombres ne faisaient qu'un, et rien ne pouvait être traduit sans être recollé de "
+            "travers.",
+            "<b>Un relevé de traduction faussé.</b> L'outil de vérification gardait une copie "
+            "vieillie de son détecteur, dont la liste de mots contenait « docking », « ligand » "
+            "et « transmittance » — des mots qui s'écrivent pareil en anglais. Il signalait donc "
+            "85 textes déjà traduits comme du travail restant, ce qui est le sens le plus "
+            "coûteux d'un relevé faux : celui qui fait chercher un défaut là où il n'y en a pas.",
+        ],
+    ),
+    Release(
+        "0.49.0", "2026-12-24",
+        "L'interface est anglaise DÈS LE PREMIER AFFICHAGE — elle s'affichait en français puis "
+        "basculait, et ce n'était pas un raté d'ici ou là mais le mécanisme même",
+        added=[
+            "<b>La traduction se fait à la SOURCE.</b> Les méthodes de Qt qui posent du texte — "
+            "les constructeurs compris, qui écrivent sans passer par <code>setText</code> — sont "
+            "enrobées une fois pour toutes, si bien qu'un texte français ne peut plus être posé. "
+            "Il n'y a donc plus rien à rattraper, et la repasse périodique a disparu.",
+            "<b>Un clic dans le vide abandonne la sélection en 3D</b>, quel que soit l'outil, et "
+            "changer d'outil aussi. L'outil « sélection » le faisait déjà, les autres non : on "
+            "cliquait à côté pour laisser tomber, et les atomes restaient surlignés — parfois "
+            "jusqu'au geste suivant, qui s'appliquait à eux. Maj reste l'exception, puisque c'est "
+            "le geste qui ajoute à une sélection.",
+            "<b>Un bouton « Renommer… » et un bouton « Rouvrir » sous la liste des résultats.</b> "
+            "F2 et le clic droit existaient, et c'est justement le problème : un raccourci qu'on "
+            "ne connaît pas et un menu qu'on n'ouvre pas sont invisibles. Au bout de dix calculs "
+            "nommés « xtb opt --gfn 2 », la liste n'aide plus à s'y retrouver — et c'est "
+            "précisément là qu'on cherche comment les renommer.",
+            "<b>Un seul texte pour lire TOUTES les figures du docking QTAIM/MM</b>, au lieu d'une "
+            "fiche par figure. Comparer deux cartes qu'on regarde côte à côte demandait d'ouvrir, "
+            "lire, fermer, changer de figure et rouvrir.",
+        ],
+        fixed=[
+            "<b>L'interface s'affichait en français, puis basculait en anglais.</b> Les fenêtres "
+            "étaient traduites à leur affichage, et une repasse toutes les neuf cents "
+            "millisecondes rattrapait ce qui avait été écrit depuis : une étiquette d'état, un "
+            "titre recalculé, une cellule remplie après coup. Tout texte posé après l'ouverture "
+            "apparaissait donc en français, restait ainsi jusqu'à une seconde, puis changeait. Sur "
+            "un panneau qui s'actualise en marchant, le texte vacillait en permanence. Repasser "
+            "plus souvent aurait été le même défaut, en plus rapide.",
+            "<b>Un morceau de traduction coupait des phrases sans rapport.</b> « contient » venait "
+            "du tableau des moteurs, et il transformait « le dossier existe mais ne contient pas "
+            "de fichier de résultat » en « ne <i>artifact holds</i> pas de fichier de résultat ». "
+            "Un morceau ne sait pas d'où vient le texte qu'il coupe : le texte d'interface ne se "
+            "traduit plus que sur correspondance EXACTE, de sorte qu'un texte inconnu — un chemin, "
+            "un nom de molécule, une valeur — traverse intact. Les morceaux restent pour les "
+            "lignes de journal, qui en ont besoin, et les plus généraux ont été retirés.",
+            "<b>Aucun calcul xtb ne pouvait être rouvert.</b> Seul PySCF écrivait "
+            "<code>result.json</code>, parce que son script de travail le produit lui-même. Tout "
+            "calcul xtb — la plus grande partie de ce qu'on lance, puisque GFN2 est le moteur "
+            "rapide — n'en laissait aucun, et la réouverture répondait que le calcul n'était "
+            "probablement pas allé à son terme. C'était faux, et c'est ce qui rendait le message "
+            "si déroutant. Le résultat est désormais écrit par tous les moteurs, sans ses grilles "
+            "volumiques, qui vivent déjà à côté en <code>.npy</code>.",
+            "<b>La fiche d'une figure montrait celle d'une autre.</b> La clé était déduite du RANG "
+            "de la ligne choisie ; or la liste commence par deux entrées interactives quand le "
+            "travail de figures existe, si bien que le rang était décalé de deux — et le décalage "
+            "dépendait de cette présence, ce qui le rendait intermittent. Cliquer sur « Carte de "
+            "densité » donnait la fiche de la troisième figure, et « personnaliser » ouvrait les "
+            "réglages d'une autre. La clé est maintenant rangée dans l'élément lui-même.",
+            "<b>Deux journaux à l'écran pendant un scan, et celui du bas restait à la fin.</b> Les "
+            "deux vues existent parce qu'on ne regarde pas au même endroit selon ce qu'on fait, "
+            "mais elles étaient affichées ensemble : le même texte deux fois, et deux cents pixels "
+            "pris sur la courbe. Elles reçoivent toujours toutes deux les lignes — basculer de "
+            "l'une à l'autre ne doit pas montrer un journal tronqué — mais une seule est visible à "
+            "la fois.",
+            "<b>Le quadrillage du diagramme NCI a été retiré.</b> On n'y relève pas de valeurs : "
+            "on y regarde la forme des pointes et leur couleur. Les traits traversaient un nuage "
+            "de plusieurs milliers de points dont beaucoup sont pâles, et s'y confondaient. Les "
+            "graduations restent, sous forme de courtes marques sur le cadre.",
+            "<b>Les onglets se cherchaient par leur libellé affiché.</b> "
+            "<code>tabText(i) == \"Résultats\"</code> ne pouvait marcher qu'en français, et rien "
+            "ne le disait : en anglais la recherche ne trouvait rien et la construction du panneau "
+            "quantique s'arrêtait net. Ils se repèrent par leur widget, qui ne change pas de nom "
+            "avec la langue.",
+            "<b>Ce qui restait en français</b> : les catalogues AIR et BIO et leurs sous-"
+            "catégories, « Structure verrouillée », les deux couples du scan, les flèches de "
+            "réaction, les noms de solvants, les notes des niveaux de calcul, les aides des blocs "
+            "de criblage, le tableau des moteurs, et les messages que les moteurs écrivent pendant "
+            "un calcul.",
+        ],
+    ),
+    Release(
         "0.48.0", "2026-12-23",
         "La version anglaise est en anglais — 884 textes y étaient restés en français, parce que "
         "le test ne regardait qu'une fenêtre sur dix",

@@ -15,6 +15,17 @@ from typing import Callable, Dict, List, Optional, Tuple
 
 from lilian.screen import blocks as B
 
+def _tr(s):
+    """Traduit un message de journal.
+
+    Le texte fixe est traduit d'un seul tenant, puis les valeurs y sont posées : un message
+    découpé en morceaux se fait recoller de travers dès qu'une langue n'a pas le même ordre de
+    mots, et c'est ainsi qu'on obtient des phrases qui ne veulent plus rien dire.
+    """
+    from lilian.traduction import tr_texte
+    return tr_texte(str(s)) if s else s
+
+
 Row = Dict[str, object]
 Log = Callable[[str], None]
 Progress = Callable[[float, str], None]
@@ -487,7 +498,8 @@ def run_chain(chain: List[Dict], workdir: Path, log: Log = lambda s: None,
         rows = state["rows"]
         start = int(state["done"])
         stats = state.get("stats", [])
-        log(f"reprise : {start} bloc(s) déjà faits, {len(alive(rows))} molécule(s) encore en course")
+        log(_tr("reprise : %d bloc(s) déjà faits, %d molécule(s) encore en course")
+            % (start, len(alive(rows))))
     else:
         p = chain[0].get("params") or {}
         try:

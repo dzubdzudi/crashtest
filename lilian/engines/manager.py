@@ -17,6 +17,17 @@ import urllib.request
 from pathlib import Path
 from typing import Callable, Dict, List, Optional
 
+def _tr(s):
+    """Traduit un libellé du diagnostic.
+
+    Le diagnostic va dans le rapport d'incident, c'est-à-dire dans le texte qu'on envoie à
+    quelqu'un pour qu'il aide. Les chemins et les noms de fichiers, eux, ne se traduisent pas :
+    ce sont des identifiants.
+    """
+    from lilian.traduction import tr_texte
+    return tr_texte(str(s)) if s else s
+
+
 IS_WIN = os.name == "nt"
 NO_WINDOW = 0x08000000 if IS_WIN else 0
 MAMBA_URL = ("https://github.com/mamba-org/micromamba-releases/releases/latest/download/"
@@ -415,32 +426,41 @@ def diagnostic() -> str:
     C'est le texte à copier-coller quand quelque chose manque : il dit où Lilian cherche, ce qu'il trouve, et ce qui
     est dans site-packages. Sans ça, un « ✘ » n'apprend rien.
     """
-    lines = [f"Lilian cherche ses moteurs dans : {root()}",
-             f"  dossier présent        : {'oui' if root().exists() else 'NON'}",
-             f"  environnement (env)    : {'oui' if env_dir().exists() else 'NON'}  -> {env_dir()}",
-             f"  python du moteur       : {python_exe() or 'ABSENT'}",
-             f"  moteurs embarqués      : {'oui' if is_bundled() else 'non (lancement depuis les sources ?)'}",
-             f"  LILIAN_ENGINES         : {os.environ.get('LILIAN_ENGINES', '(non défini)')}",
+    lines = [_tr("Lilian cherche ses moteurs dans :") + f" {root()}",
+             "  %-22s : %s" % (_tr("dossier présent"),
+                              _tr("oui") if root().exists() else _tr("NON")),
+             "  %-22s : %s  -> %s" % (_tr("environnement (env)"),
+                                      _tr("oui") if env_dir().exists() else _tr("NON"),
+                                      env_dir()),
+             "  %-22s : %s" % (_tr("python du moteur"), python_exe() or _tr("ABSENT")),
+             "  %-22s : %s" % (_tr("moteurs embarqués"), _tr("oui") if is_bundled()
+                              else _tr("non (lancement depuis les sources ?)")),
+             "  %-22s : %s" % ("LILIAN_ENGINES",
+                              os.environ.get("LILIAN_ENGINES", _tr("(non défini)"))),
              "",
-             "Exécutables attendus :",
-             f"  xtb   : {xtb_exe() or 'ABSENT'}",
-             f"  vina  : {vina_exe() or 'ABSENT'}   (cherché dans {root() / 'vina'})",
-             f"  smina : {smina_exe() or 'ABSENT'}",
+             _tr("Exécutables attendus :"),
+             f"  xtb   : {xtb_exe() or _tr('ABSENT')}",
+             f"  vina  : {vina_exe() or _tr('ABSENT')}   "
+             + _tr("(cherché dans %s)") % (root() / "vina"),
+             f"  smina : {smina_exe() or _tr('ABSENT')}",
              ""]
-    for label, d in (("Contenu de engines/", root()), ("Contenu de engines/env/", env_dir()),
-                     ("Contenu de engines/vina/", root() / "vina"),
-                     ("Exécutables de env/Library/bin/", env_dir() / "Library" / "bin")):
+    # Le libellé est traduit À L'ENTRÉE de la boucle : il est ensuite collé à d'autres morceaux
+    # (« : dossier absent », « (12 entrées) : »), et une fois collé il ne correspond plus à rien.
+    for label, d in ((_tr("Contenu de engines/"), root()),
+                     (_tr("Contenu de engines/env/"), env_dir()),
+                     (_tr("Contenu de engines/vina/"), root() / "vina"),
+                     (_tr("Exécutables de env/Library/bin/"), env_dir() / "Library" / "bin")):
         if not d.exists():
-            lines.append(f"{label} : dossier absent")
+            lines.append(f"{label} : " + _tr("dossier absent"))
             continue
         try:
             names = sorted(p.name for p in d.iterdir())
         except OSError as e:
-            lines.append(f"{label} : illisible ({e})")
+            lines.append(f"{label} : " + _tr("illisible (%s)") % e)
             continue
         if label.startswith("Exécutables"):
             names = [n for n in names if n.lower().endswith(".exe")] or names
-        lines.append(f"{label} ({len(names)} entrées) : " + ", ".join(names[:60]) +
+        lines.append(f"{label} " + _tr("(%d entrées) :") % len(names) + " " + ", ".join(names[:60]) +
                      (" …" if len(names) > 60 else ""))
     site = None
     for cand in (env_dir() / "Lib" / "site-packages",):
@@ -451,7 +471,8 @@ def diagnostic() -> str:
             site = Path(cand)
     lines.append("")
     if site is None:
-        lines.append("site-packages : INTROUVABLE (l'environnement n'a pas été construit)")
+        lines.append("site-packages : "
+                     + _tr("INTROUVABLE (l'environnement n'a pas été construit)"))
     else:
         try:
             pkgs = sorted(p.name for p in site.iterdir() if not p.name.endswith((".dist-info", ".pth")))
@@ -465,9 +486,9 @@ def diagnostic() -> str:
         lines.append("--- BUILD_REPORT.txt (écrit à la compilation) ---")
         lines.append(rep.read_text(encoding="utf-8", errors="replace")[:6000])
     else:
-        lines.append("BUILD_REPORT.txt ABSENT du dossier des moteurs : la construction des moteurs n'est pas allée "
+        lines.append(_tr("BUILD_REPORT.txt ABSENT du dossier des moteurs : la construction des moteurs n'est pas allée "
                      "jusqu'au bout, ou le fichier n'a pas été copié dans l'installeur. "
-                     "Regarde l'artefact « Lilian-build-logs » de la compilation GitHub.")
+                     "Regarde l'artefact « Lilian-build-logs » de la compilation GitHub."))
     return "\n".join(lines)
 
 

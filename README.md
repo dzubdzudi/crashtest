@@ -11,46 +11,43 @@ eux par fichiers. Deux d'entre eux — smina et Open Babel — sont sous GPL-2.0
 donc joindre leur licence et proposer leur source. Une installation **sans aucun composant sous GPL** est possible
 (`paquets_a_installer(sans_gpl=True)`), au prix du docking des métalloprotéines.
 
-## État : étape 56 — la version anglaise est en anglais
+## État : étape 57 — l'anglais DÈS LE PREMIER AFFICHAGE
 
-**884 textes étaient restés en français**, et la raison tient en une phrase : le test de traduction
-ouvrait la fenêtre principale, parcourait les widgets **visibles**, et s'arrêtait là. Un onglet non
-sélectionné, un panneau jamais ouvert, une info-bulle : jamais examinés. C'est exactement là que
-tout le français s'était accumulé — le dock QTAIM/MM presque entier, le calcul quantique, la
-dynamique, le criblage, les catalogues du dessin 2D, l'onglet Info et les moteurs.
+L'interface s'affichait en français, puis basculait en anglais. Ce n'était pas un raté d'ici ou là :
+c'était le mécanisme. Les fenêtres étaient traduites à leur affichage, et une repasse toutes les
+neuf cents millisecondes rattrapait ce qui avait été écrit depuis — une étiquette d'état, un titre
+recalculé, une cellule remplie après coup. Tout texte posé après l'ouverture apparaissait donc en
+français, restait ainsi jusqu'à une seconde, puis changeait. Sur un panneau qui s'actualise en
+marchant, le texte vacillait en permanence.
 
-**Trois familles de textes échappent au parcours des widgets**, et chacune a maintenant son filet.
-Le texte **peint** (`drawText`) n'est le texte d'aucun widget : il est tracé à chaque repeinture, et
-c'est là que vivaient « Transmittance » et « Nombre d'onde ». Les **chaînes de format** (« %d poses
-retenues ») produisent un texte différent à chaque appel : seul le format peut figurer dans un
-dictionnaire, il est donc traduit avant d'être rempli. Les **messages de journal**, écrits depuis
-une centaine d'endroits dans `screen/`, `dock/`, `qm/` et `nmr/`, convergent vers les puits de
-journal de l'interface, où ils sont traduits d'un seul endroit : le prochain message ajouté suivra
-le même chemin.
+Repasser plus souvent aurait été le même défaut, en plus rapide. **La traduction se fait maintenant
+à la source** : les méthodes de Qt qui posent du texte — les constructeurs compris, qui écrivent
+sans passer par `setText` — sont enrobées une fois pour toutes, de sorte qu'un texte français ne
+peut plus être posé. Il n'y a donc rien à rattraper, et la repasse a disparu. Les tests du lot
+n'appellent aucune fonction de traduction : c'est précisément ce qu'ils vérifient.
 
-Trois **scanners** ont fait le relevé, et sont devenus les tests du lot : un texte français ajouté
-demain les fera échouer.
+**Un morceau de traduction coupait des phrases sans rapport.** « contient » venait du tableau des
+moteurs et transformait « le dossier existe mais ne contient pas de fichier de résultat » en « ne
+*artifact holds* pas de fichier de résultat ». Un morceau ne sait pas d'où vient le texte qu'il
+coupe : le texte d'interface ne se traduit plus que sur correspondance **exacte**, si bien qu'un
+chemin, un nom de molécule ou une valeur traverse intact. Les morceaux restent pour les lignes de
+journal, qui en ont besoin.
 
-**Versions affichées.** RDKit, PySide6, NumPy et SciPy montraient « ? » : `versions()` n'interrogeait
-que le python des **moteurs**, où aucun de ces paquets ne se trouve — ce sont ceux de l'application.
-Ils se lisent maintenant dans le processus même de Lilian, sans sous-processus, donc instantanément
-et même quand les moteurs ne sont pas construits. Le journal des versions a quitté l'onglet Info.
+**Aucun calcul xtb ne pouvait être rouvert.** Seul PySCF écrivait `result.json`, parce que son
+script de travail le produit lui-même ; tout calcul xtb n'en laissait aucun, et la réouverture
+répondait que le calcul n'était probablement pas allé à son terme — ce qui était faux. Tous les
+moteurs écrivent maintenant leur résultat.
 
-**La figure NCI manquait sans laisser de trace.** Elle était la seule gardée par un
-`if "nci" in want:` écrit à la main plutôt que par le garde-fou commun. Cette liste vaut `None`
-quand on demande *toutes* les figures : l'erreur survenait avant le try/except qui consigne les
-échecs, le processus mourait, et rien n'était inscrit. Le fond du diagramme n'est plus teinté en
-bleu, vert et rouge : la couleur des points dit déjà la même chose, et le fond blanc est celui des
-figures publiées.
+**La fiche d'une figure montrait celle d'une autre** : la clé était déduite du rang de la ligne, et
+la liste commence par deux entrées interactives quand le travail de figures existe. Le texte des
+neuf figures tient désormais en un seul bloc.
 
-**Autres corrections** : le double-clic sur un résultat le rouvre vraiment (deux défauts — un garde
-sur le code de reproductibilité, et les deux signaux qui partaient, le second défaisant le premier) ;
-renommer un résultat ne faisait rien et le supprimer plantait, les deux lisant un dictionnaire comme
-un identifiant ; le docking QTAIM/MM apparaît dans « Results » et sa galerie se relit depuis le
-disque ; l'optimisation 3D relaxe en MMFF94 **en place** au lieu de replonger la molécule depuis le
-dessin 2D, et dit ce qu'elle a fait ; les graduations du scan suivent l'étendue balayée ; le journal
-du scan se referme à la fin ; quitter sans enregistrer ne demande plus qu'un clic ; un texte indenté
-est enfin traduit.
+**Autres corrections** : un clic dans le vide abandonne la sélection en 3D, et changer d'outil
+aussi ; un bouton « Renommer… » et un bouton « Rouvrir » sous la liste des résultats ; un seul
+journal à l'écran pendant un scan, et aucun à la fin ; le quadrillage du diagramme NCI retiré ; les
+onglets repérés par leur widget et non par leur libellé ; et tout ce qui restait en français —
+catalogues AIR et BIO, « Structure verrouillée », les couples du scan, les flèches, les solvants,
+les niveaux de calcul, les blocs de criblage, le tableau des moteurs, les messages des moteurs.
 
 - **3D** : outils en icônes (navigation, crayon, gomme, sélection de zone, déplacement, mesure — inspirés d'Avogadro 2),
   sphère armillaire à 3 anneaux + bouton Auto, liaisons en cylindres, focus automatique, Relax global (conformères

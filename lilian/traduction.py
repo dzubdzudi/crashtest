@@ -95,6 +95,33 @@ def _ponctuation_anglaise(fin: str) -> str:
 MORCEAUX: Dict[str, str] = {}
 
 
+def tr_texte(s: Optional[str]) -> Optional[str]:
+    """Traduit un texte d'interface, sur correspondance EXACTE seulement.
+
+    C'est le traducteur employé pour tout ce qui est posé dans un widget. Il ne touche JAMAIS aux
+    morceaux : un texte qu'il ne connaît pas traverse intact. Un chemin de fichier, un nom de
+    molécule, une valeur mesurée ne risquent donc rien.
+
+    `tr_riche`, lui, traduit aussi les morceaux connus d'un texte composé. C'est indispensable pour
+    les lignes de journal, dont le texte entier ne peut pas figurer dans un dictionnaire — mais
+    appliqué à tout ce qui passe, cela produit des phrases hachées : le morceau « contient », venu
+    du tableau des moteurs, transformait « le dossier existe mais ne contient pas de fichier de
+    résultat » en « ne artifact holds pas de fichier de résultat ». Un morceau ne sait pas d'où
+    vient le texte qu'il coupe.
+    """
+    if not s or i18n.lang() != "en":
+        return s
+    direct = tr(s)
+    if direct != s:
+        return direct
+    if "\n" in s:
+        lignes = [tr(l) for l in s.split("\n")]
+        joint = "\n".join(lignes)
+        if joint != s:
+            return joint
+    return s
+
+
 def tr_riche(s: Optional[str]) -> Optional[str]:
     """Comme `tr`, mais traduit aussi les morceaux connus d'un texte composé.
 
@@ -390,20 +417,22 @@ def installer(app) -> None:
     _FILTRE = Filtre()
     app.installEventFilter(_FILTRE)
 
-    # UNE REPASSE PÉRIODIQUE, parce que l'interface se réécrit en marchant.
+    # LA TRADUCTION SE FAIT À LA SOURCE : les méthodes de Qt qui posent du texte sont enrobées, si
+    # bien qu'un texte français ne peut plus être posé. Le filtre ci-dessus ne sert plus qu'au
+    # changement de langue en cours de route, où les widgets déjà bâtis doivent être repris.
+    from lilian import traduction_source
+    traduction_source.poser()
+
+    # LA REPASSE PÉRIODIQUE A ÉTÉ RETIRÉE, et c'est le fond de la correction.
     #
-    # Traduire à l'affichage ne suffit pas : une étiquette d'état, un titre de groupe recalculé, le
-    # contenu d'un tableau rempli après coup sont écrits en français APRÈS que la fenêtre s'est
-    # montrée, et reviennent donc en français. Une repasse toutes les six cents millisecondes sur la
-    # seule fenêtre active les rattrape. Mesuré : moins d'une milliseconde par passage sur la
-    # fenêtre principale complète, soit un coût invisible — et l'on ne touche qu'à la fenêtre
-    # active, jamais à toutes.
-    global _MINUTERIE
-    from PySide6.QtCore import QTimer
-    _MINUTERIE = QTimer()
-    _MINUTERIE.setInterval(900)
-    _MINUTERIE.timeout.connect(lambda: _repasser(app))
-    _MINUTERIE.start()
+    # Elle repassait toutes les neuf cents millisecondes sur la fenêtre active pour rattraper ce qui
+    # avait été écrit depuis l'affichage — une étiquette d'état, un titre recalculé, une cellule
+    # remplie après coup. Mais rattraper, c'est laisser le texte français s'afficher d'abord : on
+    # voyait donc le français, puis le basculement, jusqu'à une seconde plus tard. Sur un panneau
+    # qui s'actualise en marchant, le texte vacillait en permanence.
+    #
+    # Repasser plus souvent aurait été le même défaut, plus rapide. L'enrobage ci-dessus empêche le
+    # texte français d'être posé, de sorte qu'il n'y a plus rien à rattraper.
 
 
 def _repasser(app) -> None:

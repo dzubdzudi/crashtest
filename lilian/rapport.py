@@ -23,6 +23,33 @@ from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Optional
 
+def _tr(s):
+    """Traduit un libellé du rapport.
+
+    Le rapport est fait pour être COLLÉ dans un message, souvent lu par quelqu'un qui ne parle pas
+    français : c'est le premier texte qu'on envoie quand quelque chose ne marche pas, et le laisser
+    en français revenait à demander à l'autre de deviner.
+    """
+    from lilian.traduction import tr_texte
+    return tr_texte(str(s)) if s else s
+
+
+def _ligne(libelle: str, valeur) -> str:
+    """Une ligne « libellé : valeur », alignée APRÈS traduction.
+
+    Les libellés portaient leurs espaces d'alignement dans le texte même (« système          : »).
+    Traduits, ils n'ont plus la même longueur et la colonne se disloque — un rapport mal aligné se
+    lit mal, et c'est le seul texte que lira celui qui dépanne.
+    """
+    return "%-17s: %s" % (_tr(libelle), valeur)
+
+
+def _titre(nom: str, large: int = 78) -> str:
+    """Un en-tête de section, traduit puis complété de tirets jusqu'à la même largeur."""
+    tete = _tr(nom) + " "
+    return tete + "-" * max(3, large - len(tete))
+
+
 #: Combien de lignes de fin on garde de chaque journal. La panne est à la fin, jamais au début, et
 #: un journal entier rendrait le rapport incollable.
 LIGNES_JOURNAL = 60
@@ -57,7 +84,7 @@ def _versions_python() -> List[str]:
                 v = v2
             out.append("%-16s : %s" % (nom, v or "(version inconnue)"))
         except Exception:
-            out.append("%-16s : absent" % nom)
+            out.append(_ligne(nom, _tr("absent")))
     return out
 
 
@@ -85,85 +112,90 @@ def rapport_incident(trace: str = "", dernier: Optional[Dict] = None,
     a = o.append
 
     a("=" * 78)
-    a("RAPPORT D'INCIDENT LILIAN")
+    a(_tr("RAPPORT D'INCIDENT LILIAN"))
     a("=" * 78)
-    a("date             : " + datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
-    a("version          : " + str(getattr(lilian, "__version__", "?")))
-    a("compilé (gelé)   : " + ("oui" if getattr(sys, "frozen", False) else "non (sources)"))
+    a(_ligne("date", datetime.now().strftime("%Y-%m-%d %H:%M:%S")))
+    a(_ligne("version", str(getattr(lilian, "__version__", "?"))))
+    a(_ligne("compilé (gelé)", _tr("oui") if getattr(sys, "frozen", False)
+             else _tr("non (sources)")))
     a("")
-    a("--- MACHINE " + "-" * 66)
-    a("système          : %s %s" % (platform.system(), platform.release()))
-    a("version détaillée: " + platform.version())
-    a("architecture     : " + platform.machine())
-    a("processeurs      : " + str(os.cpu_count() or "?"))
+    a(_titre("--- MACHINE"))
+    a(_ligne("système", "%s %s" % (platform.system(), platform.release())))
+    a(_ligne("version détaillée", platform.version()))
+    a(_ligne("architecture", platform.machine()))
+    a(_ligne("processeurs", str(os.cpu_count() or "?")))
     a("")
-    a("--- BIBLIOTHÈQUES " + "-" * 60)
+    a(_titre("--- BIBLIOTHÈQUES"))
     o.extend(_versions_python())
     a("")
 
     # --- langue et réglages d'affichage -------------------------------------------------------
     try:
         from lilian import i18n
-        a("--- RÉGLAGES " + "-" * 65)
-        a("langue           : " + str(i18n.lang()))
+        a(_titre("--- RÉGLAGES"))
+        a(_ligne("langue", str(i18n.lang())))
     except Exception:
         pass
     d = dossier_reglages()
     if d is not None:
-        a("dossier réglages : " + d.name + "  (sous le dossier d'application de l'utilisateur)")
+        # Les deux espaces de séparation restent HORS du texte traduit : des espaces en tête d'une
+        # chaîne se perdent au premier copier-coller d'un dictionnaire, et la traduction cesse
+        # alors de correspondre sans que rien ne le signale.
+        a(_ligne("dossier réglages",
+                 d.name + "  " + _tr("(sous le dossier d'application de l'utilisateur)")))
     a("")
 
     # --- dernier calcul -------------------------------------------------------------------------
-    a("--- DERNIER CALCUL " + "-" * 59)
+    a(_titre("--- DERNIER CALCUL"))
     if not dernier:
-        a("(aucun calcul lancé dans cette session, ou le panneau ne l'a pas transmis)")
+        a(_tr("(aucun calcul lancé dans cette session, ou le panneau ne l'a pas transmis)"))
     else:
         for cle in ("engine", "level", "task", "solvent", "charge", "mult", "cores", "code"):
             if cle in dernier and dernier[cle] not in (None, ""):
-                a("%-16s : %s" % (cle, dernier[cle]))
+                a(_ligne(cle, dernier[cle]))
         # LE DOSSIER PAR SON NOM, PAS PAR SON CHEMIN. Un rapport se colle dans un message public, et
         # le chemin complet dit où quelqu'un range ses affaires sans rien apprendre sur la panne.
         if dernier.get("dir"):
-            a("%-16s : %s" % ("dossier", Path(str(dernier["dir"])).name))
+            a(_ligne("dossier", Path(str(dernier["dir"])).name))
         autres = {k: v for k, v in dernier.items()
                   if k not in ("engine", "level", "task", "solvent", "charge", "mult", "cores",
                                "code", "dir")}
         if autres:
-            a("autres réglages  : " + ", ".join("%s=%s" % (k, _court(v))
-                                                for k, v in sorted(autres.items())))
+            a(_ligne("autres réglages", ", ".join("%s=%s" % (k, _court(v))
+                                                  for k, v in sorted(autres.items()))))
     a("")
 
     # --- trace ------------------------------------------------------------------------------------
     if trace:
-        a("--- TRACE PYTHON " + "-" * 61)
+        a(_titre("--- TRACE PYTHON"))
         a(trace.rstrip())
         a("")
 
     # --- journaux -----------------------------------------------------------------------------------
     if journal:
-        a("--- FIN DU JOURNAL DU CALCUL " + "-" * 49)
+        a(_titre("--- FIN DU JOURNAL DU CALCUL"))
         a(journal.rstrip())
         a("")
     if d is not None:
-        a("--- FIN DE erreurs.log " + "-" * 55)
+        a(_titre("--- FIN DE erreurs.log"))
         a(_fin(d / "erreurs.log"))
         a("")
 
     # --- moteurs --------------------------------------------------------------------------------------
     if moteurs:
-        a("--- MOTEURS " + "-" * 66)
+        a(_titre("--- MOTEURS"))
         try:
             from lilian.engines import manager
-            a("état : " + ", ".join("%s=%s" % (k, "oui" if v else "NON")
-                                    for k, v in sorted(manager.status().items())))
+            a(_tr("état :") + " " + ", ".join("%s=%s" % (k, _tr("oui") if v else _tr("NON"))
+                                              for k, v in sorted(manager.status().items())))
             a("")
             a(manager.diagnostic())
         except Exception as e:
-            a("diagnostic des moteurs impossible : %s" % e)
+            a(_tr("diagnostic des moteurs impossible : %s") % e)
         a("")
 
     a("=" * 78)
-    a("Fin du rapport. Il ne contient aucun chemin de fichier personnel, seulement des noms.")
+    a(_tr("Fin du rapport. Il ne contient aucun chemin de fichier personnel, seulement des noms."))
     a("=" * 78)
     return "\n".join(o)
 

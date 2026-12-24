@@ -26,8 +26,12 @@ from lilian.qm import qtaim
 def _tr(s: str) -> str:
     """Traduit un texte PEINT. Le parcours des widgets ne voit pas `drawText` :
     ce texte n'est le texte d'aucun widget, il est tracé à chaque repeinture."""
-    from lilian.traduction import tr_riche
-    return tr_riche(s) or s
+    # `tr_texte` et non `tr_riche` : la correspondance est EXACTE, donc un texte inconnu traverse
+    # intact. `tr_riche` traduit aussi les morceaux connus, ce qui est juste pour une ligne de
+    # journal et dangereux ailleurs — le morceau « contient » a transformé « ne contient pas de
+    # fichier de résultat » en « ne artifact holds pas de fichier de résultat ».
+    from lilian.traduction import tr_texte
+    return tr_texte(s) or s
 
 
 BG = QColor(255, 255, 255)
@@ -1732,17 +1736,26 @@ def nci_diagram(data: Dict, path: str, scale: float = 1.0,
         p.setBrush(Qt.NoBrush)
         p.setPen(QPen(INK, 1.2))
     p.drawRect(rect)
+    # PAS DE QUADRILLAGE DERRIÈRE LE NUAGE.
+    #
+    # Le diagramme NCI ne se lit pas en relevant des valeurs : on y regarde la FORME des pointes et
+    # leur couleur, c'est-à-dire où elles tombent sur l'axe du signe de λ₂. Un quadrillage ne sert
+    # donc à rien ici, et il traverse un nuage de plusieurs milliers de points dont beaucoup sont
+    # pâles : les traits se confondent avec les données. Les graduations restent — ce sont elles
+    # qui portent l'échelle — mais sous la forme de courtes marques sur le cadre, qui ne recouvrent
+    # rien.
+    MARQUE = 5.0
     for v in np.linspace(-xm, xm, 9):
         sx = rect.left() + (v + xm) / (2 * xm) * rect.width()
-        p.setPen(QPen(QColor(228, 232, 240), 1.0))
-        p.drawLine(QPointF(sx, rect.top()), QPointF(sx, rect.bottom()))
+        p.setPen(QPen(QColor(150, 156, 170), 1.0))
+        p.drawLine(QPointF(sx, rect.bottom()), QPointF(sx, rect.bottom() - MARQUE))
         p.setPen(QPen(QColor(110, 116, 130)))
         p.setFont(_font(9))
         p.drawText(QRectF(sx - 34, rect.bottom() + 4, 68, 14), Qt.AlignCenter, "%+.3f" % v)
     for v in np.linspace(0, ym, 5):
         sy = rect.bottom() - v / ym * rect.height()
-        p.setPen(QPen(QColor(228, 232, 240), 1.0))
-        p.drawLine(QPointF(rect.left(), sy), QPointF(rect.right(), sy))
+        p.setPen(QPen(QColor(150, 156, 170), 1.0))
+        p.drawLine(QPointF(rect.left(), sy), QPointF(rect.left() + MARQUE, sy))
         p.setPen(QPen(QColor(110, 116, 130)))
         p.drawText(QRectF(rect.left() - 46, sy - 8, 40, 16), Qt.AlignRight | Qt.AlignVCenter,
                    "%.1f" % v)
