@@ -24,6 +24,16 @@ from typing import Dict, List, Optional, Tuple
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QFileDialog, QHBoxLayout, QHeaderView, QLabel, QMessageBox,
                                QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
+def _tr(s):
+    """Traduit un MODÈLE de texte avant que ses valeurs n'y entrent.
+
+    Formaté d'abord, un message ne correspond plus à aucune entrée du dictionnaire et reste dans
+    sa langue d'origine. C'est ainsi qu'une interface se retrouve à moitié traduite sans que rien
+    ne le signale.
+    """
+    from lilian.traduction import tr_texte
+    return tr_texte(str(s)) if s else s
+
 
 #: (motif, nom affiché, à quoi ça sert). Le premier motif qui correspond gagne, donc les plus
 #: précis d'abord. Un fichier qu'aucun motif ne décrit est tout de même listé : mieux vaut un nom
@@ -240,7 +250,7 @@ def ecrire_resume(dossier, record: Dict, res: Optional[Dict] = None) -> Optional
         for k in sorted(p):
             lignes.append("%-*s : %s" % (largeur, k, _court(p[k])))
     else:
-        lignes.append("— aucun réglage enregistré avec ce résultat")
+        lignes.append(_tr("— aucun réglage enregistré avec ce résultat"))
     resume = record.get("summary") or res.get("summary") or {}
     if isinstance(resume, dict) and resume:
         lignes += ["", "RÉSULTATS PRINCIPAUX", "-" * 64]
@@ -362,7 +372,7 @@ class PanneauFichiers(QWidget):
         if f is None:
             QMessageBox.information(self, "Files", "Choisis d'abord un fichier dans la liste.")
             return
-        dest, _x = QFileDialog.getSaveFileName(self, "Enregistrer", f.name, "Tous les fichiers (*)")
+        dest, _x = QFileDialog.getSaveFileName(self, "Enregistrer", f.name, _tr("Tous les fichiers (*)"))
         if not dest:
             return
         try:
@@ -374,7 +384,7 @@ class PanneauFichiers(QWidget):
         if self.dossier is None:
             return
         nom = (self.record.get("title") or self.dossier.name).replace(" ", "_")
-        dest, _x = QFileDialog.getSaveFileName(self, "Tout enregistrer", "%s.zip" % nom,
+        dest, _x = QFileDialog.getSaveFileName(self, _tr("Tout enregistrer"), "%s.zip" % nom,
                                                "Archive (*.zip)")
         if not dest:
             return
@@ -385,7 +395,7 @@ class PanneauFichiers(QWidget):
         except Exception as e:
             QMessageBox.warning(self, "Files", "L'archive n'a pas pu être écrite :\n%s" % e)
             return
-        QMessageBox.information(self, "Files", "Archive écrite :\n%s" % dest)
+        QMessageBox.information(self, "Files", _tr("Archive écrite :\n%s") % dest)
 
     def _ouvrir_dossier(self):
         if self.dossier is None or not self.dossier.exists():
@@ -411,7 +421,7 @@ def ouvrir_fenetre(parent, dossier, record=None, res=None, titre: str = "Files")
     d = str(dossier or "")
     if not d or not _P(d).exists():
         QMessageBox.information(parent, titre,
-                                "Aucun dossier de résultats : lance d'abord un calcul.")
+                                _tr("Aucun dossier de résultats : lance d'abord un calcul."))
         return None
     fen = QWidget(parent, Qt.Window)
     fen.setWindowTitle(titre)

@@ -309,7 +309,7 @@ class View3D(QWidget):
         self._size_group = QActionGroup(self)
         self._size_actions = []
         for n in range(4):
-            a = sz.addAction(f"{n}" + (" (masquée)" if n == 0 else ""))
+            a = sz.addAction(f"{n}" + (_tr(" (masquée)") if n == 0 else ""))
             a.setCheckable(True)
             a.setChecked(n == self.gizmo.size)
             a.triggered.connect(lambda _=False, n=n: self._menu_size(n))
@@ -828,7 +828,7 @@ class View3D(QWidget):
                                     "Aucune surface affichée : lance d'abord un calcul d'orbitales, de "
                                     "Fukui ou de carte ESP.")
             return
-        path, _ = QFileDialog.getSaveFileName(self, "Enregistrer les surfaces", "surfaces.glb",
+        path, _ = QFileDialog.getSaveFileName(self, _tr("Enregistrer les surfaces"), "surfaces.glb",
                                               "glTF binaire (*.glb)")
         if not path:
             return
@@ -848,7 +848,7 @@ class View3D(QWidget):
             QMessageBox.warning(self, "Surfaces 3D", "Écriture impossible : %s" % e)
             return
         QMessageBox.information(self, "Surfaces 3D",
-                                "%d triangles écrits dans :\n%s" % (n, path))
+                                _tr("%d triangles écrits dans :\n%s") % (n, path))
 
     def _element_chosen(self, text: str):
         """Dernière entrée de la liste : ouvrir le tableau périodique au lieu de choisir un élément."""
@@ -888,7 +888,8 @@ class View3D(QWidget):
         if self.on_palette:
             self.on_palette(E.palette_name)
         self.update()
-        self.say("Couleurs d'origine rétablies" + (" (%d atome(s) remis)" % n if n else ""))
+        self.say(_tr("Couleurs d'origine rétablies")
+                 + (_tr(" (%d atome(s) remis)") % n if n else ""))
 
     def _set_palette(self, name: str):
         E.set_palette(name)
@@ -1107,10 +1108,10 @@ class View3D(QWidget):
         self.b_render.setText("GPU" if ok else "CPU")
         self.b_render.setStyleSheet("QToolButton#txt{color:%s;font-weight:bold}"
                                     % ("#2e9e45" if ok else "#C0392B"))
-        self.b_render.setToolTip(("Surfaces dessinées par la carte graphique." if ok else
-                                  "Surfaces dessinées par le PROCESSEUR : %s"
-                                  % (gl_lobes.LAST_ERROR or "carte graphique indisponible"))
-                                 + " Cliquer pour le diagnostic complet.")
+        self.b_render.setToolTip((_tr("Surfaces dessinées par la carte graphique.") if ok else
+                                  _tr("Surfaces dessinées par le PROCESSEUR : %s")
+                                  % (gl_lobes.LAST_ERROR or _tr("carte graphique indisponible")))
+                                 + _tr(" Cliquer pour le diagnostic complet."))
 
     def _render_timing(self) -> str:
         """Mesure, ici et maintenant, le temps d'une image de surface — en mouvement et à l'arrêt.
@@ -1151,9 +1152,9 @@ class View3D(QWidget):
                 ts.append(_t.perf_counter() - t0)
                 p2.end()
             ms = sorted(ts)[len(ts) // 2] * 1000.0
-            out.append("  %s : %6.1f ms par image  (%.0f images/s)" % (label, ms, 1000.0 / max(ms, 0.01)))
+            out.append(_tr("  %s : %6.1f ms par image  (%.0f images/s)") % (label, ms, 1000.0 / max(ms, 0.01)))
         self._lobe_cache, self._interacting = keep_cache, keep_inter
-        out.append("  (l'image à l'arrêt n'est calculée qu'une fois : elle est ensuite gardée en mémoire)")
+        out.append(_tr("  (l'image à l'arrêt n'est calculée qu'une fois : elle est ensuite gardée en mémoire)"))
         return "\n".join(out)
 
     def _gpu_report(self):
@@ -1173,9 +1174,9 @@ class View3D(QWidget):
         txt.setReadOnly(True)
         txt.setFont(QFont("Consolas", 9))
         txt.setPlainText(gl_lobes.report() + "\n" + self._render_timing()
-                         + "\n\nLes orbitales, les fonctions de Fukui, les cartes ESP et les densités sont"
+                         + _tr("\n\nLes orbitales, les fonctions de Fukui, les cartes ESP et les densités sont"
                            " concernées.\nLe rendu par le processeur donne exactement la même image, mais"
-                           " beaucoup plus lentement.")
+                           " beaucoup plus lentement."))
         v.addWidget(txt, 1)
         b_copy = QPushButton("Copier tout le texte")
         b_copy.clicked.connect(lambda: QGuiApplication.clipboard().setText(txt.toPlainText()))

@@ -431,7 +431,7 @@ class MdWindow(QDialog):
 
     # ------------------------------------------------------------------ entrées
     def _browse_pdb(self):
-        f, _ = QFileDialog.getOpenFileName(self, "Complexe", "", "PDB (*.pdb *.PDB);;Tous (*)")
+        f, _ = QFileDialog.getOpenFileName(self, "Complexe", "", _tr("PDB (*.pdb *.PDB);;Tous (*)"))
         if f:
             self.pdb.setText(f)
 
@@ -441,7 +441,7 @@ class MdWindow(QDialog):
             self.out.setText(d)
 
     def _browse_lig(self):
-        f, _ = QFileDialog.getOpenFileName(self, "Ligand", "", "Molécules (*.sdf *.mol *.mol2);;Tous (*)")
+        f, _ = QFileDialog.getOpenFileName(self, "Ligand", "", _tr("Molécules (*.sdf *.mol *.mol2);;Tous (*)"))
         if f:
             self.lig.setText(f)
 
@@ -471,9 +471,9 @@ class MdWindow(QDialog):
             return
         if not Path(src).exists():
             from lilian.dock import fetch
-            self.summary.setText("« %s » : appuie sur « Télécharger » pour récupérer la structure."
+            self.summary.setText(_tr("« %s » : appuie sur « Télécharger » pour récupérer la structure.")
                                  % src if fetch.looks_like_code(src) else
-                                 "Fichier introuvable : %s" % src)
+                                 _tr("Fichier introuvable : %s") % src)
             self._refresh_buttons()
             return
         try:
@@ -504,11 +504,11 @@ class MdWindow(QDialog):
             return
         self.lig_choice.blockSignals(True)
         self.lig_choice.clear()
-        self.lig_choice.addItem("Automatique → %s (%d atomes lourds)"
+        self.lig_choice.addItem(_tr("Automatique → %s (%d atomes lourds)")
                                 % (chosen[0], sum(1 for a in self.detected_ligand["atoms"]
                                                   if a["el"] != "H")), "")
         for key, g in pdbio.het_groups(atoms).items():
-            self.lig_choice.addItem("%s %s%s (%d atomes)" % (key[0], key[1], key[2], len(g)),
+            self.lig_choice.addItem(_tr("%s %s%s (%d atomes)") % (key[0], key[1], key[2], len(g)),
                                     "%s|%s|%s" % key)
         self.lig_choice.blockSignals(False)
 
@@ -553,7 +553,7 @@ class MdWindow(QDialog):
         self.on_log("\n--- environnement ---\n" + "\n".join(lines))
         manquants = [n for n in ("openmm", "pdbfixer") if not st.get(n)]
         if not st.get("lxml"):
-            manquants.append("lxml (nécessaire au ligand)")
+            manquants.append(_tr("lxml (nécessaire au ligand)"))
         if manquants:
             QMessageBox.warning(self, "Environnement",
                                 "Il manque : %s.\n\nReconstruis les moteurs depuis « Info → Moteurs »." % ", ".join(manquants))
@@ -729,7 +729,7 @@ class MdWindow(QDialog):
             return
         s = self.collect(stage)
         if not s.pdb or not Path(s.pdb).exists():
-            QMessageBox.information(self, "Dynamique", "Choisis un complexe .pdb qui existe.")
+            QMessageBox.information(self, _tr("Dynamique"), "Choisis un complexe .pdb qui existe.")
             return
         if stage in ("analysis", "mmgbsa") and "production" not in self.done_stages:
             QMessageBox.information(

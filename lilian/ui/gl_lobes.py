@@ -21,6 +21,17 @@ from typing import List, Optional
 
 import numpy as np
 
+def _tr(s):
+    """Traduit un MODÈLE de message avant que ses valeurs n'y entrent.
+
+    Soudée à sa valeur, une phrase ne correspond plus à aucune entrée du dictionnaire et reste
+    telle quelle. C'est ainsi qu'un journal peut rester français au milieu d'une interface
+    anglaise, sans que rien ne le signale.
+    """
+    from lilian.traduction import tr_texte
+    return tr_texte(str(s)) if s else s
+
+
 LAST_ERROR = ""
 #: Durées de la dernière image, en millisecondes, par étape.
 TIMES: dict = {}
@@ -225,7 +236,7 @@ def report() -> str:
         from PySide6.QtGui import QGuiApplication, QOpenGLContext, QSurfaceFormat
         st = _ensure()
         if st is None:
-            lines.append("État : rendu par le PROCESSEUR (la carte graphique n'est pas utilisée).")
+            lines.append(_tr("État : rendu par le PROCESSEUR (la carte graphique n'est pas utilisée)."))
             lines.append("Cause : " + (LAST_ERROR or "inconnue"))
         else:
             ctx, surf = st
@@ -233,13 +244,13 @@ def report() -> str:
                 f = ctx.format()
                 prof = {QSurfaceFormat.NoProfile: "aucun", QSurfaceFormat.CoreProfile: "core",
                         QSurfaceFormat.CompatibilityProfile: "compatibilité"}.get(f.profile(), "?")
-                lines.append("État : rendu par la CARTE GRAPHIQUE.")
+                lines.append(_tr("État : rendu par la CARTE GRAPHIQUE."))
                 lines.append("Version OpenGL obtenue : %d.%d, profil %s" % (f.majorVersion(), f.minorVersion(), prof))
-                lines.append("Échantillons (lissage) : %d  |  profondeur : %d bits"
+                lines.append(_tr("Échantillons (lissage) : %d  |  profondeur : %d bits")
                              % (f.samples(), f.depthBufferSize()))
                 if TIMES:
-                    lines.append("Dernière image : envoi de la géométrie %.1f ms, dessin %.1f ms, "
-                                 "relecture de l'image %.1f ms"
+                    lines.append(_tr("Dernière image : envoi de la géométrie %.1f ms, dessin %.1f ms, "
+                                 "relecture de l'image %.1f ms")
                                  % (TIMES.get("envoi", 0.0), TIMES.get("dessin", 0.0),
                                     TIMES.get("relecture", 0.0)))
                 try:
@@ -250,11 +261,11 @@ def report() -> str:
                     pass
                 ctx.doneCurrent()
             else:
-                lines.append("État : contexte créé mais impossible à activer.")
+                lines.append(_tr("État : contexte créé mais impossible à activer."))
     except Exception as e:
         lines.append("Diagnostic impossible : %s: %s" % (type(e).__name__, e))
     if LAST_ERROR and len(lines) > 1 and lines[0].startswith("État : rendu par la CARTE"):
-        lines.append("Dernier incident signalé : " + LAST_ERROR)
+        lines.append(_tr("Dernier incident signalé : ") + LAST_ERROR)
     return "\n".join(lines)
 
 
@@ -411,11 +422,11 @@ def render(meshes: List[dict], mvp: np.ndarray, normal_mat: np.ndarray, w: int, 
         if c.prog is None:
             prog = QOpenGLShaderProgram()
             if not prog.addShaderFromSourceCode(QOpenGLShader.Vertex, VERT):
-                raise RuntimeError("nuanceur de sommets : " + prog.log())
+                raise RuntimeError(_tr("nuanceur de sommets :") + " " + prog.log())
             if not prog.addShaderFromSourceCode(QOpenGLShader.Fragment, FRAG):
-                raise RuntimeError("nuanceur de fragments : " + prog.log())
+                raise RuntimeError(_tr("nuanceur de fragments :") + " " + prog.log())
             if not prog.link():
-                raise RuntimeError("édition de liens des nuanceurs : " + prog.log())
+                raise RuntimeError(_tr("édition de liens des nuanceurs :") + " " + prog.log())
             c.prog = prog
             vao = QOpenGLVertexArrayObject()
             vao.create()

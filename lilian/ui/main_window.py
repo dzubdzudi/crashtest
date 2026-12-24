@@ -197,8 +197,10 @@ class MainWindow(QMainWindow):
             return
         why = panel.restore(record)
         if why:
+            # Le titre passe par le mécanisme d'enrobage ; le corps, lui, est formaté ici, donc
+            # il doit être traduit AVANT que la raison n'y entre.
             QMessageBox.information(self, "Rouvrir le résultat",
-                                    "Impossible de rouvrir ce calcul :\n\n%s" % why)
+                                    _tr("Impossible de rouvrir ce calcul :\n\n%s") % why)
 
     def _rouvrir_qtaimmm(self, record: dict):
         """Rouvre une campagne QTAIM/MM : la fenêtre, puis sa galerie remplie depuis le disque."""
@@ -391,7 +393,7 @@ class MainWindow(QMainWindow):
         edit.add_all_h(m)
         log = rb.protonate_ph(m, ph) if rb.HAS_RDKIT else []
         finish_edit(m, pre, layout2d=False, relax3d=True)
-        self.view3d.say(f"pH {ph:g} : " + ("; ".join(log) if log else "aucun groupe ionisable modifié"), 9000)
+        self.view3d.say(f"pH {ph:g} : " + ("; ".join(log) if log else _tr("aucun groupe ionisable modifié")), 9000)
 
     def quantum_nmr(self):
         """Ouvre le panneau RMN à droite. Le calcul se lance depuis le panneau, avec sa barre d'avancement."""
@@ -717,7 +719,7 @@ class MainWindow(QMainWindow):
         return r["name"] if r else ""
 
     def new_project(self):
-        f, _ = QFileDialog.getSaveFileName(self, "Nouveau projet Lilian", str(Path.home() / "Documents" / "Projet.lilian"),
+        f, _ = QFileDialog.getSaveFileName(self, _tr("Nouveau projet Lilian"), str(Path.home() / "Documents" / "Projet.lilian"),
                                            "Projet Lilian (*.lilian)")
         if not f:
             return
@@ -727,7 +729,7 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, APP_NAME, str(e))
 
     def open_project(self, path=None):
-        path = path or QFileDialog.getOpenFileName(self, "Ouvrir un projet Lilian", str(Path.home() / "Documents"),
+        path = path or QFileDialog.getOpenFileName(self, _tr("Ouvrir un projet Lilian"), str(Path.home() / "Documents"),
                                                    "Projet Lilian (*.lilian)")[0]
         if not path:
             return
@@ -736,11 +738,11 @@ class MainWindow(QMainWindow):
             if recup is not None:
                 r = QMessageBox.question(
                     self, APP_NAME,
-                    "<b>Une séance de travail ne s'est pas terminée normalement.</b><br><br>"
+                    _tr("<b>Une séance de travail ne s'est pas terminée normalement.</b><br><br>"
                     "Lilian a gardé l'état du projet tel qu'il était à ce moment-là, et il est plus "
                     "récent que le fichier. Veux-tu le récupérer ?<br><br>"
                     "<b>Oui</b> : ouvrir cet état (rien n'est écrit tant que tu n'enregistres pas).<br>"
-                    "<b>Non</b> : ouvrir le fichier tel qu'il est, et oublier cet état.",
+                    "<b>Non</b> : ouvrir le fichier tel qu'il est, et oublier cet état."),
                     QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
                 if r == QMessageBox.Yes:
                     pr = LilianProject.recuperer(path)
@@ -856,7 +858,7 @@ class MainWindow(QMainWindow):
     def open_any(self, path: str = ""):
         """Une seule entrée pour tout ouvrir : un .lilian ouvre le projet, les autres formats la molécule."""
         if not path:
-            path, _ = QFileDialog.getOpenFileName(self, "Ouvrir un fichier", str(Path.home()), self.OPEN_FILTER)
+            path, _ = QFileDialog.getOpenFileName(self, _tr("Ouvrir un fichier"), str(Path.home()), self.OPEN_FILTER)
         if not path:
             return
         p = Path(path)
@@ -968,15 +970,15 @@ class MainWindow(QMainWindow):
             box.setTextFormat(Qt.RichText)
             box.setText("<b>Le projet n'est pas enregistré.</b>")
             box.setInformativeText(
-                ("Il n'a pas encore de fichier : il faudra choisir où le mettre.<br><br>" if self.scratch else
-                 "Fichier : %s<br><br>" % self.project.path)
+                (_tr("Il n'a pas encore de fichier : il faudra choisir où le mettre.<br><br>") if self.scratch else
+                 _tr("Fichier : %s<br><br>") % self.project.path)
                 + "Les dossiers de calcul de cette séance restent sur le disque dans les deux "
                   "cas : quitter sans enregistrer ne perd aucun calcul, seulement le projet qui "
                   "les référence.<br><br>"
-                + "<b>Entrée</b> : enregistrer et quitter &nbsp;·&nbsp; <b>Suppr</b> : quitter sans enregistrer "
-                  "&nbsp;·&nbsp; <b>Échap</b> : annuler")
-            b_save = box.addButton("Enregistrer et quitter", QMessageBox.AcceptRole)
-            b_drop = box.addButton("Quitter sans enregistrer", QMessageBox.DestructiveRole)
+                + _tr("<b>Entrée</b> : enregistrer et quitter &nbsp;·&nbsp; <b>Suppr</b> : quitter sans enregistrer "
+                  "&nbsp;·&nbsp; <b>Échap</b> : annuler"))
+            b_save = box.addButton(_tr("Enregistrer et quitter"), QMessageBox.AcceptRole)
+            b_drop = box.addButton(_tr("Quitter sans enregistrer"), QMessageBox.DestructiveRole)
             b_cancel = box.addButton("Annuler", QMessageBox.RejectRole)
             box.setDefaultButton(b_save)                 # Entrée
             box.setEscapeButton(b_cancel)                # Échap
@@ -1071,7 +1073,7 @@ def install_error_reporter():
             # aussi la version, la plateforme, l'état des moteurs et le dernier calcul lancé — et
             # ces renseignements vivaient dans quatre endroits différents, qu'il fallait aller
             # chercher un par un. C'est exactement la liste qu'on réclame à qui signale une panne.
-            b_rap = box.addButton("Copier le rapport complet",
+            b_rap = box.addButton(_tr("Copier le rapport complet"),
                                   QMessageBox.ButtonRole.ActionRole)
             box.addButton(QMessageBox.Ok)
 
@@ -1088,11 +1090,11 @@ def install_error_reporter():
                 f = _R.ecrire(trace=text, dernier=dernier)
                 QMessageBox.information(
                     None, "Rapport d'incident",
-                    "Le rapport est dans le presse-papiers"
-                    + (" et dans « %s »." % f.name if f else ".")
-                    + "\n\nIl contient la version, la machine, l'état des moteurs, le dernier "
+                    _tr("Le rapport est dans le presse-papiers")
+                    + (_tr(" et dans « %s ».") % f.name if f else ".")
+                    + _tr("\n\nIl contient la version, la machine, l'état des moteurs, le dernier "
                       "calcul et la fin des journaux. Aucun chemin de fichier personnel : "
-                      "seulement des noms.")
+                      "seulement des noms."))
 
             b_rap.clicked.connect(_copier)
             box.exec()

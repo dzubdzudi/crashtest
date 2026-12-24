@@ -136,7 +136,9 @@ class QmSetup(QWidget):
             b.setCheckable(True)
             b.setMinimumHeight(28)
             b.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-            b.setToolTip("<b>%s</b><br>%s" % (kw.title, kw.note))
+            # Chaque morceau est traduit SÉPARÉMENT : composée d'abord, la phrase ne
+            # correspond plus à aucune entrée et reste française dans son entier.
+            b.setToolTip("<b>%s</b><br>%s" % (_tr(kw.title), _tr(kw.note)))
             b.clicked.connect(lambda _c=False, k=kw.key: self._toggle(k))
             self._chips[kw.key] = b
             kg.addWidget(b, i // per_row, i % per_row)
@@ -181,7 +183,7 @@ class QmSetup(QWidget):
         # dit pourquoi. La masquer ferait croire à un bug, la laisser active ferait croire que le choix
         # compte.
         self.cb_basis.setEnabled(not basis_free)
-        self.lbl_basis.setText("Base — imposée par la méthode" if basis_free else "Base")
+        self.lbl_basis.setText(_tr("Base — imposée par la méthode") if basis_free else "Base")
         self.lbl_basis.setStyleSheet("font-size:10px;color:%s;" % ("#b06a2a" if basis_free else "#6a6f7d"))
         eng = f.engine if f else "pyscf"
         for key, b in self._chips.items():
@@ -194,7 +196,7 @@ class QmSetup(QWidget):
             b.setStyleSheet(self._chip_style(b.isChecked(), ok))
             if not ok:
                 b.setToolTip(_tr("<b>%s</b><br>%s<br><i>Indisponible en semi-empirique.</i>")
-                             % (kw.title, kw.note))
+                             % (_tr(kw.title), _tr(kw.note)))
         if not (self.selected & set(C.TASK_KEYWORDS)):
             # Sans mot-clé de géométrie, le moteur n'a rien à faire du tout : on remet « point simple »,
             # qui est le calcul minimal, plutôt que de laisser une sélection vide partir au lancement.

@@ -3,6 +3,11 @@ from lilian.chem import edit
 from lilian.chem import elements as E
 from lilian.chem import rdkit_bridge as rb
 from lilian.ui import gizmo as G
+def _tr(s):
+    """Traduit un MODÈLE de texte avant que ses valeurs n'y entrent."""
+    from lilian.traduction import tr_texte
+    return tr_texte(str(s)) if s else s
+
 
 
 def _pka_rows():
@@ -17,9 +22,11 @@ def _pka_tool_rows():
     from lilian.chem import pka as P
     rows = []
     for name, _s, _p, v, u, note in P.ACID_RULES:
-        rows.append(f"<tr><td>acidité : {name}</td><td>{v:g}</td><td>{u:g}</td><td>{note}</td></tr>")
+        rows.append("<tr><td>%s</td><td>%g</td><td>%g</td><td>%s</td></tr>"
+                    % (_tr("acidité : %s") % name, v, u, note))
     for name, _s, _p, v, u, note in P.BASE_RULES:
-        rows.append(f"<tr><td>pKaH : {name}</td><td>{v:g}</td><td>{u:g}</td><td>{note}</td></tr>")
+        rows.append("<tr><td>%s</td><td>%g</td><td>%g</td><td>%s</td></tr>"
+                    % (_tr("pKaH : %s") % name, v, u, note))
     return "".join(rows)
 
 

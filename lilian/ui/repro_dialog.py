@@ -5,6 +5,16 @@ from PySide6.QtWidgets import (QDialog, QHBoxLayout, QLabel, QLineEdit, QMessage
 from lilian.chem.molecule import Molecule
 from lilian.chem.xyzio import parse_xyz
 from lilian.repro import code as repro
+def _tr(s):
+    """Traduit un MODÈLE de texte avant que ses valeurs n'y entrent.
+
+    Formaté d'abord, un message ne correspond plus à aucune entrée du dictionnaire et reste dans
+    sa langue d'origine. C'est ainsi qu'une interface se retrouve à moitié traduite sans que rien
+    ne le signale.
+    """
+    from lilian.traduction import tr_texte
+    return tr_texte(str(s)) if s else s
+
 
 EXAMPLE = "LIL1,XTB,GFN2,OPT,ALPB:water,CHG:0,MULT:auto,TIGHT:1,MAXITER:500,PREOPT:1,XYZ:3fa9c1d0"
 
@@ -22,7 +32,7 @@ class ReproDialog(QDialog):
         self.xyz.setPlaceholderText("3\neau\nO 0.0 0.0 0.117\nH 0.0 0.757 -0.469\nH 0.0 -0.757 -0.469\n\n(laisser vide : on utilise la molécule actuelle)")
         v.addWidget(self.xyz, 1)
         self.code = QLineEdit()
-        self.code.setPlaceholderText("Code de calcul, par exemple : " + EXAMPLE)
+        self.code.setPlaceholderText(_tr("Code de calcul, par exemple : ") + EXAMPLE)
         v.addWidget(self.code)
         # Explication du format : sans elle, « LIL1 » ou « XYZ:1d688e44 » ne veulent rien dire pour qui lit
         # un code pour la première fois — y compris pour l'auteur du calcul, six mois plus tard.
@@ -69,8 +79,10 @@ class ReproDialog(QDialog):
         if p["engine"] == "VINA":
             self.main.dock_panel.apply_code(self.code.text())
             self.main.dock_dock.show()
-            self.out.setText("Code Vina appliqué : choisis la molécule à docker dans l'éditeur (empreinte attendue : "
-                             f"{p['xyz'] or 'non précisée'}) puis clique sur Lancer.")
+            self.out.setText(
+                _tr("Code Vina appliqué : choisis la molécule à docker dans l'éditeur (empreinte "
+                    "attendue : %s) puis clique sur Lancer.")
+                % (p["xyz"] or _tr("non précisée")))
             if run:
                 self.main.dock_panel.start()
             return

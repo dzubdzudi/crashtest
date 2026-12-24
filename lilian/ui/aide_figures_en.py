@@ -91,7 +91,8 @@ AIDE_FIGURES_EN: Dict[str, Tuple[str, str]] = {
         "<b>Adjustable.</b> The number of bars and an energy threshold. A protein interface easily "
         "carries forty contacts, thirty of them below half a kcal/mol, and drawing them all crushes "
         "the five that actually hold the complex together. Whatever is left out is stated under the "
-        "figure."),
+        "figure.<br><br>"
+        "<b>Text on the image.</b> The line explaining how the figure is built is NOT drawn on it: a figure is downloaded to be published, and that explanation belongs in the article caption, not inside the image. What remains on the figure is what is needed to read it — the title, the colour key, and a statement of anything left out. The explanatory line can be put back in the figure settings, under “Explanatory line on the figure”."),
     "correlation": (
         "Density against contact energy",
         "<b>What it is.</b> Each contact plotted with ρ at the critical point on the x axis and |E| on "
@@ -137,5 +138,6 @@ AIDE_FIGURES_EN: Dict[str, Tuple[str, str]] = {
         "which criterion.<br><br>"
         "<b>How to read it.</b> Each axis is normalised over the range of the campaign: the shape means "
         "nothing in absolute terms, only relative to one another. Axes where “less is better” (docking "
-        "score, Espinosa energy) are flipped, so that outwards always means “better”."),
+        "score, Espinosa energy) are flipped, so that outwards always means “better”.<br><br>"
+        "<b>Text on the image.</b> The line explaining how the figure is built is NOT drawn on it: a figure is downloaded to be published, and that explanation belongs in the article caption, not inside the image. What remains on the figure is what is needed to read it — the title, the colour key, and a statement of anything left out. The explanatory line can be put back in the figure settings, under “Explanatory line on the figure”."),
 }

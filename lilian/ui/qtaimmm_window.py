@@ -153,6 +153,9 @@ class QtaimMmWindow(QMainWindow):
         w = QWidget()
         lay = QHBoxLayout(w)
         left = QVBoxLayout()
+        #: Ce qu'on a tiré du complexe choisi : récepteur, pose, avertissements. None tant
+        #: qu'aucun complexe n'a été lu — c'est aussi ce qui dit si la voie est utilisable.
+        self._cplx = None
 
         src = QGroupBox("Que teste-t-on ?")
         f = QVBoxLayout(src)
@@ -171,7 +174,55 @@ class QtaimMmWindow(QMainWindow):
         f.addLayout(row)
         f.addWidget(_note("Le CSV accepte la virgule comme le point-virgule, avec ou sans ligne "
                           "d'entête. Une colonne « nom » est reprise si elle existe."))
-        for rb in (self.rb_current, self.rb_csv):
+
+        # ---- Un complexe DÉJÀ formé : on n'a plus rien à docker ---------------------------------
+        #
+        # La pose vient souvent d'ailleurs : d'un docking fait avec un autre logiciel, d'une
+        # structure cristallographique, d'une image extraite d'une trajectoire. Il fallait alors
+        # relancer un docking dont on ne voulait pas, en espérant qu'il retrouve la pose qu'on
+        # avait déjà — ce qui est long, incertain, et finit par mesurer autre chose.
+        self.rb_complexe = QRadioButton("Un complexe déjà formé (PDB contenant protéine + ligand)")
+        self.rb_complexe.setToolTip(
+            "La pose est LUE dans le fichier : aucun docking n'est lancé. Tout le reste — région "
+            "QM, densité, topologie, figures, tableau — est le calcul habituel.")
+        f.addWidget(self.rb_complexe)
+        self.cplx_path = QLineEdit()
+        self.cplx_path.setPlaceholderText("aucun fichier choisi")
+        b_cplx = QPushButton("Choisir le PDB…")
+        b_cplx.clicked.connect(self._pick_complexe)
+        rowc = QHBoxLayout()
+        rowc.addWidget(self.cplx_path, 1)
+        rowc.addWidget(b_cplx)
+        f.addLayout(rowc)
+        fc = QFormLayout()
+        self.cplx_resn = QLineEdit()
+        self.cplx_resn.setPlaceholderText("détecté tout seul")
+        self.cplx_resn.setToolTip(
+            "Le code à trois lettres du ligand dans le PDB. Laissé vide, Lilian prend le plus gros "
+            "résidu HETATM qui ne soit ni un solvant ni un ion.")
+        fc.addRow("Code du ligand", self.cplx_resn)
+        self.cplx_smiles = QLineEdit()
+        self.cplx_smiles.setPlaceholderText("nécessaire seulement si le ligand n'a pas ses H")
+        self.cplx_smiles.setToolTip(
+            "Le SMILES sert UNIQUEMENT à replacer les hydrogènes du ligand s'il n'en porte pas. "
+            "Les atomes lourds ne bougent pas : c'est bien la pose du fichier qui est analysée.")
+        fc.addRow("SMILES du ligand", self.cplx_smiles)
+        self.cplx_ph = QDoubleSpinBox()
+        self.cplx_ph.setRange(0.0, 14.0)
+        self.cplx_ph.setSingleStep(0.5)
+        self.cplx_ph.setValue(7.4)
+        self.cplx_ph.setToolTip(
+            "pH auquel les hydrogènes manquants du récepteur sont ajoutés, si le fichier n'en "
+            "porte pas.")
+        fc.addRow("pH de protonation", self.cplx_ph)
+        f.addLayout(fc)
+        f.addWidget(_note(
+            "Une structure cristallographique ne porte presque jamais d'hydrogènes : les rayons X "
+            "ne les voient pas. Or ce sont eux qui portent les liaisons hydrogène, c'est-à-dire "
+            "l'essentiel de ce qu'une analyse QTAIM mesure. Lilian les ajoute, et dit toujours ce "
+            "qu'il a ajouté."))
+
+        for rb in (self.rb_current, self.rb_csv, self.rb_complexe):
             rb.toggled.connect(self._refresh_molecules)
         left.addWidget(src)
 
@@ -634,14 +685,45 @@ class QtaimMmWindow(QMainWindow):
 
     # ------------------------------------------------------------------ onglet 1 : actions
     def _pick_csv(self):
-        path, _ = QFileDialog.getOpenFileName(self, "Liste de SMILES", "", "Tableur (*.csv *.txt)")
+        path, _ = QFileDialog.getOpenFileName(self, _tr("Liste de SMILES"), "", "Tableur (*.csv *.txt)")
         if path:
             self.csv_path.setText(path)
             self.rb_csv.setChecked(True)
             self._refresh_molecules()
 
+    def _pick_complexe(self):
+        path, _ = QFileDialog.getOpenFileName(self, "Complexe protéine + ligand", "",
+                                              "Structure (*.pdb *.ent)")
+        if path:
+            self.cplx_path.setText(path)
+            self.rb_complexe.setChecked(True)
+            self._refresh_molecules()
+
+    def _preparer_complexe(self):
+        """Lit le complexe choisi et en tire le récepteur et la pose. Renvoie None en cas d'échec.
+
+        Ce qui est préparé ici est GARDÉ (`self._cplx`) : le récepteur protoné et la pose servent
+        au lancement, et les avertissements doivent être redits dans le journal de la campagne.
+        Les recalculer au moment de partir ferait relancer PDBFixer pour rien.
+        """
+        from lilian.dock import complexe as CX
+        chemin = self.cplx_path.text().strip()
+        if not chemin:
+            return None
+        prep = CX.preparer(chemin, resn=self.cplx_resn.text().strip() or None,
+                           ph=float(self.cplx_ph.value()),
+                           garder=self._checked(self.list_comp),
+                           smiles=self.cplx_smiles.text().strip(),
+                           log=lambda m: None)
+        if not prep.get("ok"):
+            QMessageBox.warning(self, "Complexe", str(prep.get("error") or ""))
+            self._cplx = None
+            return None
+        self._cplx = prep
+        return prep
+
     def _pick_out(self):
-        path = QFileDialog.getExistingDirectory(self, "Emplacement du dossier de sortie")
+        path = QFileDialog.getExistingDirectory(self, _tr("Emplacement du dossier de sortie"))
         if path:
             self.out_path.setText(path)
             self._refresh_out()
@@ -661,6 +743,19 @@ class QtaimMmWindow(QMainWindow):
     def _refresh_molecules(self):
         from lilian.chem import rdkit_bridge as rb
         self.molecules = []
+        if self.rb_complexe.isChecked():
+            # La pose est LUE. Un seul « conformère », celui du fichier : il n'y a rien à engendrer,
+            # et proposer des conformères ici laisserait croire qu'on va en docker plusieurs.
+            prep = self._preparer_complexe()
+            if prep is not None:
+                from lilian.dock import complexe as CX
+                nom = "%s %s" % (prep["ligand"][0], prep["ligand"][2]) if prep.get("ligand") \
+                    else "ligand"
+                mol = CX.molecule_du_ligand(prep["lig_els"], prep["lig_xyz"], nom)
+                mol["smiles"] = self.cplx_smiles.text().strip()
+                self.molecules.append(mol)
+            self._fill_mol_table()
+            return
         if self.rb_csv.isChecked() and self.csv_path.text().strip():
             try:
                 for name, smi in Q.read_smiles_csv(self.csv_path.text().strip()):
@@ -1032,7 +1127,7 @@ class QtaimMmWindow(QMainWindow):
         if not self.rec_atoms:
             QMessageBox.information(self, "Export", "Charge d'abord une structure.")
             return
-        path, _ = QFileDialog.getSaveFileName(self, "Protéine et boîte", "site.glb",
+        path, _ = QFileDialog.getSaveFileName(self, _tr("Protéine et boîte"), "site.glb",
                                               "glTF binaire (*.glb)")
         if not path:
             return
@@ -1041,7 +1136,7 @@ class QtaimMmWindow(QMainWindow):
         except Exception as e:
             QMessageBox.warning(self, "Export", "Échec : %s" % e)
             return
-        QMessageBox.information(self, "Export", "%d atomes et la boîte enregistrés." % n)
+        QMessageBox.information(self, "Export", _tr("%d atomes et la boîte enregistrés.") % n)
 
     def _write_box_glb(self, path: str) -> int:
         """Protéine en petites sphères et boîte en barres, dans un seul fichier glTF."""
@@ -1177,8 +1272,8 @@ class QtaimMmWindow(QMainWindow):
         if not quiet and info["n_atoms"] == 0:
             QMessageBox.information(
                 self, "Test QM",
-                "Aucun atome de la protéine dans le rayon : le centre de la boîte est probablement mal "
-                "placé, ou la structure ne contient pas de site à cet endroit.")
+                _tr("Aucun atome de la protéine dans le rayon : le centre de la boîte est probablement mal "
+                "placé, ou la structure ne contient pas de site à cet endroit."))
 
     def receptor_atoms(self) -> List[dict]:
         """Le récepteur TEL QUE LE DOCKING LE VOIT : sans le ligand co-cristallisé, et sans les
@@ -1190,6 +1285,12 @@ class QtaimMmWindow(QMainWindow):
         autres, une densité absurde, et des points critiques qui ne décrivent rien. Le filtre appliqué
         ici est donc le même que celui du docking.
         """
+        # SUR UN COMPLEXE DÉJÀ FORMÉ, le récepteur est celui du complexe — protoné s'il a fallu
+        # l'être — et non la cible chargée séparément. Les deux fichiers n'ont aucune raison de
+        # coïncider, et découper la région QM dans le mauvais ne donnerait pas un résultat
+        # approximatif : il porterait sur un autre site.
+        if getattr(self, "rb_complexe", None) is not None and self.rb_complexe.isChecked():
+            return list((getattr(self, "_cplx", None) or {}).get("rec_atoms") or [])
         if not self.rec_atoms:
             return []
         keep = set(self._checked(self.list_comp))          # noms d'espèce : HOH, ZN, NAG…
@@ -1362,9 +1463,9 @@ class QtaimMmWindow(QMainWindow):
         n_conf = sum(len(d["confs"]) for d in self.molecules)
         if QMessageBox.question(
                 self, "Lancer le docking",
-                "%d molécule(s), %d conformère(s), jusqu'à %d poses.\n\nMoteur %s, exhaustivité %d, "
+                _tr("%d molécule(s), %d conformère(s), jusqu'à %d poses.\n\nMoteur %s, exhaustivité %d, "
                 "boîte de %.0f Å.\n\nLe tableau des scores sera écrit dans le dossier de sortie ; "
-                "l'analyse QTAIM viendra ensuite, depuis l'onglet 5."
+                "l'analyse QTAIM viendra ensuite, depuis l'onglet 5.")
                 % (len(self.molecules), n_conf, n_conf * s.n_poses, s.engine, s.exhaustiveness, s.box),
         ) != QMessageBox.Yes:
             return
@@ -1390,9 +1491,9 @@ class QtaimMmWindow(QMainWindow):
         if not self.docked:
             if QMessageBox.question(
                     self, "Analyse QTAIM",
-                    "Le docking n'a pas encore été lancé depuis cette fenêtre.\n\nL'analyse va donc "
+                    _tr("Le docking n'a pas encore été lancé depuis cette fenêtre.\n\nL'analyse va donc "
                     "docker puis analyser d'un seul tenant, sans que tu aies pu regarder les poses. "
-                    "Continuer quand même ?") != QMessageBox.Yes:
+                    "Continuer quand même ?")) != QMessageBox.Yes:
                 return
         s = self.settings()
         info_region = ""
@@ -1406,8 +1507,8 @@ class QtaimMmWindow(QMainWindow):
                 info["n_atoms"], info["cut_bonds"])
         if QMessageBox.question(
                 self, "Lancer l'analyse QTAIM",
-                "Niveau %s, rayon %.1f Å%s.%s\n\nUn point simple et une recherche de points critiques "
-                "par pose retenue : c'est la partie coûteuse. Lancer ?"
+                _tr("Niveau %s, rayon %.1f Å%s.%s\n\nUn point simple et une recherche de points critiques "
+                "par pose retenue : c'est la partie coûteuse. Lancer ?")
                 % (s.qm_level, s.qm_radius,
                    ", chaînes latérales entières" if s.whole_sidechains else "", info_region),
         ) != QMessageBox.Yes:
@@ -1418,6 +1519,12 @@ class QtaimMmWindow(QMainWindow):
     def _start(self, phase: str):
         if getattr(self, "thread", None) is not None and self.thread.isRunning():
             return
+        # Sur un complexe déjà formé, il n'y a RIEN à docker : le bouton « docking » ne mène nulle
+        # part, et la seule phase qui ait un sens est l'analyse.
+        if self.rb_complexe.isChecked():
+            if not getattr(self, "_cplx", None) and self._preparer_complexe() is None:
+                return
+            phase = "qtaim"
         s = self.settings()
         # LE CODE EST ÉCRIT AVANT DE PARTIR. Il voyage dans le payload, il est inscrit en tête du
         # journal et déposé dans le dossier de sortie : une campagne de plusieurs heures dont on ne
@@ -1440,20 +1547,38 @@ class QtaimMmWindow(QMainWindow):
             self.runner(payload)
             return
         from lilian.dock import qtaimmm_run as R
-        self.thread = CampaignThread(payload, self.out_dir(), self._dock_one,
+        # SUR UN COMPLEXE DÉJÀ FORMÉ, LE « DOCKING » REND LA POSE DU FICHIER.
+        #
+        # C'est la seule différence entre les deux voies : la campagne appelle sa fonction de
+        # docking sans savoir d'où vient la pose, et tout ce qui suit — région QM, densité,
+        # topologie, figures, tableau — est le code habituel, éprouvé. Il n'y a donc pas deux
+        # analyses à tenir à jour, et ce qu'on obtient se compare sans réserve.
+        dock = self._dock_one
+        if self.rb_complexe.isChecked() and getattr(self, "_cplx", None):
+            from lilian.dock import complexe as CX
+            dock = CX.dock_fixe(self._cplx["lig_els"], self._cplx["lig_xyz"])
+        self.thread = CampaignThread(payload, self.out_dir(), dock,
                                      R.xtb_single_point(s.qm_level,
                                                         cores=R._resolve_threads(s.n_threads)),
                                      basis="6-31G*")
         self.overlay = RunOverlay(self.centralWidget())
         self.overlay.setGeometry(self.centralWidget().rect())
-        self.overlay.title.setText("Docking de tous les conformères" if phase == "dock"
-                                   else "Analyse QTAIM des poses retenues")
+        self.overlay.title.setText(
+            _tr("Analyse QTAIM de la pose fournie") if self.rb_complexe.isChecked()
+            else (_tr("Docking de tous les conformères") if phase == "dock"
+                  else _tr("Analyse QTAIM des poses retenues")))
         self.overlay.show()
         self.overlay.raise_()
         self.overlay.stopped.connect(self.thread.stop)
         self.thread.progress.connect(self.overlay.set_progress)
         self.thread.log.connect(self.lbl_state.setText)
         self.thread.log.connect(self.overlay.append)
+        # CE QUI A ÉTÉ AJOUTÉ AU COMPLEXE DOIT FIGURER DANS LE JOURNAL, en tête, avant tout le
+        # reste. Les hydrogènes ajoutés — ou manquants — décident de ce que les énergies de contact
+        # veulent dire : les montrer une fois dans une boîte, puis les oublier, reviendrait à
+        # laisser lire les résultats sans savoir sur quoi ils portent.
+        for avert in (getattr(self, "_cplx", None) or {}).get("avertissements", []):
+            self.overlay.append("⚠ " + avert)
         self.thread.done.connect(lambda res, ph=phase: self._finished(res, ph))
         for b in (self.b_dock, self.b_qtaim, self.b_gen):
             b.setEnabled(False)
@@ -1570,7 +1695,7 @@ class QtaimMmWindow(QMainWindow):
         if res.get("stopped"):
             msg = "Arrêté — " + msg
         self._enregistrer_resultat(res, phase, where, n)
-        QMessageBox.information(self, "Campagne", "%s\n\nRésultats dans :\n%s" % (msg, where))
+        QMessageBox.information(self, "Campagne", _tr("%s\n\nRésultats dans :\n%s") % (msg, where))
         self.lbl_state.setText("%s — %s" % (msg, where))
 
     def _enregistrer_resultat(self, res: Dict, phase: str, where: str, n: int):
@@ -1744,7 +1869,8 @@ AIDE_FIGURES = {
         "à des distances différentes ne sont pas de même nature.<br><br>"
         "<b>Ce qu'elle ne dit pas.</b> La somme des bâtons n'est pas l'énergie d'interaction du "
         "complexe. L'estimation d'Espinosa a été établie sur des liaisons hydrogène ; appliquée à un "
-        "contact dispersif, elle donne un ordre de grandeur, pas une mesure."),
+        "contact dispersif, elle donne un ordre de grandeur, pas une mesure.<br><br>"
+        "<b>Le texte sur l'image.</b> La phrase qui explique comment la figure est construite n'est PAS écrite dessus : une figure se télécharge pour être publiée, et cette explication appartient à la légende de l'article, pas à l'image. Ce qui reste sur la figure est ce qu'il faut pour la lire — le titre, la clé des couleurs, et ce qui a été écarté. La phrase se remet dans les réglages de figure, sous « Phrase d'explication sur la figure »."),
     "correlation": (
         "Densité contre énergie du contact",
         "<b>Ce que c'est.</b> Chaque contact porté par ρ au point critique en abscisse et par |E| en "
@@ -1786,7 +1912,8 @@ AIDE_FIGURES = {
         "<b>Comment le lire.</b> Chaque axe est normalisé sur l'étendue de la campagne : la forme ne "
         "veut rien dire dans l'absolu, seulement les unes par rapport aux autres. Les axes où « moins "
         "vaut mieux » (score de docking, énergie d'Espinosa) sont retournés, de sorte que vers "
-        "l'extérieur signifie toujours « meilleur »."),
+        "l'extérieur signifie toujours « meilleur ».<br><br>"
+        "<b>Le texte sur l'image.</b> La phrase qui explique comment la figure est construite n'est PAS écrite dessus : une figure se télécharge pour être publiée, et cette explication appartient à la légende de l'article, pas à l'image. Ce qui reste sur la figure est ce qu'il faut pour la lire — le titre, la clé des couleurs, et ce qui a été écarté. La phrase se remet dans les réglages de figure, sous « Phrase d'explication sur la figure »."),
 }
 
 
@@ -2397,9 +2524,9 @@ class Gallery(QWidget):
         if charger_job(d) is None:
             QMessageBox.information(
                 self, "Vue 3D",
-                "Le dossier de cette pose ne contient pas le travail de figures (figures_job_*.pkl), "
+                _tr("Le dossier de cette pose ne contient pas le travail de figures (figures_job_*.pkl), "
                 "qui porte la région QM et ses points critiques. Une pose calculée avant cette version "
-                "ne l'a pas ; relance la pose pour en disposer.")
+                "ne l'a pas ; relance la pose pour en disposer."))
             return
         Graphe3D(self, d).exec()
         self._montrer()                      # la figure a pu être refaite sous un autre angle
@@ -2442,13 +2569,13 @@ class Gallery(QWidget):
         from lilian.dock.qtaimmm_figs import OPTIONS_FIGURES
         if cle not in OPTIONS_FIGURES:
             QMessageBox.information(self, "Figure",
-                                    "« %s » n'a pas de réglage." % cle)
+                                    _tr("« %s » n'a pas de réglage.") % cle)
             return
         from lilian.ui.qtaim3d import charger_job, refaire_figure, reglages_enregistres
         if charger_job(d) is None:
-            QMessageBox.information(self, "Figure", "Le travail de figures de cette pose est absent. "
+            QMessageBox.information(self, "Figure", _tr("Le travail de figures de cette pose est absent. "
                                                     "Une pose calculée avant cette version ne le "
-                                                    "porte pas ; relance-la pour en disposer.")
+                                                    "porte pas ; relance-la pour en disposer."))
             return
         # On rouvre sur les réglages de la DERNIÈRE fois, pas sur les valeurs d'origine : sinon on
         # défait son propre travail sans s'en apercevoir.
@@ -2488,7 +2615,7 @@ class Gallery(QWidget):
         if not self._courant:
             return
         src = Path(self._courant)
-        dest, _f = QFileDialog.getSaveFileName(self, "Enregistrer la figure", src.name,
+        dest, _f = QFileDialog.getSaveFileName(self, _tr("Enregistrer la figure"), src.name,
                                                "Image PNG (*.png)")
         if dest:
             QPixmap(str(src)).save(dest)

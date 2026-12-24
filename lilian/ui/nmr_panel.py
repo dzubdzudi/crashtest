@@ -369,7 +369,7 @@ class NmrPanel(QWidget):
         notes = list(res.get("notes") or [])
         if any(p.get("polar") for p in preds):
             notes.append(
-                "Protons échangeables (O–H, N–H, S–H) : leur déplacement expérimental provient en grande "
+                _tr("Protons échangeables (O–H, N–H, S–H) : leur déplacement expérimental provient en grande "
                 "partie de liaisons hydrogène INTERMOLÉCULAIRES, qu'un calcul sur molécule isolée — même "
                 "avec un solvant implicite — ne contient pas. Mesuré sur l'éthanol à PBE0/def2-SVP : le OH "
                 "ressort à +0,14 ppm avec C-PCM/CDCl₃ et à −0,52 ppm sans solvant, contre environ 2,6 ppm "
@@ -377,16 +377,17 @@ class NmrPanel(QWidget):
                 "CH₂ (3,50 contre 3,72) et CH₃ (0,99 contre 1,25) sont justes. Ces lignes sont marquées d'un "
                 "⚠ dans le tableau. Le bouton « Calibrer les H échangeables… » permet de recaler à partir "
                 "d'un déplacement mesuré dans vos conditions, qui dépendent du solvant, de la concentration "
-                "et de la température.")
+                "et de la température."))
         txt = ["Écrans magnétiques GIAO calculés par PySCF.",
                "Référence : %s." % res.get("reference_how", "—"),
                "Conformères : %d calculé(s), %d retenu(s) — poids %s."
                % (res.get("n_conf", 1), res.get("n_kept", 1),
                   ", ".join("%.0f %%" % (100 * x) for x in (res.get("weights") or [1.0]))),
-               "Niveau : %s ; milieu : %s." % (res.get("level", "—"), res.get("solvent", "—")),
+               _tr("Niveau : %s ; milieu : %s.")
+               % (res.get("level", "—"), res.get("solvent", "—")),
                ""]
         if notes:
-            txt.append("Limites signalées par le calcul :")
+            txt.append(_tr("Limites signalées par le calcul :"))
             txt += ["  · " + n for n in notes]
         self.notes.setPlainText("\n".join(txt))
 
@@ -404,7 +405,7 @@ class NmrPanel(QWidget):
 
     def _save_csv(self):
         from PySide6.QtWidgets import QFileDialog
-        f, _ = QFileDialog.getSaveFileName(self, "Enregistrer les déplacements", "rmn.csv", "CSV (*.csv)")
+        f, _ = QFileDialog.getSaveFileName(self, _tr("Enregistrer les déplacements"), "rmn.csv", "CSV (*.csv)")
         if not f:
             return
         with open(f, "w", encoding="utf-8-sig") as fh:
@@ -448,7 +449,7 @@ class NmrPanel(QWidget):
         exp.setSuffix(" ppm")
         f.addRow(rows)
         f.addRow("Proton n°", pick)
-        f.addRow("δ expérimental", exp)
+        f.addRow(_tr("δ expérimental"), exp)
         v.addLayout(f)
         bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         bb.accepted.connect(dlg.accept)

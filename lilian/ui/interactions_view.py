@@ -674,18 +674,19 @@ class InteractionsView(QWidget):
                 self.table.setItem(r, c, item)
         self.table.resizeColumnsToContents()
         cr = res["criteria"]
-        self.foot.setText(f"Critères employés : liaison H ≤ {cr.hbond_dist:g} Å et angle ≥ {cr.hbond_angle:g}° ; "
-                          f"hydrophobe ≤ {cr.hydrophobic_dist:g} Å ; π ≤ {cr.pi_dist:g} Å ; π–cation ≤ "
-                          f"{cr.pi_cation_dist:g} Å ; pont salin ≤ {cr.salt_dist:g} Å ; halogène ≤ "
-                          f"{cr.halogen_dist:g} Å ; métal ≤ {cr.metal_dist:g} Å. "
-                          f"Les liaisons hydrogène dont l'angle n'a pas pu être vérifié (pas d'hydrogène explicite) "
-                          f"sont signalées dans la dernière colonne.")
+        self.foot.setText(
+            _tr("Critères employés : liaison H ≤ %g Å et angle ≥ %g° ; hydrophobe ≤ %g Å ; "
+                "π ≤ %g Å ; π–cation ≤ %g Å ; pont salin ≤ %g Å ; halogène ≤ %g Å ; "
+                "métal ≤ %g Å. Les liaisons hydrogène dont l'angle n'a pas pu être vérifié (pas "
+                "d'hydrogène explicite) sont signalées dans la dernière colonne.")
+            % (cr.hbond_dist, cr.hbond_angle, cr.hydrophobic_dist, cr.pi_dist,
+               cr.pi_cation_dist, cr.salt_dist, cr.halogen_dist, cr.metal_dist))
 
     def _save(self):
-        f, _ = QFileDialog.getSaveFileName(self, "Enregistrer le diagramme", "interactions.png", "Image PNG (*.png)")
+        f, _ = QFileDialog.getSaveFileName(self, _tr("Enregistrer le diagramme"), "interactions.png", "Image PNG (*.png)")
         if f:
             ok = self.diagram.save_png(f, 600)
-            self.foot.setText("Diagramme enregistré (600 dpi)." if ok else "Échec de l'enregistrement.")
+            self.foot.setText(_tr("Diagramme enregistré (600 dpi).") if ok else _tr("Échec de l'enregistrement."))
 
     def _copy(self):
         if not self.res:

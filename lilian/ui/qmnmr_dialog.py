@@ -135,8 +135,9 @@ class NmrSettingsWidget(QWidget):
             hit = None
         self._cache_label.setText(
             "Référence TMS déjà en cache pour ce niveau et ce milieu : "
-            + (f"<b>oui</b> (σC {hit['C']:.2f} ppm, σH {hit['H']:.2f} ppm, calculée le {hit.get('date', '?')})"
-               if hit else "<b>non</b> — elle sera calculée une seule fois, puis réutilisée"))
+            + (_tr("<b>oui</b> (σC %.2f ppm, σH %.2f ppm, calculée le %s)")
+               % (hit["C"], hit["H"], hit.get("date", "?")) if hit
+               else _tr("<b>non</b> — elle sera calculée une seule fois, puis réutilisée")))
         self._cache_label.setTextFormat(Qt.RichText)
         self._cache_label.setWordWrap(True)
 

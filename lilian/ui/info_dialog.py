@@ -25,9 +25,21 @@ from PySide6.QtWidgets import (QDialog, QHBoxLayout, QPushButton, QTabWidget, QT
 
 from lilian import AUTHOR, __version__
 from lilian.i18n import t
-from lilian.changelog import SOFTWARE
+from lilian.changelog import (SOFTWARE, auteurs_de, licence_de, nom_de,
+                              reference_de, role_de)
 from lilian.ui.details import details_html
 from lilian.ui.engines_dialog import CheckThread, PanneauMoteurs
+
+def _tr(s):
+    """Traduit un MODÈLE de texte avant que ses valeurs n'y entrent.
+
+    Formaté d'abord, un message ne correspond plus à aucune entrée du dictionnaire et reste dans
+    sa langue d'origine. C'est ainsi qu'une interface se retrouve à moitié traduite sans que rien
+    ne le signale.
+    """
+    from lilian.traduction import tr_texte
+    return tr_texte(str(s)) if s else s
+
 
 #: Logiciels mis en avant dans « Infos ». La liste complète est dans « Crédits » ; celle-ci ne garde
 #: que ceux qui font le travail scientifique, pour que la page reste lisible. Les noms doivent
@@ -46,7 +58,31 @@ CLES_VERSION = {"RDKit": "rdkit", "xtb": "xtb", "PySCF": "pyscf", "OpenMM": "ope
                 "simple-dftd3": "dftd3", "geomeTRIC": "geometric", "NumPy": "numpy",
                 "SciPy": "scipy", "AutoDock Vina": "vina", "smina": "smina",
                 "Open Babel": "openbabel", "OpenFF Toolkit": "openff.toolkit",
-                "Qt for Python (PySide6)": "PySide6"}
+                "Qt for Python (PySide6)": "PySide6",
+                # Ceux-ci manquaient : faute de clé, le tableau n'avait RIEN à lire et affichait
+                # « ? » pour des paquets parfaitement installés.
+                "OpenFF Interchange": "openff.interchange", "OpenFF NAGL": "openff.nagl",
+                "openmmforcefields": "openmmforcefields", "lxml": "lxml", "TinyDB": "tinydb",
+                "validators": "validators", "importlib_resources": "importlib_resources",
+                "pyscf-properties": "pyscf_properties"}
+
+#: Les composants qui n'ONT PAS de version d'exécution, et pourquoi. Afficher « ? » pour eux était
+#: trompeur : « ? » veut dire « le numéro n'a pas pu être lu », donc un défaut à chercher, alors
+#: qu'ici il n'y a rien à lire. Un outil de compilation n'est plus là quand le logiciel tourne, et
+#: une fonction de score compilée dans smina n'a pas de numéro à elle.
+#: L'anglais est écrit en premier, par convention.
+SANS_VERSION = {
+    "PyInstaller": ("build tool (not present at run time)",
+                    "outil de compilation (absent à l'exécution)"),
+    "Inno Setup": ("build tool (not present at run time)",
+                   "outil de compilation (absent à l'exécution)"),
+    "micromamba / conda-forge": ("build tool (not present at run time)",
+                                 "outil de compilation (absent à l'exécution)"),
+    "Vinardo (fonction de score)": ("compiled into smina, no version of its own",
+                                    "compilée dans smina, sans version propre"),
+    "Vinardo (scoring function)": ("compiled into smina, no version of its own",
+                                   "compilée dans smina, sans version propre"),
+}
 
 
 def _echappe(s: str) -> str:
@@ -89,20 +125,29 @@ def table_logiciels(versions=None, complet: bool = False) -> str:
                    + "</tr>")
     for i, s in enumerate(lignes):
         reelle = versions.get(CLES_VERSION.get(s.name, ""))
-        ver = (f"<b>{_echappe(reelle)}</b>" if reelle
-               else _echappe(s.version if s.version not in ("voir Info", "—") else "?"))
+        if reelle and reelle.upper() != "ABSENT":
+            ver = f"<b>{_echappe(reelle)}</b>"
+        elif s.name in SANS_VERSION:
+            ver = "<i>%s</i>" % _echappe(_d(*SANS_VERSION[s.name]))
+        elif reelle and reelle.upper() == "ABSENT":
+            # Le paquet n'a pas pu être lu DANS le Python des moteurs. Le dire franchement vaut
+            # mieux qu'un « ? » : cela nomme l'endroit où regarder.
+            ver = "<i>%s</i>" % _echappe(_d("not found in the engines", "introuvable dans les moteurs"))
+        else:
+            ver = _echappe(s.version if s.version not in ("voir Info", "—") else "?")
         fond = "#f7f8fa" if i % 2 else "#ffffff"
         if complet:
             src = (f"<a href='{_echappe(s.source)}'>{_d('source', 'source')}</a>"
                    if s.source else "—")
-            out.append(f"<tr style='background:{fond}'><td><b>{_echappe(s.name)}</b></td>"
-                       f"<td>{ver}</td><td>{_echappe(s.licence)}</td>"
-                       f"<td>{_echappe(s.authors)}</td><td>{_echappe(s.role)}</td>"
+            out.append(f"<tr style='background:{fond}'><td><b>{_echappe(nom_de(s, _en()))}</b></td>"
+                       f"<td>{ver}</td><td>{_echappe(licence_de(s, _en()))}</td>"
+                       f"<td>{_echappe(auteurs_de(s, _en()))}</td>"
+                       f"<td>{_echappe(role_de(s, _en()))}</td>"
                        f"<td>{src}</td></tr>")
         else:
-            out.append(f"<tr style='background:{fond}'><td><b>{_echappe(s.name)}</b></td>"
-                       f"<td>{ver}</td><td>{_echappe(s.licence)}</td>"
-                       f"<td>{_echappe(s.role)}</td></tr>")
+            out.append(f"<tr style='background:{fond}'><td><b>{_echappe(nom_de(s, _en()))}</b></td>"
+                       f"<td>{ver}</td><td>{_echappe(licence_de(s, _en()))}</td>"
+                       f"<td>{_echappe(role_de(s, _en()))}</td></tr>")
     out.append("</table>")
     return "".join(out)
 
@@ -115,7 +160,7 @@ def credits_html(versions=None) -> str:
     """
     refs = [s for s in sorted(SOFTWARE, key=lambda x: x.name.lower())
             if s.reference and not s.reference.startswith("http")]
-    liste = "".join(f"<li><b>{_echappe(s.name)}</b> — {_echappe(s.reference)}</li>" for s in refs)
+    liste = "".join(f"<li><b>{_echappe(nom_de(s, _en()))}</b> — {_echappe(reference_de(s, _en()))}</li>" for s in refs)
     if _en():
         return (
             "<h2>Credits</h2>"
@@ -281,6 +326,11 @@ class InfoDialog(QDialog):
              "Ouvre le panneau de dynamique moléculaire (préparation, équilibrage, production)."),
         )
         for libelle, attribut, bulle in liens:
+            # L'infobulle est traduite ICI, avant d'être composée. Posée seule, elle passe par
+            # l'enrobage de Qt et se traduit ; recollée à un complément, elle ne correspond plus à
+            # rien et reste française — le bouton actif était donc en anglais et le bouton inerte
+            # en français, dans la même rangée.
+            bulle = _tr(bulle)
             b = QPushButton(libelle)
             b.setToolTip(bulle)
             cible = getattr(w, attribut, None) if w is not None else None
@@ -288,7 +338,7 @@ class InfoDialog(QDialog):
                 # Info peut être ouverte sans fenêtre principale (tests, outils) : le bouton reste
                 # visible mais inerte, plutôt que de faire échouer l'ouverture.
                 b.setEnabled(False)
-                b.setToolTip(bulle + " (indisponible : aucune fenêtre principale)")
+                b.setToolTip(bulle + _tr(" (indisponible : aucune fenêtre principale)"))
             else:
                 b.clicked.connect(lambda _=False, d=cible: self._aller(d))
             row.addWidget(b)
@@ -321,11 +371,11 @@ class InfoDialog(QDialog):
         f = R.ecrire(dernier=dernier)
         b = QMessageBox(self)
         b.setWindowTitle("Rapport d'incident")
-        b.setText("Le rapport est dans le presse-papiers"
-                  + (" et dans « %s »." % f.name if f else ".")
-                  + "\n\nIl contient la version, la machine, les bibliothèques, l'état des moteurs, "
+        b.setText(_tr("Le rapport est dans le presse-papiers")
+                  + (_tr(" et dans « %s ».") % f.name if f else ".")
+                  + _tr("\n\nIl contient la version, la machine, les bibliothèques, l'état des moteurs, "
                     "le dernier calcul lancé et la fin des journaux. Aucun chemin de fichier "
-                    "personnel : seulement des noms.")
+                    "personnel : seulement des noms."))
         b.setDetailedText(texte)
         b.exec()
 

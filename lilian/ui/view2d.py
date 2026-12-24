@@ -405,7 +405,7 @@ class View2D(QWidget):
 
     def _pick_text(self, t):
         if t == "Texte…":
-            txt, ok = QInputDialog.getText(self, "Texte", "Texte à placer :")
+            txt, ok = QInputDialog.getText(self, "Texte", _tr("Texte à placer :"))
             if not ok or not txt:
                 return
             self.text_value = txt
@@ -447,7 +447,7 @@ class View2D(QWidget):
             self.mol.flag_atoms = set()
             return
         self.mol.flag_atoms = {i for _n, atoms in res for i in atoms if self.mol.atoms[i].el != "H"}
-        self.say("⚠ PAINS : " + ", ".join(n for n, _ in res) if res else "Aucun PAINS détecté (filtres PAINS A/B/C).")
+        self.say("⚠ PAINS : " + ", ".join(n for n, _ in res) if res else _tr("Aucun PAINS détecté (filtres PAINS A/B/C)."))
         self.mol.changed("geom")
 
     def _detect_pains_quiet(self):
@@ -549,7 +549,7 @@ class View2D(QWidget):
     def _from_smiles(self):
         if self._locked():
             return
-        txt, ok = QInputDialog.getText(self, "SMILES", "SMILES de la molécule :")
+        txt, ok = QInputDialog.getText(self, "SMILES", _tr("SMILES de la molécule :"))
         if not ok or not txt.strip():
             return
         try:
@@ -672,8 +672,8 @@ class View2D(QWidget):
     def _set_snap_bond(self, on: bool):
         self.snap_bond = bool(on)
         self._paint_snap_btn()
-        self.say("Longueurs de liaison imposées." if on
-                 else "Longueurs de liaison libres : la liaison va exactement où tu relâches.")
+        self.say(_tr("Longueurs de liaison imposées.") if on
+                 else _tr("Longueurs de liaison libres : la liaison va exactement où tu relâches."))
 
     def _paint_snap_btn(self):
         vert = "#2e9e45"
@@ -729,7 +729,7 @@ class View2D(QWidget):
         self.mol.changed("topo")
         self.fit_view()
         msg = "Air : %d molécule(s) ajoutée(s) — %s" % (len(added), ", ".join(added))
-        self.say(msg + (" ; échec : " + ", ".join(failed) if failed else ""))
+        self.say(msg + (_tr(" ; échec : ") + ", ".join(failed) if failed else ""))
 
     def _reflow(self, spans, per_row: int = 5, gap: float = 2.2):
         """Range les fragments qui viennent d'être ajoutés en grille, à droite du dessin d'origine."""
@@ -1912,7 +1912,7 @@ class View2D(QWidget):
                 for i in targets:
                     m.atoms[i].fs = v
         elif act is b_size:
-            v, ok = QInputDialog.getDouble(self, "Épaisseur de la liaison", "Épaisseur (px) :", 2.0, 0.5, 12.0, 1)
+            v, ok = QInputDialog.getDouble(self, "Épaisseur de la liaison", _tr("Épaisseur (px) :"), 2.0, 0.5, 12.0, 1)
             if ok:
                 m.push_undo()
                 if bi is not None:
@@ -1939,7 +1939,7 @@ class View2D(QWidget):
                 QApplication.clipboard().setText(rb.smiles(m))
                 self.say("SMILES copié.")
             except Exception as ex:
-                self.say("SMILES indisponible : " + str(ex)[:60])
+                self.say(_tr("SMILES indisponible :") + " " + str(ex)[:60])
         m.changed("geom")
 
     # ------------------------------------------------------------ molette, clavier

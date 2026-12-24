@@ -141,7 +141,7 @@ class PanneauMoteurs(QWidget):
     def _check(self):
         self._refresh()
         self.b_chk.setEnabled(False)
-        self.log.appendPlainText("Lecture des versions (lancement du python des moteurs)…")
+        self.log.appendPlainText(_tr("Lecture des versions (lancement du python des moteurs)…"))
         self.thread = CheckThread()
         self.thread.done.connect(self._versions)
         self.thread.start()
@@ -153,23 +153,50 @@ class PanneauMoteurs(QWidget):
                                                              for k, ok in manager.status().items()))
         rep = manager.root() / "BUILD_REPORT.txt"
         if rep.exists():
-            self.log.appendPlainText("\n--- rapport de compilation ---\n" + rep.read_text(encoding="utf-8",
+            self.log.appendPlainText(_tr("\n--- rapport de compilation ---\n") + rep.read_text(encoding="utf-8",
                                                                                           errors="replace"))
 
     def _diagnostic(self):
-        """Affiche le relevé brut du dossier des moteurs."""
-        self.log.appendPlainText("=== DIAGNOSTIC DES MOTEURS ===")
+        """Affiche le relevé brut du dossier des moteurs, puis VÉRIFIE par un import réel.
+
+        La liste des composants manquants est d'abord établie sur l'existence d'un dossier, ce qui
+        est instantané mais faillible : un paquet installé peut ranger son code ailleurs que là où
+        on le cherche, et il était alors déclaré absent — OpenMM et PDBFixer figuraient parmi les
+        absents sur une installation où la dynamique moléculaire tournait très bien.
+
+        Ici seulement, on importe pour de bon. C'est la preuve la plus forte — un paquet qui
+        s'importe EST là — et c'est l'endroit où le prix en vaut la peine : on vient justement de
+        chercher pourquoi quelque chose ne marche pas. La table est ensuite redessinée avec cette
+        réponse-là.
+        """
+        self.log.appendPlainText(_tr("=== DIAGNOSTIC DES MOTEURS ==="))
         try:
             self.log.appendPlainText(manager.diagnostic())
         except Exception as e:
-            self.log.appendPlainText(f"diagnostic impossible : {e}")
+            self.log.appendPlainText(_tr("diagnostic impossible : %s") % e)
+        try:
+            manquants = [manager.MODULE_DE_CLE[k] for k, _l, _w, _li in COMPONENTS
+                         if k in manager.MODULE_DE_CLE and not manager.status().get(k, False)]
+            if manquants:
+                essais = manager.probe_modules(manquants)
+                self.log.appendPlainText(_tr("--- VÉRIFICATION PAR IMPORT RÉEL ---"))
+                for mod, err in sorted(essais.items()):
+                    # La raison vient du cache, où elle est rangée NON TRADUITE : c'est ici,
+                    # où la langue courante est connue, qu'elle se traduit.
+                    self.log.appendPlainText("  %-24s %s"
+                                             % (mod, _tr(err) if err else _tr("s'importe")))
+                # Un import réussi corrige la table : `status()` en tient compte désormais.
+                if any(e == "" for e in essais.values()):
+                    self._refresh()
+        except Exception as e:
+            self.log.appendPlainText(_tr("vérification par import impossible : %s") % e)
         self.log.appendPlainText("")
         self.log.verticalScrollBar().setValue(0)
 
     def _copy(self):
         from PySide6.QtWidgets import QApplication
         QApplication.clipboard().setText(self.log.toPlainText())
-        self.log.appendPlainText("\n(texte du journal copié dans le presse-papiers)")
+        self.log.appendPlainText(_tr("\n(texte du journal copié dans le presse-papiers)"))
 
     def _licences(self):
         """Liste complète des paquets embarqués avec leur licence, écrite à la compilation."""
@@ -179,9 +206,9 @@ class PanneauMoteurs(QWidget):
                 self.log.appendPlainText(f"\n--- {name} ---\n"
                                          + f.read_text(encoding="utf-8", errors="replace")[:20000])
                 return
-        self.log.appendPlainText("Le relevé des licences est écrit à la compilation (engines/THIRD_PARTY_LICENSES.txt) "
+        self.log.appendPlainText(_tr("Le relevé des licences est écrit à la compilation (engines/THIRD_PARTY_LICENSES.txt) "
                                  "et n'est pas présent ici. Les licences de chaque composant sont listées ci-dessus, "
-                                 "et le détail complet est dans Info → Détails.")
+                                 "et le détail complet est dans Info → Détails."))
 
 
 class EnginesDialog(QDialog):

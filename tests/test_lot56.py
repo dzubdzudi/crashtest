@@ -67,8 +67,22 @@ _MOTS_FR = (r"le|la|les|un|une|des|du|de|et|ou|pour|dans|sur|par|est|sont|ce|cet
             r"nombre|onde|cette|celui|celle|ceux|rien|jamais|toujours")
 MOTS = re.compile(r"\b(?:%s)\b" % _MOTS_FR, re.I)
 ACCENTS = re.compile(r"[éèêëàâçùûüôöîïœÉÈÊÀÂÇÙÛÔÎŒ]")
+#: Signature d'une CITATION bibliographique : des initiales d'auteurs, puis une revue, une année et
+#: des pages. Une référence se recopie à l'identique dans toutes les langues — la traduire la
+#: rendrait fausse —, et ses abréviations de revues (« Mol. Des. », « Angew. Chem. ») ressemblent à
+#: s'y méprendre à des mots français. On ne la signale donc pas.
+CITATION = re.compile(r"(?:\b[A-Z]\.\s?[A-Z]?\.?\s[A-Z][a-zA-Zéèêöüäç'\u2019-]+,).*"
+                      r"(?:19|20)\d{2}\b")
+
 #: Accentués qui s'écrivent AINSI en anglais : les signaler reviendrait à demander « Poincare ».
-ACCENTS_OK = ("poincaré", "ångström", "hückel", "schrödinger", "møller", "brønsted", "fourier",
+ACCENTS_OK = (
+    # Ancré sur les limites de mot : sans les « \b », « rouillé » se retrouve aussi au milieu
+    # de « verrouillée », qui cesserait alors d'être détecté comme du français. C'est le même
+    # piège que les fragments de traduction trop larges, et il se referme de la même façon.
+    r"\brouillé\b",
+    # Des NOMS D'AUTEURS accentués, qui s'écrivent ainsi dans toutes les langues : les
+    # signaler ferait « traduire » une référence d'article, c'est-à-dire la rendre fausse.
+    "rappé", "cancès", "schüürmann", "schrödinger", "müller", "grimme", "ehlert","poincaré", "ångström", "hückel", "schrödinger", "møller", "brønsted", "fourier",
               "å", "debye", "löwdin")
 FICHIERS = re.compile(r"[\w-]+\.(csv|txt|xyz|pdb|npy|json|log|png|glb|sdf|mol2|pdbqt|xml|dcd|inp|"
                       r"out|molden|pkl|lilian|py|html|md|yml|zip|exe|gbw|fchk)\b", re.I)
@@ -78,7 +92,13 @@ def francais(s) -> bool:
     """Vrai si ce texte contient encore du français."""
     if not isinstance(s, str) or len(s.strip()) < 3:
         return False
+    if CITATION.search(s):
+        return False
     nu = FICHIERS.sub(" ", re.sub(r"<[^>]+>", " ", s.strip()))
+    # « et al. » est du LATIN, écrit tel quel dans une bibliographie anglaise. Le signaler comme du
+    # français ferait « traduire » une citation d'article, c'est-à-dire la rendre fausse : une
+    # référence se recopie à l'identique ou ne sert plus à rien.
+    nu = re.sub(r"\bet\s+al\.?", " ", nu, flags=re.I)
     sonde = nu
     for mot in ACCENTS_OK:
         sonde = re.sub(mot, " ", sonde, flags=re.I)

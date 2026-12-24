@@ -37,6 +37,9 @@ REFS_EN = {
     "s-dftd3": "S. Ehlert, simple-dftd3: a free reimplementation of the D3 correction "
                "(https://github.com/dftd3/simple-dftd3); used by Lilian through the “dftd3” "
                "package.",
+    "OpenMM / PDBFixer": "P. Eastman et al., \u201cOpenMM 7: Rapid development of high "
+                         "performance algorithms for molecular dynamics\u201d, PLoS Comput. Biol. "
+                         "2017, 13, e1005659 (PDBFixer is part of the OpenMM project).",
     "Référence TMS": "Shifts are obtained as δ = σ(TMS) − σ(atom), with TMS computed at the same "
                      "level; see for instance M. W. Lodewyk, M. R. Siebert, D. J. Tantillo, "
                      "“Computational prediction of 1H and 13C chemical shifts”, Chem. Rev. 2012, "
@@ -44,10 +47,34 @@ REFS_EN = {
 }
 
 
+#: Les INTITULÉS de références écrits en français. Le nom sert de clé à `R()`, donc il ne change
+#: pas dans le code — seule sa forme affichée est traduite ici.
+NOMS_REFS_EN = {
+    "Rayons covalents": "Covalent radii",
+    "Rayons de van der Waals": "van der Waals radii",
+    "Référence TMS": "TMS reference",
+    "Boltzmann RMN": "NMR Boltzmann averaging",
+    "SMD (tirage)": "SMD (pulling)",
+}
+
+
+def _typo_en(s: str) -> str:
+    """Les guillemets français d'une citation deviennent anglais.
+
+    Le titre d'un article ne se traduit pas — le recopier autrement rendrait la référence fausse —
+    mais les chevrons qui l'entourent sont une convention typographique française, déplacée dans
+    une page anglaise. Seule la ponctuation change ; pas un mot de la citation.
+    """
+    return (s.replace("« ", "\u201c").replace(" »", "\u201d")
+             .replace("«", "\u201c").replace("»", "\u201d"))
+
+
 def _refs_en() -> str:
-    """La liste des références, avec les quatre annotations traduites."""
-    return "".join(f"<li><b>[{i + 1}] {n}</b> — {REFS_EN.get(n, texte)}</li>"
-                   for i, (n, texte) in enumerate(D.REFS))
+    """La liste des références : intitulés traduits, citations à l'identique."""
+    return "".join(
+        "<li><b>[%d] %s</b> — %s</li>"
+        % (i + 1, NOMS_REFS_EN.get(n, n), REFS_EN.get(n) or _typo_en(texte))
+        for i, (n, texte) in enumerate(D.REFS))
 
 
 def details_html_en() -> str:

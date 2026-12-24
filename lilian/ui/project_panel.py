@@ -10,6 +10,17 @@ from PySide6.QtWidgets import (QDialog, QFileDialog, QHBoxLayout, QInputDialog, 
 from lilian import methods
 from lilian.project2 import KINDS, LilianProject
 
+def _tr(s):
+    """Traduit un texte que l'enrobage de Qt ne voit pas.
+
+    `QMessageBox.addButton` n'est pas enrobé — ce n'est pas `setText` — et un texte déjà formaté
+    avec sa valeur ne correspond plus à aucune entrée du dictionnaire. Ces deux cas-là se
+    traduisent donc à la main, ici.
+    """
+    from lilian.traduction import tr_texte
+    return tr_texte(str(s)) if s else s
+
+
 
 def dot_icon(rgb) -> QIcon:
     pm = QPixmap(16, 16)
@@ -27,7 +38,7 @@ def confirm(parent, text: str) -> bool:
     """« Êtes-vous sûr ? » : bouton Oui par défaut, donc Entrée valide."""
     box = QMessageBox(parent)
     box.setWindowTitle("Confirmation")
-    box.setText(text + "\n\nÊtes-vous sûr ?")
+    box.setText(text + _tr("\n\nÊtes-vous sûr ?"))
     yes = box.addButton("Oui", QMessageBox.AcceptRole)
     box.addButton("Non", QMessageBox.RejectRole)
     box.setDefaultButton(yes)
@@ -375,11 +386,35 @@ class ProjectPanel(QWidget):
         if r.get("folder"):
             self.result_activated.emit(r)
             return
-        # Sans dossier il n'y a rien à rouvrir : le code est alors le seul recours, et il relance.
-        if r.get("code"):
-            self.code_activated.emit(r["code"])
-            return
         from PySide6.QtWidgets import QMessageBox
+        # SANS DOSSIER, ON NE RELANCE PAS DE SOI-MÊME.
+        #
+        # Le code de reproductibilité était appliqué directement, ce qui RELANCE un calcul. Or un
+        # double-clic sur un résultat veut dire « montre-moi celui-là », jamais « refais-le » : on
+        # demandait à voir et on déclenchait des heures de calcul, en remplaçant au passage les
+        # réglages du panneau et parfois la molécule dessinée. Quand le code était en plus mal
+        # formé, la seule réponse obtenue était un reproche sur le format du code — à côté de la
+        # question posée, et déroutant pour qui voulait juste consulter un résultat.
+        #
+        # Reprendre le code reste à une touche près, mais c'est le chercheur qui le décide.
+        if r.get("code"):
+            boite = QMessageBox(self)
+            boite.setWindowTitle("Rouvrir le résultat")
+            boite.setIcon(QMessageBox.Question)
+            boite.setText("Ce résultat ne garde pas de dossier de calcul : il n'y a rien à "
+                          "rouvrir tel quel.")
+            boite.setInformativeText(
+                _tr("Il garde en revanche son code de reproductibilité. Le reprendre REMET LES "
+                    "RÉGLAGES de ce calcul et en lance un nouveau — ce qui peut durer longtemps "
+                    "et remplacer la molécule en cours.\n\nCode : %s") % r["code"])
+            relancer = boite.addButton(_tr("Reprendre le code et relancer"),
+                                       QMessageBox.AcceptRole)
+            boite.addButton(_tr("Annuler"), QMessageBox.RejectRole)
+            boite.setDefaultButton(relancer)
+            boite.exec()
+            if boite.clickedButton() is relancer:
+                self.code_activated.emit(r["code"])
+            return
         QMessageBox.information(
             self, "Rouvrir le résultat",
             "Ce résultat ne garde ni dossier de calcul ni code de reproductibilité : il n'y a rien "

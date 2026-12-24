@@ -561,7 +561,7 @@ class DockPanel(QWidget):
             QMessageBox.information(self, "Enregistrer", "Cette cible n'a pas de récepteur ou de pose à écrire.")
             return
         name = "%s_pose%d_complexe.pdb" % (Path(str(t.get("receptor"))).parent.name or "cible", row["i"] + 1)
-        out, _ = QFileDialog.getSaveFileName(self, "Enregistrer le complexe", name, "Fichier PDB (*.pdb)")
+        out, _ = QFileDialog.getSaveFileName(self, _tr("Enregistrer le complexe"), name, _tr("Fichier PDB (*.pdb)"))
         if not out:
             return
         try:
@@ -596,7 +596,7 @@ class DockPanel(QWidget):
         if not self.rows:
             self.lbl.setText("Aucune pose à enregistrer.")
             return
-        f, _ = QFileDialog.getSaveFileName(self, "Enregistrer le tableau", "poses.csv", "CSV (*.csv)")
+        f, _ = QFileDialog.getSaveFileName(self, _tr("Enregistrer le tableau"), "poses.csv", "CSV (*.csv)")
         if not f:
             return
         heads = [self.table.horizontalHeaderItem(c).text() for c in range(self.table.columnCount())]
@@ -683,7 +683,7 @@ class DockPanel(QWidget):
         try:
             box.setPlainText(methods.generate(recs))
         except Exception as e:
-            box.setPlainText("Paragraphe indisponible : %s" % e)
+            box.setPlainText(_tr("Paragraphe indisponible : %s") % e)
         box.setReadOnly(True)
         v.addWidget(box, 1)
         b = QPushButton("Copier")
@@ -729,7 +729,7 @@ class DockPanel(QWidget):
             self.lbl.setText("smina est absent de cette installation (Info → Moteurs pour le détail).")
 
     def _browse(self):
-        f, _ = QFileDialog.getOpenFileName(self, "Choisir un fichier PDB", "", "PDB (*.pdb *.ent)")
+        f, _ = QFileDialog.getOpenFileName(self, _tr("Choisir un fichier PDB"), "", "PDB (*.pdb *.ent)")
         if f:
             self.target.setText(f)
 
@@ -814,11 +814,11 @@ class DockPanel(QWidget):
         if len(m.atoms) > 2 and float(_np.abs(m.coords()[:, 2]).max()) < 0.05:
             # Molécule encore plate : elle vient d'être dessinée en 2D sans passer par la 3D. Docker un cycle
             # aplati n'a aucun sens — autant le dire et construire la géométrie avant de lancer le moteur.
-            self.log.appendPlainText("ligand plat (dessin 2D) : construction de la géométrie 3D avant docking")
+            self.log.appendPlainText(_tr("ligand plat (dessin 2D) : construction de la géométrie 3D avant docking"))
             try:
                 how, en = rb.optimize(m)
                 m.changed("geom")
-                self.log.appendPlainText("  géométrie 3D par %s%s"
+                self.log.appendPlainText(_tr("  géométrie 3D par %s%s")
                                          % (how, "" if en is None else " (MMFF %.1f kcal/mol)" % en))
             except Exception as e:
                 QMessageBox.warning(self, "Dock", "La molécule est encore plate et la géométrie 3D a échoué "
@@ -860,9 +860,9 @@ class DockPanel(QWidget):
         needed = (["smina", "pdbfixer"] if mode in METAL_MODES else ["vina", "meeko", "pdbfixer"])
         missing = [n for n in needed if not st.get(n)]
         if missing:
-            QMessageBox.information(self, "Dock", "Il manque dans cette compilation : " + ", ".join(missing) + ".\n"
+            QMessageBox.information(self, "Dock", _tr("Il manque dans cette compilation : ") + ", ".join(missing) + _tr(".\n"
                                     "Info → Moteurs → Vérifier pour le détail ; le journal de compilation (étape « moteurs ») "
-                                    "contient le rapport des outils embarqués.")
+                                    "contient le rapport des outils embarqués."))
             return
         params0 = {"engine": "vina", "mode": self.mode.currentData()}
         workdir = Path(self.make_workdir("vina_" + self.mode.currentData(), params0))
@@ -938,8 +938,8 @@ class DockPanel(QWidget):
     def _save_cartoon(self):
         """Enregistre la protéine et son ligand : modèle 3D (.glb) ou image nette (.png)."""
         out, sel = QFileDialog.getSaveFileName(
-            self, "Enregistrer le modèle", "complexe.glb",
-            "Modèle 3D glTF binaire (*.glb);;Image PNG 600 dpi (*.png)")
+            self, _tr("Enregistrer le modèle"), "complexe.glb",
+            _tr("Modèle 3D glTF binaire (*.glb);;Image PNG 600 dpi (*.png)"))
         if not out:
             return
         try:
@@ -1001,7 +1001,7 @@ class DockPanel(QWidget):
         dlg.exec()
 
     def _save_image(self, img, default_name: str):
-        out, _ = QFileDialog.getSaveFileName(self, "Enregistrer l'image", default_name, "Image PNG (*.png)")
+        out, _ = QFileDialog.getSaveFileName(self, _tr("Enregistrer l'image"), default_name, "Image PNG (*.png)")
         if out:
             img.save(out, "PNG")
             self.lbl.setText(_tr("Image enregistrée : %s") % Path(out).name)
@@ -1046,7 +1046,7 @@ class DockPanel(QWidget):
         self.tgt_pick.blockSignals(True)
         self.tgt_pick.clear()
         if len(names) > 1:
-            self.tgt_pick.addItem("Toutes les cibles (%d)" % len(names), None)
+            self.tgt_pick.addItem(_tr("Toutes les cibles (%d)") % len(names), None)
         for n in names:
             best = min((r["score"] for r in self.rows
                         if str(r.get("target")) == n and isinstance(r.get("score"), (int, float))), default=None)
@@ -1144,7 +1144,7 @@ class DockPanel(QWidget):
         from PySide6.QtCore import Qt as _Qt
         d = (self.result or {}).get("dir") or getattr(self, "_last_dir", "")
         if not d:
-            QMessageBox.information(self, "Files", "Lance d'abord un docking.")
+            QMessageBox.information(self, "Files", _tr("Lance d'abord un docking."))
             return
         f = getattr(self, "_fen_fichiers", None)
         if f is None:
@@ -1193,7 +1193,7 @@ class DockPanel(QWidget):
                     _rmsd_pair(p) if p else "",
                     "—" if p.get("rmsd_heavy") is None else "%.2f" % float(p["rmsd_heavy"]),
                     "—" if p.get("rmsd_h") is None else "%.2f" % float(p["rmsd_h"]), mc,
-                    "clic pour analyser" if row.get("i") is not None else ""]
+                    _tr("clic pour analyser") if row.get("i") is not None else ""]
             for c, tx in enumerate(vals):
                 it = QTableWidgetItem(tx)
                 if c == 5 and p.get("rmsd_heavy") is not None:
@@ -1211,10 +1211,12 @@ class DockPanel(QWidget):
         # le faisait rogner. Il est dans l'infobulle et dans le paragraphe de méthodes.
         self.table.horizontalHeaderItem(2).setToolTip(
             _tr("Score du moteur, en kcal/mol%s. Plus il est négatif, meilleur est l'ajustement.")
-            % ((" — barème %s" % ", ".join(sorted(kinds))) if kinds else ""))
+            % ((_tr(" — barème %s") % ", ".join(sorted(kinds))) if kinds else ""))
         dt = time.time() - self.t0
         ok = [t for t in res["targets"] if t["ok"]]
-        self.lbl.setText(f"Terminé en {dt:.0f} s : {len(ok)}/{len(res['targets'])} cible(s)" + (f" ; meilleur score {best[0]} kcal/mol ({best[1]})" if best else ""))
+        self.lbl.setText(
+            _tr("Terminé en %.0f s : %d/%d cible(s)") % (dt, len(ok), len(res["targets"]))
+            + (_tr(" ; meilleur score %s kcal/mol (%s)") % (best[0], best[1]) if best else ""))
         if self.on_result and self._job_cache:
             o = self._job_cache["job"]["options"]
             summary = {"best_score": best[0] if best else None, "targets": [{"target": t["target"], "ok": t["ok"],
@@ -1243,14 +1245,14 @@ class DockPanel(QWidget):
         # Le bleu ne veut dire quelque chose que s'il y a un ligand co-cristallisé à comparer, donc en redocking.
         redock = self.mode.currentData() in REDOCK_MODES and any(x.get("reference") for x in res["targets"])
         self.legend.setText(
-            ("Vue 3D : <span style='color:rgb(40,110,240)'><b>bleu</b></span> = ligand co-cristallisé ; "
+            (_tr("Vue 3D : <span style='color:rgb(40,110,240)'><b>bleu</b></span> = ligand co-cristallisé ; "
              "<span style='color:rgb(220,40,200)'><b>magenta</b></span> = pose redockée ; gris = résidus de la "
-             "poche ; orange = métal." if redock else
-             "Vue 3D : <span style='color:rgb(220,40,200)'><b>magenta</b></span> = pose sélectionnée ; "
-             "gris = résidus de la poche ; orange = métal."))
+             "poche ; orange = métal.") if redock else
+             _tr("Vue 3D : <span style='color:rgb(220,40,200)'><b>magenta</b></span> = pose sélectionnée ; "
+             "gris = résidus de la poche ; orange = métal.")))
         warn = [t.get("preparation_warning") for t in res["targets"] if t.get("preparation_warning")]
         self.res_lbl.setText(
-            ("%d pose(s) sur %d cible(s)" % (sum(1 for r in self.rows if r.get("i") is not None), len(res["targets"])))
+            (_tr("%d pose(s) sur %d cible(s)") % (sum(1 for r in self.rows if r.get("i") is not None), len(res["targets"])))
             + (" — meilleur score %s kcal/mol" % best[0] if best else "")
             + ("<br><span style='color:#a3271f'>⚠ %s</span>" % warn[0] if warn else ""))
         self.res_lbl.setTextFormat(Qt.RichText)
@@ -1290,7 +1292,7 @@ class DockPanel(QWidget):
 
     def _save_diagram(self):
         """Diagramme des interactions en image : la vue 3D s'enregistre déjà depuis l'éditeur."""
-        f, _ = QFileDialog.getSaveFileName(self, "Enregistrer le diagramme", "interactions.png", "Image PNG (*.png)")
+        f, _ = QFileDialog.getSaveFileName(self, _tr("Enregistrer le diagramme"), "interactions.png", "Image PNG (*.png)")
         if f and hasattr(self.inter, "save_png"):
             self.inter.save_png(f, 600)
 

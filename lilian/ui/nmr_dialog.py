@@ -8,6 +8,17 @@ from PySide6.QtWidgets import (QDialog, QHBoxLayout, QLabel, QPlainTextEdit, QPu
 
 from lilian.nmr.display import COLORS
 
+def _tr(s):
+    """Traduit un MODÈLE de texte avant que ses valeurs n'y entrent.
+
+    Formaté d'abord, un message ne correspond plus à aucune entrée du dictionnaire et reste dans
+    sa langue d'origine. C'est ainsi qu'une interface se retrouve à moitié traduite sans que rien
+    ne le signale.
+    """
+    from lilian.traduction import tr_texte
+    return tr_texte(str(s)) if s else s
+
+
 CONF_TXT = {"qm": "valeur calculée (GIAO)"}
 
 
@@ -57,15 +68,19 @@ class NmrDialog(QDialog):
         v = QVBoxLayout(self)
         if qm:
             ref = qm.get("reference")
-            txt = [f"Niveau : <b>{qm.get('level', '?')}</b> — milieu : <b>{qm.get('solvent', '?')}</b> — "
-                   f"{qm.get('n_kept', '?')}/{qm.get('n_conf', '?')} conformère(s) retenu(s) à {qm.get('temperature', 298.15):g} K."]
+            txt = [_tr("Niveau : <b>%s</b> — milieu : <b>%s</b> — %s/%s conformère(s) retenu(s) "
+                       "à %g K.")
+                   % (qm.get("level", "?"), qm.get("solvent", "?"), qm.get("n_kept", "?"),
+                      qm.get("n_conf", "?"), qm.get("temperature", 298.15))]
             if qm.get("weights"):
-                txt.append("Poids de Boltzmann : " + ", ".join(f"{w * 100:.1f} %" for w in qm["weights"]) + ".")
+                txt.append(_tr("Poids de Boltzmann : ") + ", ".join(f"{w * 100:.1f} %" for w in qm["weights"]) + ".")
             if ref:
-                txt.append(f"Référence TMS calculée au même niveau : σ(C) = {ref['C']:.2f} ppm, σ(H) = {ref['H']:.2f} ppm "
-                           f"({qm.get('reference_how', '')}) ; δ = σ(TMS) − σ(atome).")
+                txt.append(
+                    _tr("Référence TMS calculée au même niveau : σ(C) = %.2f ppm, "
+                        "σ(H) = %.2f ppm (%s) ; δ = σ(TMS) − σ(atome).")
+                    % (ref["C"], ref["H"], qm.get("reference_how", "")))
             else:
-                txt.append("<b>Sans référence TMS</b> : les valeurs du tableau sont des écrans σ, pas des déplacements δ.")
+                txt.append(_tr("<b>Sans référence TMS</b> : les valeurs du tableau sont des écrans σ, pas des déplacements δ."))
             for nt in qm.get("notes", []):
                 txt.append("⚠ " + nt)
             head = QLabel("<br>".join(txt))

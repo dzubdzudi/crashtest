@@ -1503,7 +1503,7 @@ class CalcPanel(QWidget):
         except Exception as e:
             QMessageBox.warning(self, "Scan", "Le fichier n'a pas pu être écrit :\n%s" % e)
             return
-        self.logbox.appendPlainText("Valeurs du scan écrites : %s" % dest)
+        self.logbox.appendPlainText(_tr("Valeurs du scan écrites : %s") % dest)
 
     def _scan_png(self):
         if not self.scan_plot.d:
@@ -1517,7 +1517,7 @@ class CalcPanel(QWidget):
         if not img.save(dest):
             QMessageBox.warning(self, "Scan", "L'image n'a pas pu être écrite.")
             return
-        self.logbox.appendPlainText("Graphe du scan écrit : %s (%d × %d, 600 dpi)"
+        self.logbox.appendPlainText(_tr("Graphe du scan écrit : %s (%d × %d, 600 dpi)")
                                     % (dest, img.width(), img.height()))
 
     def restore(self, record: dict) -> str:
@@ -1533,7 +1533,20 @@ class CalcPanel(QWidget):
         self.result = res
         self.show_result_tabs(True)
         self._poser_fichiers(res, record)
-        self.logbox.appendPlainText("Résultat rouvert depuis %s" % res.get("dir", ""))
+        # Le modèle se traduit AVANT que le chemin n'y entre : soudé à sa valeur, il ne
+        # correspondait plus à rien et la ligne restait française.
+        self._append_log(_tr("Résultat rouvert depuis %s") % res.get("dir", ""))
+        if res.get("reconstruit"):
+            # DIRE QUE C'EST UNE RECONSTITUTION. Le résultat est juste — il sort de la sortie que
+            # le moteur a lui-même écrite — mais il est moins complet que le fichier d'origine :
+            # ni grilles, ni tableaux. Laisser croire le contraire exposerait à chercher une carte
+            # qui n'a jamais été enregistrée, et à conclure à un défaut du logiciel.
+            self._append_log(
+                "Ce résultat a été reconstitué à partir de la sortie du moteur (xtb.out) : le "
+                "calcul est antérieur à la version 0.49, qui n'écrivait pas encore de fichier de "
+                "résultat pour xtb. Les valeurs affichées sont celles du calcul ; en revanche les "
+                "grilles et les tableaux détaillés n'ont pas été enregistrés à l'époque. Relance "
+                "le calcul si tu en as besoin.")
         if res.get("esp", {}).get("grids"):
             self._esp_shown = False
             self._toggle_esp()
@@ -1564,8 +1577,8 @@ class CalcPanel(QWidget):
         meta, rho, pot = self._esp_data()
         if meta is None:
             QMessageBox.information(self, "Carte ESP",
-                                    "Lance d'abord un calcul « Carte ESP » : il produit la densité et le "
-                                    "potentiel sur une même grille.")
+                                    _tr("Lance d'abord un calcul « Carte ESP » : il produit la densité et le "
+                                    "potentiel sur une même grille."))
             return
         bound = float(self.esp_range.value()) or None
         meshes, lo, hi = surfaces.esp_meshes(
@@ -1644,8 +1657,8 @@ class CalcPanel(QWidget):
         arr = grids.get(which)
         if arr is None:
             QMessageBox.information(self, "Fukui",
-                                    "Lance d'abord un calcul « Fukui » avec un niveau PySCF : il calcule "
-                                    "les trois états de charge sur la même grille.")
+                                    _tr("Lance d'abord un calcul « Fukui » avec un niveau PySCF : il calcule "
+                                    "les trois états de charge sur la même grille."))
             return
         meshes = surfaces.fukui_meshes(arr, g["origin"], g["step"], iso=float(self.fk_iso.value()),
                                        alpha=int(self.fk_alpha.value()))
@@ -1676,8 +1689,8 @@ class CalcPanel(QWidget):
         text = (self.result or {}).get("molden")
         if not text:
             QMessageBox.information(self, "QTAIM",
-                                    "Aucun fichier d'orbitales disponible : lance un calcul d'abord. "
-                                    "Toutes les tâches en produisent un.")
+                                    _tr("Aucun fichier d'orbitales disponible : lance un calcul d'abord. "
+                                    "Toutes les tâches en produisent un."))
             return
         md = orbitals.parse_molden(text)
         if md is None:
@@ -1787,10 +1800,10 @@ class CalcPanel(QWidget):
         import csv
         from PySide6.QtWidgets import QFileDialog, QMessageBox
         if not self._qtaim or not self._qtaim.get("cps"):
-            QMessageBox.information(self, "QTAIM", "Lance d'abord l'analyse.")
+            QMessageBox.information(self, "QTAIM", _tr("Lance d'abord l'analyse."))
             return
-        path, _ = QFileDialog.getSaveFileName(self, "Enregistrer le tableau", "qtaim.csv",
-                                              "Valeurs séparées (*.csv)")
+        path, _ = QFileDialog.getSaveFileName(self, _tr("Enregistrer le tableau"), "qtaim.csv",
+                                              _tr("Valeurs séparées (*.csv)"))
         if not path:
             return
         els = self._qtaim.get("els") or []
@@ -1814,7 +1827,7 @@ class CalcPanel(QWidget):
         except Exception as e:
             QMessageBox.warning(self, "QTAIM", "Écriture impossible : %s" % e)
             return
-        QMessageBox.information(self, "QTAIM", "%d points critiques écrits dans :\n%s"
+        QMessageBox.information(self, "QTAIM", _tr("%d points critiques écrits dans :\n%s")
                                 % (len(self._qtaim["cps"]), path))
 
     def _cp_selected(self):
@@ -2001,10 +2014,10 @@ class CalcPanel(QWidget):
         prop = s.mult if (s.mult - 1) % 2 == ne % 2 else (2 if ne % 2 else 1)
         r = QMessageBox.question(
             self, "Multiplicité impossible",
-            "Le système a <b>%d électrons</b> (nombre %s) et la multiplicité demandée est <b>%d</b>, qui suppose "
+            _tr("Le système a <b>%d électrons</b> (nombre %s) et la multiplicité demandée est <b>%d</b>, qui suppose "
             "%d électron(s) célibataire(s) : c'est arithmétiquement impossible, et le moteur s'arrêterait sur une "
             "erreur fatale.<br><br><b>Multiplicité proposée : %d</b><br><small>%s</small><br><br>Corriger et "
-            "lancer le calcul ?" % (ne, "impair" if ne % 2 else "pair", mult, mult - 1, prop, s.reason),
+            "lancer le calcul ?") % (ne, "impair" if ne % 2 else "pair", mult, mult - 1, prop, s.reason),
             QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
         if r != QMessageBox.Yes:
             return False
@@ -2167,9 +2180,10 @@ class CalcPanel(QWidget):
     def _need_engine(self, eng: str) -> bool:
         ok = manager.status().get(eng, False)
         if not ok:
-            QMessageBox.information(self, "Moteurs de calcul",
-                                    f"{eng} est absent de cette installation.\nInfo → Moteurs → Vérifier "
-                                    f"pour le détail des composants embarqués.")
+            QMessageBox.information(
+                self, "Moteurs de calcul",
+                _tr("%s est absent de cette installation.\nInfo → Moteurs → Vérifier pour le "
+                    "détail des composants embarqués.") % eng)
         return ok
 
     def run_current(self):
@@ -2219,10 +2233,10 @@ class CalcPanel(QWidget):
             fn = table.get(self.task)
             if fn is None:
                 QMessageBox.information(
-                    self, "Niveau semi-empirique",
-                    "xtb ne sait pas faire « %s ». Il optimise, calcule des fréquences, des "
+                    self, _tr("Niveau semi-empirique"),
+                    _tr("xtb ne sait pas faire « %s ». Il optimise, calcule des fréquences, des "
                     "orbitales, des indices de Fukui, une carte ESP et une recherche d'état de "
-                    "transition ; la RMN et la TDDFT demandent une fonctionnelle PySCF."
+                    "transition ; la RMN et la TDDFT demandent une fonctionnelle PySCF.")
                     % self.task)
                 return
             params = {"engine": "xtb", "level": payload, "solvent": s.solvent, "task": self.task, "charge": charge,
@@ -2336,9 +2350,9 @@ class CalcPanel(QWidget):
         note = leg.get("note")
         if note is not None:
             note.setText(
-                "<span style='color:#C77A14'>Départ indicatif : cette étape reprend la géométrie "
+                _tr("<span style='color:#C77A14'>Départ indicatif : cette étape reprend la géométrie "
                 "obtenue à la FIN de la première, où cette distance aura changé. La valeur réelle sera "
-                "relevée à ce moment-là et le graphe partira de là.</span>" if sequel else "")
+                "relevée à ce moment-là et le graphe partira de là.</span>") if sequel else "")
         self._refresh_scan_cost()
 
     def _set_scan_mode(self, key: str):
@@ -2531,12 +2545,12 @@ class CalcPanel(QWidget):
             parts.append("<span style='color:#0E6FB8'><b>Bleu : %s–%s</b> (%.3f Å)</span>"
                          % (nm(ids[0]), nm(ids[1]), dist(*ids)))
         else:
-            parts.append("<span style='color:#0E6FB8'><b>Bleu : %d/2 atomes</b></span>" % len(ids))
+            parts.append(_tr("<span style='color:#0E6FB8'><b>Bleu : %d/2 atomes</b></span>") % len(ids))
         if len(ids2) == 2:
             parts.append("<span style='color:#C0392B'><b>Rouge : %s–%s</b> (%.3f Å)</span>"
                          % (nm(ids2[0]), nm(ids2[1]), dist(*ids2)))
         elif len(ids) == 2:
-            parts.append("<span style='color:#C0392B'><b>Rouge : %d/2 atomes</b> — à désigner</span>"
+            parts.append(_tr("<span style='color:#C0392B'><b>Rouge : %d/2 atomes</b> — à désigner</span>")
                          % len(ids2))
         tail = ""
         if ready:
@@ -2567,8 +2581,8 @@ class CalcPanel(QWidget):
         ids = list(view.measure_ids)[:2] if len(view.measure_ids) >= 2 else sorted(view.selected)[:2]
         if len(ids) != 2:
             QMessageBox.information(self, "Scan relaxé",
-                                    "Désigne d'abord les deux atomes dont la distance va varier : bouton "
-                                    "« Choisir les deux atomes… » de l'onglet Scan.")
+                                    _tr("Désigne d'abord les deux atomes dont la distance va varier : bouton "
+                                    "« Choisir les deux atomes… » de l'onglet Scan."))
             self.begin_scan_pick()
             return
         self._scan_picking = False
@@ -2658,7 +2672,7 @@ class CalcPanel(QWidget):
         if not rows:
             QMessageBox.information(self, "CSV", "Lance d'abord un scan.")
             return
-        path, _ = QFileDialog.getSaveFileName(self, "Enregistrer le scan", "scan.csv",
+        path, _ = QFileDialog.getSaveFileName(self, _tr("Enregistrer le scan"), "scan.csv",
                                               "Tableur (*.csv)")
         if not path:
             return
@@ -2669,7 +2683,7 @@ class CalcPanel(QWidget):
             f.write(";".join(head) + "\n")
             for r in rows:
                 f.write(";".join(fr(x) for x in r) + "\n")
-        QMessageBox.information(self, "CSV", "%d lignes enregistrées." % len(rows))
+        QMessageBox.information(self, "CSV", _tr("%d lignes enregistrées.") % len(rows))
 
     def _export_pes(self, what: str):
         """Exporte la surface : image 2D, image 3D ou relief en glTF binaire."""
@@ -2685,7 +2699,7 @@ class CalcPanel(QWidget):
         ok = (self.pes2d.save_png(path, 600) if what == "2d"
               else self.pes3d.save_png(path, 600) if what == "3d"
               else self.pes3d.save_glb(path))
-        QMessageBox.information(self, "Export", "Enregistré." if ok else "L'enregistrement a échoué.")
+        QMessageBox.information(self, "Export", _tr("Enregistré.") if ok else _tr("L'enregistrement a échoué."))
 
     def run_qm_nmr(self, m, els, coords, bonds, charge):
         """RMN quantique : fenêtre d'options, puis conformères + Boltzmann + écrans GIAO + référence TMS."""
@@ -2728,7 +2742,7 @@ class CalcPanel(QWidget):
             fen.dernier_calcul = dict(params, dir=str(workdir), label=label, etat="en cours")
         self.logbox.clear()
         if code:
-            self.logbox.appendPlainText("Code de calcul : " + code + "\n")
+            self.logbox.appendPlainText(_tr("Code de calcul :") + " " + code + "\n")
         # Le journal apparaît DÈS LE LANCEMENT : c'est la trace de ce qui tourne, pas un résultat, et
         # c'est là qu'on lit ce qui se passe quand un calcul traîne. Les onglets de résultats, eux,
         # restent masqués tant qu'il n'y a rien dedans.
@@ -2745,7 +2759,7 @@ class CalcPanel(QWidget):
         self.thread.done.connect(self._finished)
         self.b_run.setEnabled(False); self.b_scan.setEnabled(False); self.b_stop.setEnabled(True)
         self.t0 = time.time()
-        self.lbl.setText("Calcul en cours… (dossier : " + str(workdir) + ")")
+        self.lbl.setText(_tr("Calcul en cours… (dossier : ") + str(workdir) + ")")
         self.thread.start()
 
     def stop(self):
@@ -2837,7 +2851,7 @@ class CalcPanel(QWidget):
             summ = {k: res.get(k) for k in ("E", "H", "G", "n_imag", "converged") if res.get(k) is not None}
             self.on_result("dft", f"{eng} {self._last['params'].get('task', kind)} {self._last['params'].get('level', '')}".strip(),
                            self._last["params"], summ, self._last["code"], self._last["folder"])
-        lines = [f"Terminé en {dt:.1f} s."]
+        lines = [_tr("Terminé en %.1f s.") % dt]
         if res.get("E") is not None:
             lines.append(f"E = {res['E']:.6f} Eh")
         if res.get("H") is not None:
@@ -2850,7 +2864,7 @@ class CalcPanel(QWidget):
                 m.push_undo()
                 m.set_coords(c)
                 m.changed("geom")
-                lines.append("Géométrie mise à jour (Ctrl+Z pour annuler).")
+                lines.append(_tr("Géométrie mise à jour (Ctrl+Z pour annuler)."))
         if res.get("charges"):
             self.charges = res["charges"]
             if all(len(q) == len(m.atoms) for q in self.charges.values()):
@@ -2859,7 +2873,7 @@ class CalcPanel(QWidget):
             self.ch_type.addItems(list(self.charges.keys()))
         if self._lock_after(res, kind):
             m.set_locked(True)
-            lines.append("Structure verrouillée après optimisation (bouton rouge pour la déverrouiller).")
+            lines.append(_tr("Structure verrouillée après optimisation (bouton rouge pour la déverrouiller)."))
         if res.get("vibs") is not None:
             self.vibs = res["vibs"]
             self.spec.set_vibs(self.vibs)
@@ -2875,7 +2889,7 @@ class CalcPanel(QWidget):
                 self.modes.addItem(f"{v.freq:8.1f} cm⁻¹" + (f"   IR {v.ir:6.1f} km/mol" if v.ir else ""))
             n_true, n_soft = xtb.classify_imag(self.vibs)
             neg = sorted(v.freq for v in self.vibs if v.freq < xtb.IMAG_LIMIT)
-            lines.append("%d modes ; vraies fréquences imaginaires (< %d cm⁻¹) : %d%s"
+            lines.append(_tr("%d modes ; vraies fréquences imaginaires (< %d cm⁻¹) : %d%s")
                          % (len(self.vibs), int(xtb.SOFT_LIMIT), n_true,
                             " ; modes mous (entre %d et %d cm⁻¹) : %d"
                             % (int(xtb.SOFT_LIMIT), int(xtb.IMAG_LIMIT), n_soft) if n_soft else ""))
@@ -2906,7 +2920,7 @@ class CalcPanel(QWidget):
                 self.ir_info.setStyleSheet("color:#2e7d32;font-weight:bold;")
                 self.tabs.setTabText(self._ir_tab, "IR")
             if res.get("no_intensity"):
-                lines.append("(intensités IR non disponibles pour ce calcul)")
+                lines.append(_tr("(intensités IR non disponibles pour ce calcul)"))
             self._goto_tab(0)
         if res.get("molden"):
             try:
@@ -2917,11 +2931,13 @@ class CalcPanel(QWidget):
             if self.md:
                 self._fill_orbitals(m)
                 n_occ = sum(1 for o in self.md.orbs if o.occ > 0)
-                self.orb_info.setText(f"{len(self.md.orbs)} orbitales lues ({n_occ} occupées). HOMO et LUMO sont "
-                                      f"au milieu de la liste ; choisis-en une et les lobes se dessinent en 3D "
-                                      f"(bleu = amplitude positive, rouge = négative).")
+                self.orb_info.setText(
+                    _tr("%d orbitales lues (%d occupées). HOMO et LUMO sont au milieu de la "
+                        "liste ; choisis-en une et les lobes se dessinent en 3D (bleu = amplitude "
+                        "positive, rouge = négative).") % (len(self.md.orbs), n_occ))
                 self.b_lobes.setEnabled(True)
-                lines.append(f"{len(self.md.orbs)} orbitales disponibles (onglet « Orbitales »).")
+                lines.append(_tr("%d orbitales disponibles (onglet « Orbitales »).")
+                             % len(self.md.orbs))
                 # On NE dessine PAS les lobes d'office : ils sont disponibles, l'utilisateur les affiche s'il le
                 # souhaite. Les faire apparaître à chaque calcul masque la molécule sans qu'on l'ait demandé.
                 if kind == "orbitals":
@@ -2935,7 +2951,7 @@ class CalcPanel(QWidget):
             fk = res["fukui"]
             if isinstance(fk, dict) and fk.get("grids"):
                 self.fk_info.setText("Fonctions de Fukui en volume disponibles — onglet « Fukui 3D ».")
-                lines.append("Fonctions de Fukui en volume calculées : onglet « Fukui 3D » pour les lobes.")
+                lines.append(_tr("Fonctions de Fukui en volume calculées : onglet « Fukui 3D » pour les lobes."))
                 self._toggle_fukui3d()
             elif isinstance(fk, dict) and fk and all(isinstance(v, dict) for v in fk.values()):
                 self.fukui = fk
@@ -2943,7 +2959,7 @@ class CalcPanel(QWidget):
                 self.ch_type.addItems(list(self.fukui.keys()))
                 self._goto_tab(2)
                 self._show_fukui("dual")
-                lines.append("Fukui condensées par atome (descripteur dual affiché sur les atomes).")
+                lines.append(_tr("Fukui condensées par atome (descripteur dual affiché sur les atomes)."))
         if kind == "scan2d":
             # ---- SURFACE D'ÉNERGIE : carte et relief, et les images gardées pour l'animation.
             self.scan_frames = res["frames"]
@@ -2969,7 +2985,7 @@ class CalcPanel(QWidget):
                    res.get("converged", "?"), res.get("failed", "?")))
             self.scan_info.setTextFormat(Qt.RichText)
             if res.get("failed"):
-                lines.append("⚠ %s points non convergés : la surface a des creux artificiels" % res["failed"])
+                lines.append(_tr("⚠ %s points non convergés : la surface a des creux artificiels") % res["failed"])
             self._goto_tab(self.SCAN_TAB)      # on reste sur le scan : c'est là qu'on travaille
             if self.scan_frames:
                 view.show_frame(self.scan_frames[0])
@@ -2986,7 +3002,7 @@ class CalcPanel(QWidget):
                                                         m.atoms[pr[0]].el, pr[0] + 1,
                                                         m.atoms[pr[1]].el, pr[1] + 1))
             for note in (res.get("notes") or []):
-                self.logbox.appendPlainText("\nÀ SAVOIR : " + note)
+                self.logbox.appendPlainText(_tr("\nÀ SAVOIR : ") + note)
             self.scan_plot.set_data(res["dists"], e, res.get("n_imag"), res.get("legs"), leg_labels)
             self._show_scan_config(False, en_cours=False)
             self.scan_slider.setRange(0, len(self.scan_frames) - 1)
@@ -3006,7 +3022,7 @@ class CalcPanel(QWidget):
                    res.get("converged", "?"), res.get("failed", "?"), extra))
             self.scan_info.setTextFormat(Qt.RichText)
             if res.get("failed"):
-                lines.append("⚠ optimisations non convergées : barrière peu fiable")
+                lines.append(_tr("⚠ optimisations non convergées : barrière peu fiable"))
             self._goto_tab(self.SCAN_TAB)      # on reste sur le scan : c'est là qu'on travaille
             view.show_frame(self.scan_frames[0])
         if res.get("preds") is not None:                       # RMN quantique
@@ -3017,15 +3033,17 @@ class CalcPanel(QWidget):
             display.apply_notes(m, preds)
             NmrDialog(self, preds, m, qm=res).show()
             ref = res.get("reference")
-            lines.append(f"RMN : {res['n_kept']}/{res['n_conf']} conformère(s) retenu(s)" +
-                         (f" ; TMS σC {ref['C']:.2f}, σH {ref['H']:.2f} ({res.get('reference_how')})" if ref else
-                          " ; sans référence TMS : valeurs = écrans σ"))
+            lines.append(
+                _tr("RMN : %d/%d conformère(s) retenu(s)") % (res["n_kept"], res["n_conf"])
+                + (_tr(" ; TMS σC %.2f, σH %.2f (%s)")
+                   % (ref["C"], ref["H"], res.get("reference_how")) if ref else
+                   _tr(" ; sans référence TMS : valeurs = écrans σ")))
             for nt in res.get("notes", []):
                 self.logbox.appendPlainText("Remarque : " + nt)
         if kind == "free":
             lines.append("Commande : xtb mol.xyz " + " ".join(res.get("args", [])))
         self.lbl.setText(" · ".join(lines[:3]))
-        self.logbox.appendPlainText("\n--- résumé ---\n" + "\n".join(lines))
+        self.logbox.appendPlainText(_tr("\n--- résumé ---\n") + "\n".join(lines))
 
     def _lock_after(self, res: Dict, kind: str) -> bool:
         """Après opt, opt+freq, freq (qui optimise d'abord) ou PySCF opt : on verrouille pour ne pas casser la géométrie."""
@@ -3165,7 +3183,7 @@ class CalcPanel(QWidget):
         if res.get("meshes") is not None:
             self.get_view().set_meshes(res["meshes"], res.get("meshes_fast"))
             n = res.get("n_tri") or 0
-            self.lbl.setText("Surface prête (%d triangles, normales lissées)." % n if n else "Surface prête.")
+            self.lbl.setText(_tr("Surface prête (%d triangles, normales lissées).") % n if n else _tr("Surface prête."))
         elif res.get("error"):
             self.lbl.setText("⚠ " + res["error"][:200])
 
@@ -3181,7 +3199,8 @@ class CalcPanel(QWidget):
             a.note = f"{v:+.2f}"
             a.note_color = charge_color(v, scale)
         m.changed("geom")
-        self.lbl.setText(f"Charges {t} : bleu = positif, rouge = négatif (saturation à ±{scale:.2f} e).")
+        self.lbl.setText(_tr("Charges %s : bleu = positif, rouge = négatif (saturation à "
+                             "±%.2f e).") % (t, scale))
 
     def _show_fukui(self, key):
         t = self.ch_type.currentText()
@@ -3196,7 +3215,8 @@ class CalcPanel(QWidget):
             a.note = f"{v:+.2f}"
             a.note_color = charge_color(v, scale)
         m.changed("geom")
-        self.lbl.setText(f"{key} ({t}) : bleu = valeur positive, rouge = négative (saturation à ±{scale:.2f}).")
+        self.lbl.setText(_tr("%s (%s) : bleu = valeur positive, rouge = négative (saturation à "
+                             "±%.2f).") % (key, t, scale))
 
     def _show_fukui_lobes(self):
         if not self.md:
@@ -3240,7 +3260,7 @@ class CalcPanel(QWidget):
         self.modes.setCurrentRow(k)
         self.modes.blockSignals(False)
         v = self.vibs[k]
-        self.lbl.setText(f"Mode {v.freq * self.spec.scale:.1f} cm⁻¹" + (" (imaginaire)" if v.freq < 0 else "") + " — « Animer » pour le voir")
+        self.lbl.setText(f"Mode {v.freq * self.spec.scale:.1f} cm⁻¹" + (_tr(" (imaginaire)") if v.freq < 0 else "") + _tr(" — « Animer » pour le voir"))
         if self.get_view()._anim_timer.isActive():              # animation en cours : on passe directement au mode choisi
             self.get_view().stop_frames()
             self._animate()
@@ -3266,15 +3286,15 @@ class CalcPanel(QWidget):
         self.spec.set_animating(True)
 
     def _save_ir(self):
-        f, _ = QFileDialog.getSaveFileName(self, "Enregistrer le spectre IR", "spectre_IR.png", "Image PNG (*.png)")
+        f, _ = QFileDialog.getSaveFileName(self, _tr("Enregistrer le spectre IR"), "spectre_IR.png", "Image PNG (*.png)")
         if f:
             ok = self.spec.save_png(f, 600)
-            self.lbl.setText("Image enregistrée (600 dpi)." if ok else "Échec de l'enregistrement.")
+            self.lbl.setText(_tr("Image enregistrée (600 dpi).") if ok else _tr("Échec de l'enregistrement."))
 
     def _follow_imag(self):
         neg = [v for v in self.vibs if v.freq < -5.0 and v.disp]
         if not neg:
-            QMessageBox.information(self, "Mode imaginaire", "Aucune fréquence imaginaire avec déplacements disponibles.")
+            QMessageBox.information(self, _tr("Mode imaginaire"), "Aucune fréquence imaginaire avec déplacements disponibles.")
             return
         v = min(neg, key=lambda x: x.freq)
         m = self.get_mol()
@@ -3343,7 +3363,7 @@ class CalcPanel(QWidget):
         except Exception:
             pass
         filt = "GIF animé (*.gif)" + (";;Vidéo MP4 (*.mp4)" if has_mp4 else "")
-        path, chosen = QFileDialog.getSaveFileName(self, "Enregistrer l'animation", "scan.gif", filt)
+        path, chosen = QFileDialog.getSaveFileName(self, _tr("Enregistrer l'animation"), "scan.gif", filt)
         if not path:
             return
         mp4 = path.lower().endswith(".mp4") or "MP4" in (chosen or "")
@@ -3400,7 +3420,7 @@ class CalcPanel(QWidget):
             self.scan_slider.setValue(keep)
             self._scan_pick(keep)
         QMessageBox.information(self, "Animation",
-                                "%d images enregistrées dans %s." % (len(frames), Path(path).name))
+                                _tr("%d images enregistrées dans %s.") % (len(frames), Path(path).name))
 
     def _scan_play(self):
         """Joue le chemin comme une vidéo : la 3D, le curseur et le point sur la courbe avancent ensemble.

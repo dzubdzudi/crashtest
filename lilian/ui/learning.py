@@ -24,6 +24,16 @@ from PySide6.QtWidgets import (QComboBox, QFileDialog, QHBoxLayout, QLabel, QMes
                                QWidget)
 
 from lilian import i18n
+def _tr(s):
+    """Traduit un MODÈLE de texte avant que ses valeurs n'y entrent.
+
+    Formaté d'abord, un message ne correspond plus à aucune entrée du dictionnaire et reste dans
+    sa langue d'origine. C'est ainsi qu'une interface se retrouve à moitié traduite sans que rien
+    ne le signale.
+    """
+    from lilian.traduction import tr_texte
+    return tr_texte(str(s)) if s else s
+
 
 
 def dossier_fiches() -> Path:
@@ -264,7 +274,7 @@ class FenetreFiches(QWidget):
         except Exception as e:
             QMessageBox.warning(self, "Learning", "Le fichier n'a pas pu être écrit :\n%s" % e)
             return
-        QMessageBox.information(self, "Learning", "Fiche enregistrée :\n%s" % dest)
+        QMessageBox.information(self, "Learning", _tr("Fiche enregistrée :\n%s") % dest)
 
     def _ouvrir_dehors(self):
         if self._chemin is None or not self._chemin.exists():

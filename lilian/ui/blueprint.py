@@ -581,7 +581,7 @@ class BlueprintCanvas(QWidget):
         menu = QMenu(self)
         if i is not None:
             menu.addAction("Réglages de cette brique…", lambda: self.edit_asked.emit(i))
-            menu.addAction("Retirer cette brique", lambda: self.removed.emit(i))
+            menu.addAction(_tr("Retirer cette brique"), lambda: self.removed.emit(i))
             menu.addSeparator()
             bid = self.blocks[i].get("id")
             out = [(a, b) for a, b in self.links if a == bid or b == bid]

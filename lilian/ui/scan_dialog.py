@@ -18,6 +18,16 @@ from typing import Dict, List, Optional
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QButtonGroup, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout,
                                QFrame, QHBoxLayout, QLabel, QRadioButton, QSpinBox, QVBoxLayout, QWidget)
+def _tr(s):
+    """Traduit un MODÈLE de texte avant que ses valeurs n'y entrent.
+
+    Formaté d'abord, un message ne correspond plus à aucune entrée du dictionnaire et reste dans
+    sa langue d'origine. C'est ainsi qu'une interface se retrouve à moitié traduite sans que rien
+    ne le signale.
+    """
+    from lilian.traduction import tr_texte
+    return tr_texte(str(s)) if s else s
+
 
 MODES = [
     ("simple", "Scan simple — une coordonnée",
@@ -162,8 +172,8 @@ class ScanDialog(QDialog):
         self.leg1.setVisible(ranges)
         self.leg2.setVisible(ranges)
         self.picked.setVisible(ranges)
-        self.bb.button(QDialogButtonBox.Ok).setText("Lancer le scan" if ranges else "Choisir les atomes…")
-        self.setWindowTitle("Scan — distances à balayer" if ranges else "Scan — type de balayage")
+        self.bb.button(QDialogButtonBox.Ok).setText(_tr("Lancer le scan") if ranges else "Choisir les atomes…")
+        self.setWindowTitle(_tr("Scan — distances à balayer") if ranges else "Scan — type de balayage")
         self._sync()
         self.adjustSize()
 

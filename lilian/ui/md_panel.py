@@ -397,7 +397,7 @@ class MdPanel(QWidget):
         self.pdb_quick = QLabel("aucune structure choisie")
         self.pdb_quick.setStyleSheet("color:#3a3a45;font-size:11px;")
         self.pdb.textChanged.connect(lambda s: self.pdb_quick.setText(
-            ("structure : " + s.split("/")[-1].split("\\")[-1]) if s.strip() else "ligand seul en solution"))
+            ("structure : " + s.split("/")[-1].split("\\")[-1]) if s.strip() else _tr("ligand seul en solution")))
         b_pick = QPushButton("Choisir un .pdb…")
         b_pick.clicked.connect(self._browse_pdb)
         quick.addRow(b_pick)
@@ -491,12 +491,12 @@ class MdPanel(QWidget):
         self.prod.setEnabled(k == "md")
 
     def _browse_pdb(self):
-        f, _ = QFileDialog.getOpenFileName(self, "Choisir une structure", "", "PDB (*.pdb *.ent);;Tous (*)")
+        f, _ = QFileDialog.getOpenFileName(self, _tr("Choisir une structure"), "", _tr("PDB (*.pdb *.ent);;Tous (*)"))
         if f:
             self.pdb.setText(f)
 
     def _browse_lig(self):
-        f, _ = QFileDialog.getOpenFileName(self, "Choisir un ligand", "", "SDF/MOL (*.sdf *.mol);;Tous (*)")
+        f, _ = QFileDialog.getOpenFileName(self, _tr("Choisir un ligand"), "", _tr("SDF/MOL (*.sdf *.mol);;Tous (*)"))
         if f:
             self.lig_file.setText(f)
             self.lig_editor.setChecked(False)
@@ -610,8 +610,8 @@ class MdPanel(QWidget):
             extra = ""
             if any("DLL" in e or "dynamic" in e or "shared" in e for e in bad.values()):
                 extra = "\n\nRelevé des bibliothèques :\n" + manager.dll_report()
-            QMessageBox.information(self, "MD", "La dynamique moléculaire ne peut pas démarrer : ces modules ne "
-                                                "se chargent pas dans l'environnement des moteurs.\n\n" + detail +
+            QMessageBox.information(self, "MD", _tr("La dynamique moléculaire ne peut pas démarrer : ces modules ne "
+                                                "se chargent pas dans l'environnement des moteurs.\n\n") + detail +
                                     extra + "\n\nInfo → Moteurs → Vérifier donne le détail complet.")
             return
         workdir = Path(self.make_workdir("md_" + self.task.currentData(), {}))
@@ -629,7 +629,7 @@ class MdPanel(QWidget):
         self.b_run.setEnabled(False)
         self.b_stop.setEnabled(True)
         self.bar.setRange(0, 0)
-        self.lbl.setText("Simulation en cours… (dossier : " + str(workdir) + ")")
+        self.lbl.setText(_tr("Simulation en cours… (dossier : ") + str(workdir) + ")")
         self.t0 = time.time()
         self._last_params = dict(job.get("settings") or job)      # réglages, pour le rapport final
         self._last_dir = str(workdir)
@@ -710,7 +710,7 @@ class MdPanel(QWidget):
             faites = self._etapes_faites()
             if faites:
                 self._staged.console.appendPlainText(
-                    "Étapes déjà faites dans ce dossier : %s. Les suivantes reprendront l'état laissé."
+                    _tr("Étapes déjà faites dans ce dossier : %s. Les suivantes reprendront l'état laissé.")
                     % ", ".join(faites))
                 try:
                     self._staged.marquer_faites(faites)
@@ -838,9 +838,9 @@ class MdPanel(QWidget):
             res.setdefault("system_note", "%s atomes" % res.get("n_atoms", "?"))
             self._report = mdreport.build(res, dict(self._last_params or {}), folder / "rapport.html")
             self.b_report.setEnabled(True)
-            self.logbox.appendPlainText("\nRapport écrit : %s" % self._report)
+            self.logbox.appendPlainText(_tr("\nRapport écrit : %s") % self._report)
         except Exception as e:
-            self.logbox.appendPlainText("\nRapport non écrit : %s" % e)
+            self.logbox.appendPlainText(_tr("\nRapport non écrit : %s") % e)
         rep = res.get("report", {})
         task = res.get("task", "md")
         dt = time.time() - self.t0
@@ -911,7 +911,7 @@ class MdPanel(QWidget):
             self.table.setItem(r, 1, QTableWidgetItem(str(b)))
         self.table.resizeColumnsToContents()
         self.tabs.setCurrentIndex(1 if series or rep.get("pmf") or rep.get("rmsd_nm") else 2)
-        self.lbl.setText(f"Terminé en {dt:.0f} s — onglets « Courbes » et « Rapport ».")
+        self.lbl.setText(_tr("Terminé en %.0f s — onglets « Courbes » et « Rapport ».") % dt)
         if self.on_result and self._cache:
             summary = {k: rep.get(k) for k in ("atoms_solvated", "energy_after_min") if rep.get(k) is not None}
             if rep.get("jarzynski_dG") is not None:
@@ -922,10 +922,10 @@ class MdPanel(QWidget):
                            self._cache["code"], self._cache["workdir"])
 
     def _save_png(self):
-        f, _ = QFileDialog.getSaveFileName(self, "Enregistrer la courbe", "md_courbe.png", "Image PNG (*.png)")
+        f, _ = QFileDialog.getSaveFileName(self, _tr("Enregistrer la courbe"), "md_courbe.png", "Image PNG (*.png)")
         if f:
             ok = self.curve.save_png(f, 600)
-            self.lbl.setText("Courbe enregistrée (600 dpi)." if ok else "Échec de l'enregistrement.")
+            self.lbl.setText(_tr("Courbe enregistrée (600 dpi).") if ok else _tr("Échec de l'enregistrement."))
 
     def _copy(self):
         lines = []

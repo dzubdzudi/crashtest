@@ -594,7 +594,7 @@ class ScreeningWindow(QMainWindow):
     def _link_close(self):
         self._push_undo()
         n = self.canvas.link_close_blocks()
-        self.lbl.setText("%d liaison(s) créée(s)." % n if n else "Aucune brique assez proche d'une autre à sa droite.")
+        self.lbl.setText(_tr("%d liaison(s) créée(s).") % n if n else _tr("Aucune brique assez proche d'une autre à sa droite."))
 
     def _unlink_all(self):
         self._push_undo()
@@ -602,7 +602,7 @@ class ScreeningWindow(QMainWindow):
         self.lbl.setText("Toutes les liaisons sont coupées.")
 
     def _on_links_changed(self):
-        self.lbl.setText("Ordre d'exécution : " + " → ".join(
+        self.lbl.setText(_tr("Ordre d'exécution :") + " " + " → ".join(
             "%d" % (i + 1) for i in self.canvas.order()))
 
     def _on_selected(self, i: int):
@@ -715,7 +715,7 @@ class ScreeningWindow(QMainWindow):
 
     # ------------------------------------------------------------ image et sorties
     def _save_png(self):
-        f, _ = QFileDialog.getSaveFileName(self, "Enregistrer le canevas", "strategie_criblage.png",
+        f, _ = QFileDialog.getSaveFileName(self, _tr("Enregistrer le canevas"), "strategie_criblage.png",
                                            "Image PNG (*.png)")
         if not f:
             return
@@ -843,14 +843,16 @@ class ScreeningWindow(QMainWindow):
         return host
 
     def _pick_csv(self, line: QLineEdit):
-        f, _ = QFileDialog.getOpenFileName(self, "Choisir le fichier CSV", "", "CSV (*.csv *.txt *.tsv);;Tous (*)")
+        f, _ = QFileDialog.getOpenFileName(self, _tr("Choisir le fichier CSV"), "", _tr("CSV (*.csv *.txt *.tsv);;Tous (*)"))
         if f:
             line.setText(f)
             try:
                 sep, cols = P.sniff_csv(Path(f))
-                self.lbl.setText(f"Colonnes lues : {cols} (séparateur {sep!r}). "
-                                 + ("" if cols[:2] and cols[0].upper() == "ID" else
-                                    "⚠ la première colonne doit s'appeler « ID » et la deuxième « SMILES »."))
+                self.lbl.setText(
+                    _tr("Colonnes lues : %s (séparateur %r).") % (cols, sep)
+                    + " " + ("" if cols[:2] and cols[0].upper() == "ID" else
+                             _tr("⚠ la première colonne doit s'appeler « ID » et la deuxième "
+                                 "« SMILES »."))) 
             except Exception as e:
                 self.lbl.setText("⚠ " + str(e))
 
@@ -932,8 +934,8 @@ class ScreeningWindow(QMainWindow):
 
     def _show_code(self):
         QMessageBox.information(self, "Code de reproductibilité",
-                                self._code() + "\n\nCe code contient la chaîne complète : les blocs, leurs réglages et "
-                                "leurs bornes. Le relire reconstruit exactement le même criblage.")
+                                self._code() + _tr("\n\nCe code contient la chaîne complète : les blocs, leurs réglages et "
+                                "leurs bornes. Le relire reconstruit exactement le même criblage."))
 
     def _workdir(self) -> Path:
         ch = self.ordered_chain()
@@ -950,15 +952,15 @@ class ScreeningWindow(QMainWindow):
             return
         chain = self.ordered_chain()
         if not chain or chain[0]["kind"] != "csv":
-            QMessageBox.information(self, "Criblage",
-                                    "La chaîne doit COMMENCER par le bloc « Entrée : fichier CSV ».\n\n"
+            QMessageBox.information(self, _tr("Criblage"),
+                                    _tr("La chaîne doit COMMENCER par le bloc « Entrée : fichier CSV ».\n\n"
                                     "L'ordre suit les liaisons que tu as tirées ; sans liaison, il suit la position "
                                     "horizontale des briques. Place donc le bloc CSV le plus à gauche, ou relie-le "
-                                    "au premier filtre.")
+                                    "au premier filtre."))
             return
         path = str((chain[0].get("params") or {}).get("path") or "")
         if not path:
-            QMessageBox.information(self, "Criblage", "Indique le fichier CSV (colonne 1 « ID », colonne 2 « SMILES »).")
+            QMessageBox.information(self, _tr("Criblage"), "Indique le fichier CSV (colonne 1 « ID », colonne 2 « SMILES »).")
             return
         from lilian.engines import manager
         st = manager.status()
@@ -968,22 +970,22 @@ class ScreeningWindow(QMainWindow):
                 if not st.get(need) and need not in missing:
                     missing.append(need)
         if missing:
-            QMessageBox.information(self, "Criblage", "Ces blocs ont besoin de composants absents : " +
-                                    ", ".join(missing) + ".\nRetire-les de la chaîne, ou regarde "
-                                    "Info → Moteurs pour le détail.")
+            QMessageBox.information(self, _tr("Criblage"), _tr("Ces blocs ont besoin de composants absents : ") +
+                                    ", ".join(missing) + _tr(".\nRetire-les de la chaîne, ou regarde "
+                                    "Info → Moteurs pour le détail."))
             return
         heavy_first = [i for i, b in enumerate(chain)
                        if B.BY_KIND[b["kind"]].difficulty >= 4 and
                        any(B.BY_KIND[c["kind"]].difficulty <= 2 for c in chain[i + 1:])]
         if heavy_first:
             r = QMessageBox.question(self, "Ordre des blocs",
-                                     "Un bloc lourd est placé AVANT un bloc rapide : tu vas payer le calcul coûteux "
-                                     "sur des molécules que le filtre rapide aurait écartées.\n\nLancer quand même ?")
+                                     _tr("Un bloc lourd est placé AVANT un bloc rapide : tu vas payer le calcul coûteux "
+                                     "sur des molécules que le filtre rapide aurait écartées.\n\nLancer quand même ?"))
             if r != QMessageBox.Yes:
                 return
         wd = self._workdir()
         self.logbox.clear()
-        self.logbox.appendPlainText("Code : " + self._code() + "\nDossier : " + str(wd) + "\n")
+        self.logbox.appendPlainText("Code : " + self._code() + _tr("\nDossier : ") + str(wd) + "\n")
         self.b_run.setEnabled(False)
         self.b_stop.setEnabled(True)
         self.t0 = time.time()
@@ -1013,9 +1015,10 @@ class ScreeningWindow(QMainWindow):
         for b in self.out_buttons:
             b.setEnabled(True)
         dt = time.time() - self.t0
-        self.lbl.setText(f"Terminé en {dt:.0f} s : {res['survivors']} molécule(s) retenue(s) sur {res['total']}. "
-                         f"Fichiers « resultats.csv » (toutes, avec la raison de leur sortie) et « survivantes.csv » "
-                         f"dans {self._workdir()}")
+        self.lbl.setText(
+            _tr("Terminé en %.0f s : %s molécule(s) retenue(s) sur %s. Fichiers « resultats.csv » "
+                "(toutes, avec la raison de leur sortie) et « survivantes.csv » dans %s")
+            % (dt, res["survivors"], res["total"], self._workdir()))
         if self.on_result:
             ch = self.ordered_chain()
             params = {"engine": "screen", "blocks": [b["kind"] for b in ch], "chain": ch,

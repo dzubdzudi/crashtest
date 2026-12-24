@@ -1062,7 +1062,7 @@ class PageCartes(QWidget):
         self.sp_demi.setSuffix(" Å")
         self.sp_demi.setValue(4.0)
         self.sp_demi.valueChanged.connect(self._demi_change)
-        f3.addRow("Demi-largeur", self.sp_demi)
+        f3.addRow(_tr("Demi-largeur"), self.sp_demi)
         rb = QHBoxLayout()
         for nom, fn in (("Cadrer le ligand", self._cadrer_ligand),
                         ("Tout cadrer", self._cadrer_tout),
@@ -1233,15 +1233,15 @@ class PageCartes(QWidget):
         P = np.asarray(self.cl["xyz"], float)
         i, j, k = (sp.value() - 1 for sp in self.sp_a)
         if not all(0 <= x < len(P) for x in (i, j, k)):
-            QMessageBox.information(self, "Plan", "Ces numéros d'atomes ne sont pas dans la région QM "
-                                                  "(elle en compte %d)." % len(P))
+            QMessageBox.information(self, "Plan", _tr("Ces numéros d'atomes ne sont pas dans la région QM "
+                                                  "(elle en compte %d).") % len(P))
             return
         pl = plan_depuis_trois_atomes(P, i, j, k)
         if pl is None:
             QMessageBox.information(
                 self, "Plan",
-                "Ces trois atomes sont alignés, ou deux d'entre eux sont confondus : ils ne "
-                "définissent pas de plan. Prends-en un troisième hors de l'axe.")
+                _tr("Ces trois atomes sont alignés, ou deux d'entre eux sont confondus : ils ne "
+                "définissent pas de plan. Prends-en un troisième hors de l'axe."))
             return
         self._base = pl
         self._maj = True
@@ -1407,7 +1407,7 @@ class PageCartes(QWidget):
     def _exporter(self):
         if self.vue.fields is None:
             return
-        dest, _f = QFileDialog.getSaveFileName(self, "Exporter la carte", "carte.png",
+        dest, _f = QFileDialog.getSaveFileName(self, _tr("Exporter la carte"), "carte.png",
                                                "Image PNG (*.png)")
         if not dest:
             return
@@ -1416,7 +1416,7 @@ class PageCartes(QWidget):
         except Exception as e:
             QMessageBox.warning(self, "Export", "La carte n'a pas pu être écrite :\n%s" % e)
             return
-        QMessageBox.information(self, "Export", "Carte écrite :\n%s" % chemin)
+        QMessageBox.information(self, "Export", _tr("Carte écrite :\n%s") % chemin)
 
     def rendre_figure(self, dest: str, scale: float = 1.0) -> str:
         """Écrit la carte courante au format de la galerie, avec son cadre et sa légende.
@@ -1450,4 +1450,4 @@ class PageCartes(QWidget):
             QMessageBox.warning(self, "Figure", "La figure n'a pas pu être refaite :\n%s" % e)
             return
         QMessageBox.information(self, "Figure",
-                                "Figure remplacée :\n%s\n\nElle reste avec la pose." % chemin)
+                                _tr("Figure remplacée :\n%s\n\nElle reste avec la pose.") % chemin)
