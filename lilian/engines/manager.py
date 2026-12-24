@@ -650,7 +650,18 @@ def versions(with_pyscf: bool = True) -> Dict[str, str]:
             out["smina"] = "?"
     v = vina_exe()
     if v:
-        out["vina"] = str(v.name) + " (exécutable embarqué)"
+        # ON DEMANDE SA VERSION, comme à smina. Le tableau affichait « vina.exe (exécutable
+        # embarqué) » : un nom de fichier, qui ne dit pas quelle version a fait le calcul — et
+        # c'est précisément ce qu'on vient chercher dans cette colonne pour écrire un article.
+        try:
+            r = subprocess.run([str(v), "--version"], capture_output=True, text=True,
+                               env=child_env(), stdin=subprocess.DEVNULL,
+                               creationflags=NO_WINDOW, timeout=60)
+            texte = (r.stdout or r.stderr or "").strip()
+            ligne = next((x.strip() for x in texte.splitlines() if x.strip()), "")
+            out["vina"] = ligne[:70] or "?"
+        except Exception:
+            out["vina"] = "?"
     x = xtb_exe()
     if x:
         try:

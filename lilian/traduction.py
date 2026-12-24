@@ -152,11 +152,143 @@ def tr_riche(s: Optional[str]) -> Optional[str]:
     # jamais en entier dans un dictionnaire : la moindre virgule changée ailleurs la rendrait
     # introuvable. Ses lignes, elles, sont stables et se retrouvent.
     if "\n" in s:
-        lignes = [tr(l) if tr(l) != l else _morceaux(l) for l in s.split("\n")]
+        lignes = [tr(l) if tr(l) != l else (tr_gabarit(l) or _morceaux(l)) for l in s.split("\n")]
         joint = "\n".join(lignes)
         if joint != s:
             return joint
+    par_gabarit = tr_gabarit(s)
+    if par_gabarit:
+        return par_gabarit
     return _morceaux(s)
+
+
+# ---------------------------------------------------------------------------
+# LES GABARITS, APPARIÉS AUX LIGNES DÉJÀ REMPLIES
+#
+# Les dictionnaires portent des entrées à trous : « densité %s : terme nucléaire avec %s ». Les
+# moteurs, eux, journalisent la phrase une fois le « % » appliqué — « densité alpha : terme
+# nucléaire avec PySCF ». La recherche par égalité ne pouvait donc jamais aboutir : toutes les
+# entrées paramétrées, dans tous les moteurs, étaient là sans servir à rien, et les journaux
+# restaient français précisément là où ils disent quelque chose d'utile.
+#
+# On relit donc chaque gabarit comme un motif : le texte fixe doit correspondre, les trous
+# capturent ce qui s'y trouve, et les valeurs capturées sont replacées dans la phrase anglaise,
+# dans le même ordre. Un gabarit presque sans texte fixe (« %s » seul) est écarté : il
+# attraperait n'importe quelle ligne.
+
+# Pas d'espace dans les drapeaux : « 44 % de » est un pourcentage écrit en français, pas une
+# conversion « % d ». Le code n'emploie nulle part le drapeau espace, et le confondre avec un
+# trou découperait une phrase ordinaire au mauvais endroit.
+_TROU = re.compile(r"%%|%[-+0#]*\d*(?:\.\d+)?[sdifgeExX]")
+_CAPTURE = {
+    "s": r"(.*?)",
+    "d": r"([-+]?\d[\d  \u202f]*)",
+    "i": r"([-+]?\d+)",
+    "x": r"([0-9a-fA-F]+)",
+    "X": r"([0-9A-Fa-f]+)",
+}
+_CAPTURE_NOMBRE = r"([-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?|nan|-?inf)"
+
+
+def _trous(s):
+    return [m.group(0) for m in _TROU.finditer(s) if m.group(0) != "%%"]
+
+
+def _motif(fr):
+    """Transforme un gabarit français en expression régulière, ou rend None s'il est trop vague."""
+    bouts, dernier, lettres = [], 0, []
+    fixe = 0
+    for m in _TROU.finditer(fr):
+        litteral = fr[dernier:m.start()]
+        fixe += len(litteral)
+        bouts.append(re.escape(litteral))
+        if m.group(0) == "%%":
+            bouts.append("%")
+        else:
+            lettre = m.group(0)[-1]
+            lettres.append(lettre)
+            bouts.append(_CAPTURE.get(lettre, _CAPTURE_NOMBRE))
+        dernier = m.end()
+    queue = fr[dernier:]
+    fixe += len(queue)
+    bouts.append(re.escape(queue))
+    if fixe < 12 or not lettres:
+        return None               # pas assez de texte fixe pour identifier la phrase
+    try:
+        return re.compile("".join(bouts) + r"\Z", re.S), lettres
+    except re.error:
+        return None
+
+
+def _construire_gabarits():
+    """Prépare une fois pour toutes la liste des gabarits exploitables."""
+    out = []
+    for fr, en in FR_EN.items():
+        if not isinstance(fr, str) or not isinstance(en, str):
+            continue
+        if _trous(fr) != _trous(en):
+            continue              # les deux côtés doivent porter les mêmes trous, dans le même ordre
+        fait = _motif(fr)
+        if not fait:
+            continue
+        rx, lettres = fait
+        # le plus long morceau fixe sert de filtre bon marché avant l'expression régulière
+        ancre = max(re.split(r"%%|%[-+0#]*\d*(?:\.\d+)?[sdifgeExX]", fr), key=len).strip()
+        out.append((ancre, rx, en))
+    out.sort(key=lambda x: -len(x[0]))
+    return out
+
+
+_GABARITS = None
+
+
+def tr_gabarit(s):
+    """Traduit une ligne déjà remplie en la reconnaissant dans un gabarit. Rend None sinon."""
+    global _GABARITS
+    if not s or i18n.lang() != "en":
+        return None
+    if _GABARITS is None:
+        try:
+            _GABARITS = _construire_gabarits()
+        except Exception:
+            _GABARITS = []
+    for ancre, rx, en in _GABARITS:
+        if ancre and ancre not in s:
+            continue
+        m = rx.match(s)
+        if not m:
+            continue
+        valeurs = list(m.groups())
+        morceaux, reste = [], 0
+        try:
+            for bout in _TROU.split(en):
+                morceaux.append(bout)
+            # on remplace les trous de l'anglais par les valeurs capturées, dans l'ordre
+            sortie, i = [], 0
+            dernier = 0
+            for mm in _TROU.finditer(en):
+                sortie.append(en[dernier:mm.start()])
+                if mm.group(0) == "%%":
+                    sortie.append("%")
+                else:
+                    # LA VALEUR CAPTURÉE PASSE AUSSI PAR LE DICTIONNAIRE. Un gabarit comme
+                    # « %s : %.1f ps en %s » reçoit un nom d'étape — « chauffage NVT » — qui
+                    # resterait français au milieu d'une phrase anglaise. Un nombre, un chemin ou
+                    # un nom de fichier ne correspond à aucune clé et traverse intact.
+                    brut = valeurs[i] if i < len(valeurs) else mm.group(0)
+                    # On ne traduit la valeur que si elle est CONNUE EN ENTIER. Traduire des
+                    # fragments à l'intérieur abîmerait un chemin ou un nom de fichier qui
+                    # contiendrait par hasard un mot du dictionnaire.
+                    if isinstance(brut, str):
+                        brut = FR_EN.get(brut) or MORCEAUX.get(brut) or brut
+                    sortie.append(brut)
+                    i += 1
+                dernier = mm.end()
+            sortie.append(en[dernier:])
+            return "".join(sortie)
+        except Exception:
+            return None
+    return None
 
 
 def _morceaux(s: str) -> str:
@@ -1749,6 +1881,8 @@ for _groupe in _panneaux.TOUS:
 # dans un dictionnaire (« 6 résidu(s) », la liste des moteurs manquants).
 MORCEAUX.update(_panneaux.MORCEAUX_PANNEAUX)
 MORCEAUX.update(_panneaux.MORCEAUX_JOURNAUX)
+from lilian.traduction_moteurs import MORCEAUX_MOTEURS  # noqa: E402
+MORCEAUX.update(MORCEAUX_MOTEURS)
 
 
 def _ajouter_formes_rognees() -> int:

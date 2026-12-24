@@ -19,6 +19,35 @@ def log(msg):
     print(msg, flush=True)
 
 
+def fichiers_ecrits():
+    """Ce qui se trouve réellement dans le dossier de travail, avec la taille de chaque fichier.
+
+    « Rien n'est sauvegardé » demande une réponse vérifiable, et non une affirmation : on relit donc
+    le dossier et on en donne le contenu. Si la liste est vide, c'est que l'étape n'a rien produit —
+    si elle ne l'est pas, elle dit où regarder.
+    """
+    out = []
+    for f in sorted(os.listdir(".")):
+        if f in ("job.json", "worker.py") or f.endswith(".pyc"):
+            continue
+        try:
+            o = os.path.getsize(f)
+        except OSError:
+            continue
+        out.append((f, o))
+    return out
+
+
+def annoncer_fichiers():
+    ecrits = fichiers_ecrits()
+    if not ecrits:
+        log("ATTENTION : le dossier de travail est vide — cette étape n'a produit aucun fichier")
+        return
+    log("fichiers écrits dans %s :" % os.path.abspath("."))
+    for nom, taille in ecrits:
+        log("  %-22s %9.1f ko" % (nom, taille / 1024.0))
+
+
 def progress(k, n, text=""):
     print("PROGRESS %d %d %s" % (k, n, text), flush=True)
 
@@ -677,7 +706,24 @@ def group_indices(topology, spec, ligand_resnames):
 
 
 def reporters(sim, tag, interval):
+    """Trajectoire, tableau de marche, et UN POINT DE REPRISE.
+
+    Il n'y avait aucun point de reprise : une production coupée — machine éteinte, coupure de
+    courant, fenêtre fermée — ne laissait rien de reprenable, alors que c'est l'étape qui dure des
+    heures. OpenMM sait écrire un état binaire complet à intervalle régulier, dans un seul fichier
+    réécrit sur place : le coût disque est borné, et il suffit à repartir du dernier point au lieu
+    du début.
+
+    L'intervalle du point de reprise est plus large que celui des images : on ne perd au pire que le
+    dernier dixième de ce qui séparait deux sauvegardes, et écrire un état complet trop souvent
+    coûterait plus que ce qu'il fait gagner.
+    """
     from openmm.app import DCDReporter, StateDataReporter
+    try:
+        from openmm.app import CheckpointReporter
+        sim.reporters.append(CheckpointReporter("%s.chk" % tag, max(interval * 10, 2000)))
+    except Exception as e:                       # une version d'OpenMM sans ce rapporteur
+        log("point de reprise indisponible (%s) : la trajectoire reste écrite au fil de l'eau" % e)
     sim.reporters.append(DCDReporter("%s.dcd" % tag, interval))
     sim.reporters.append(StateDataReporter("%s.csv" % tag, interval, step=True, time=True,
                                            potentialEnergy=True, kineticEnergy=True, totalEnergy=True,
@@ -1001,7 +1047,21 @@ def run_steps(sim, n, label, chunks=50):
                 pass
         el = time.time() - t0
         rest = el / max(1, done) * (n - done)
-        progress(done, n, "%s : %d/%d pas (reste ≈ %.0f s)" % (label, done, n, rest))
+        # LE DÉBIT, PENDANT LA COURSE ET NON SEULEMENT À L'ARRIVÉE.
+        #
+        # Il n'était annoncé qu'une fois l'étape finie, c'est-à-dire quand il ne sert plus à décider.
+        # En nanosecondes par jour, c'est la mesure que tout le monde compare d'un logiciel à l'autre
+        # et d'une machine à l'autre : la voir dès les premières minutes dit tout de suite si la
+        # plateforme choisie est la bonne, ou s'il vaut mieux arrêter et regarder le journal.
+        # DEUX PHRASES ENTIÈRES, et non une phrase plus un suffixe collé. Un suffixe assemblé
+        # arrive au traducteur comme une valeur capturée, qu'il laisse telle quelle pour ne pas
+        # abîmer un chemin : « ns/jour » restait donc français au milieu d'une ligne anglaise.
+        if el > 5:
+            ns = done * float(S["timestep_fs"]) * 1e-6
+            progress(done, n, "%s : %d/%d pas (reste ≈ %.0f s) — %.1f ns/jour"
+                     % (label, done, n, rest, ns / el * 86400.0))
+        else:
+            progress(done, n, "%s : %d/%d pas (reste ≈ %.0f s)" % (label, done, n, rest))
     dire_debit(label, n, time.time() - t_debut)
     return sim
 
@@ -1504,7 +1564,12 @@ try:
 
     st = stage_of(S)
     verifier_enchainement(st)
-    if st in ("nvt", "npt", "production", "mmgbsa"):
+    # « analysis » MANQUAIT DANS CETTE LISTE, et la branche qui lui correspond plus bas était donc
+    # du code mort : l'étape traversait tout l'aiguillage pour tomber sur « task == md », c'est-à-dire
+    # une production complète. Demander une analyse — dont l'intérêt est précisément de ne RIEN
+    # recalculer quand on change un seuil de contact — relançait des heures de dynamique, et écrasait
+    # au passage la trajectoire qu'on voulait analyser.
+    if st in ("nvt", "npt", "production", "analysis", "mmgbsa"):
         interval = max(1, interval)
         if st == "nvt":
             chauffage_progressif(sim, system)
@@ -1567,6 +1632,8 @@ try:
             progress(8, 10, "MM-GBSA sur la trajectoire…")
             report.update(mmgbsa(sim.topology, S))
             res.update({"ok": True, "report": report, "stage": st})
+        res.setdefault("report", report)["fichiers"] = fichiers_ecrits()
+        annoncer_fichiers()
         json.dump(res, open("result.json", "w"), default=str)
         sys.exit(0)
 
@@ -1579,6 +1646,8 @@ try:
     if st in ("prep", "minimize"):
         marquer_etape(st)
         res.update({"ok": True, "report": report, "stage": st})
+        res.setdefault("report", report)["fichiers"] = fichiers_ecrits()
+        annoncer_fichiers()
         json.dump(res, open("result.json", "w"), default=str)
         sys.exit(0)
 
@@ -1622,6 +1691,11 @@ except Exception:
     res["error"] = traceback.format_exc()
     print(res["error"], flush=True)
 
+try:
+    res.setdefault("report", {})["fichiers"] = fichiers_ecrits()
+    annoncer_fichiers()
+except Exception:
+    pass
 json.dump(res, open("result.json", "w"), default=str)
 progress(10, 10, "terminé")
 '''

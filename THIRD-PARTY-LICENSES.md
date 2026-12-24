@@ -109,10 +109,10 @@ calcul.
 | RDKit | voir Info | BSD-3-Clause | Greg Landrum et collaborateurs | dessin 2D, perception chimique, MMFF94/UFF, conformères ETKDGv3, SMILES, descripteurs, PAINS | [source](https://github.com/rdkit/rdkit) |
 | SciPy | voir Info | BSD-3-Clause | Pauli Virtanen et collaborateurs | racine carrée de matrice (charges de Löwdin) | [source](https://github.com/scipy/scipy) |
 | simple-dftd3 | 1.7 | LGPL-3.0 | Sebastian Ehlert | correction de dispersion D3(BJ), énergie et gradient ajoutés à PySCF | [source](https://github.com/dftd3/simple-dftd3) |
-| smina | 2020.12.10 | GPL-2.0 | David Ryan Koes, Matthew P. Baumgartner, Carlos J. Camacho | docking des métalloprotéines : fork de Vina acceptant une fonction de score personnalisée (c'est lui qui permet le terme de coordination métallique de Lilian) | [source](https://github.com/mwojcikowski/smina) |
+| smina | 2020.12.10 | GPL-2.0 | David Ryan Koes, Matthew P. Baumgartner, Carlos J. Camacho | docking des métalloprotéines : fork de Vina acceptant une fonction de score personnalisée (c'est lui qui permet le terme de coordination métallique de Lilian) | [source](https://sourceforge.net/projects/smina/) |
 | TinyDB | voir Info | MIT | Markus Siemens | dépendance de Meeko | [source](https://github.com/msiemens/tinydb) |
 | validators | voir Info | MIT | Konsta Vesterinen et collaborateurs | dépendance de Meeko | [source](https://github.com/python-validators/validators) |
-| Vinardo (fonction de score) | — | incluse dans smina | Rodrigo Quiroga et Marcos A. Villarreal | fonction de score alternative proposée en mode métalloprotéine | [source](https://github.com/mwojcikowski/smina) |
+| Vinardo (fonction de score) | — | incluse dans smina | Rodrigo Quiroga et Marcos A. Villarreal | fonction de score alternative proposée en mode métalloprotéine | [source](https://sourceforge.net/projects/smina/) |
 | xtb | 6.8.0 | LGPL-3.0 | Stefan Grimme, Christoph Bannwarth, Sebastian Ehlert et collaborateurs | méthodes semi-empiriques GFN-FF, GFN1-xTB, GFN2-xTB ; solvatation ALPB | [source](https://github.com/grimme-lab/xtb) |
 
 ## Références à citer

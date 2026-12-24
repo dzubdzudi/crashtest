@@ -17,6 +17,18 @@ calculées. C'est ce qui permet de les tester sans Qt.
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
+
+def _tr(s):
+    """Traduit un libellé de brique.
+
+    Ces textes sont ÉCRITS SUR la pièce du canevas : ce sont eux qu'on lit sans rien cliquer, et
+    qu'on retrouve sur une capture d'écran glissée dans un article. Les laisser dans une seule
+    langue rendait le schéma illisible pour la moitié des lecteurs.
+    """
+    from lilian.traduction import tr_texte
+    return tr_texte(str(s)) if s else s
+
+
 DIFFICULTY_LABEL = {
     1: "instantané — quelques microsecondes par molécule",
     2: "rapide — quelques millisecondes par molécule",
@@ -355,25 +367,25 @@ def brick_lines(block: Dict) -> List[str]:
         if v in ("", None):
             continue
         if prm.kind == "bool":
-            lines.append(("☑ " if v else "☐ ") + prm.label)
+            lines.append(("☑ " if v else "☐ ") + _tr(prm.label))
             continue
         txt = str(v)
         if prm.key == "path":
             txt = txt.replace("\\", "/").split("/")[-1] or txt
         if isinstance(v, float):
             txt = f"{v:g}"
-        lines.append(f"{prm.label} : {txt}")
+        lines.append("%s : %s" % (_tr(prm.label), txt))
     chosen = list(block.get("metrics") or [])
     if chosen:
-        names = {m.key: m.label for m in d.metrics}
-        lines.append("calcule : " + ", ".join(names.get(k, k) for k in chosen))
+        names = {m.key: _tr(m.label) for m in d.metrics}
+        lines.append(_tr("calcule :") + " " + ", ".join(names.get(k, k) for k in chosen))
     for k, f in (block.get("filters") or {}).items():
         if not f.get("on"):
             continue
-        names = {m.key: m.label for m in d.metrics}
-        lo = "" if f.get("min") is None else f"{float(f['min']):g} ≤ "
-        hi = "" if f.get("max") is None else f" ≤ {float(f['max']):g}"
-        lines.append("filtre : " + f"{lo}{names.get(k, k)}{hi}")
+        names = {m.key: _tr(m.label) for m in d.metrics}
+        lo = "" if f.get("min") is None else "%g ≤ " % float(f["min"])
+        hi = "" if f.get("max") is None else " ≤ %g" % float(f["max"])
+        lines.append(_tr("filtre :") + " " + "%s%s%s" % (lo, names.get(k, k), hi))
     return lines
 
 

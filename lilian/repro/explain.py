@@ -6,6 +6,18 @@ sens — y compris les parties qui n'ont rien d'évident, comme l'étiquette de 
 """
 from typing import Dict, List, Tuple
 
+
+def _tr(s):
+    """Traduit un libellé du glossaire des codes de calcul.
+
+    Cette page explique comment un code est construit — c'est elle qu'on ouvre pour comprendre une
+    ligne trouvée dans la partie expérimentale d'un article. La laisser en français la rendait
+    inutile pour exactement les lecteurs à qui elle s'adresse.
+    """
+    from lilian.traduction import tr_texte
+    return tr_texte(str(s)) if s else s
+
+
 HEAD = {
     "LIL1": ("étiquette de format", "Dit que la ligne est un code Lilian, version 1 du format. Elle sert à "
                                     "reconnaître un code collé au milieu d'un texte et à refuser un code "
@@ -233,13 +245,17 @@ def html() -> str:
            ".k{white-space:nowrap;font-family:monospace;color:#1b4f9c}"
            ".n{white-space:nowrap;font-weight:600}</style>")
     out = [css,
-           "<p>Un <b>code de calcul</b> est une ligne qui contient tous les réglages d'un calcul. Avec le "
-           "fichier de géométrie, il suffit à le refaire à l'identique — chez soi, des mois plus tard, ou "
-           "sur la machine d'un relecteur. Les virgules séparent les champs ; chaque champ est soit une "
-           "valeur à sa place (moteur, niveau, tâche), soit une paire <code>CLÉ:valeur</code>.</p>"]
+           "<p>" + _tr(
+               "Un <b>code de calcul</b> est une ligne qui contient tous les réglages d'un "
+               "calcul. Avec le fichier de géométrie, il suffit à le refaire à l'identique — chez "
+               "soi, des mois plus tard, ou sur la machine d'un relecteur. Les virgules séparent "
+               "les champs ; chaque champ est soit une valeur à sa place (moteur, niveau, tâche), "
+               "soit une paire <code>CLÉ:valeur</code>.") + "</p>"]
     for title, code, what in EXAMPLES:
-        out.append("<h3>%s</h3><p>%s</p><p><code>%s</code></p><table>" % (title, what, code))
+        out.append("<h3>%s</h3><p>%s</p><p><code>%s</code></p><table>"
+                   % (_tr(title), _tr(what), code))
         for part, name, why in rows(code):
-            out.append("<tr><td class='k'>%s</td><td class='n'>%s</td><td>%s</td></tr>" % (part, name, why))
+            out.append("<tr><td class='k'>%s</td><td class='n'>%s</td><td>%s</td></tr>"
+                       % (part, _tr(name), _tr(why)))
         out.append("</table>")
     return "".join(out)

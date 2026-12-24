@@ -277,8 +277,8 @@ SOURCES = {
     "simple-dftd3": "https://github.com/dftd3/simple-dftd3",
     "geomeTRIC": "https://github.com/leeping/geomeTRIC",
     "AutoDock Vina": "https://github.com/ccsb-scripps/AutoDock-Vina",
-    "smina": "https://github.com/mwojcikowski/smina",
-    "Vinardo (fonction de score)": "https://github.com/mwojcikowski/smina",
+    "smina": "https://sourceforge.net/projects/smina/",
+    "Vinardo (fonction de score)": "https://sourceforge.net/projects/smina/",
     "Open Babel": "https://github.com/openbabel/openbabel",
     "Meeko": "https://github.com/forlilab/Meeko",
     "PDBFixer": "https://github.com/openmm/pdbfixer",
@@ -315,6 +315,96 @@ INSPIRED: List[Tuple[str, str]] = [
 
 # ----------------------------------------------------------------------------- journal des versions
 CHANGELOG: List[Release] = [
+    Release(
+        "0.54.0", "2026-12-24",
+        "Une dynamique conduite par étapes laisse enfin des traces : le bon dossier, un point de "
+        "reprise, et un résultat inscrit dans le projet",
+        fixed=[
+            "<b>Le dossier de résultats désigné n'était pas celui qui travaillait.</b> Il n'était "
+            "résolu qu'à l'ouverture de la fenêtre, puis sur « editingFinished » du champ — or "
+            "« Parcourir… » remplit le champ par programme, ce qui n'émet pas ce signal. Une "
+            "production entière se déroulait donc dans un dossier temporaire, et le dossier choisi "
+            "restait vide. Le chemin est maintenant relu au moment du lancement, quelle que soit la "
+            "façon dont il a été indiqué, et le journal l'écrit en clair à chaque étape.",
+            "<b>L'étape « Analyse » relançait une production complète.</b> « analysis » manquait "
+            "dans la liste des étapes de l'aiguillage : la branche qui lui correspond était du code "
+            "mort, et l'étape filait vers « task = md ». Changer un seuil de contact coûtait donc "
+            "des heures de dynamique — et écrasait au passage la trajectoire qu'on voulait "
+            "analyser. Un test relie désormais la liste des étapes offertes à celles que le moteur "
+            "sait traiter, pour qu'aucune autre ne puisse filer de la même façon.",
+            "<b>Une étape terminée ne s'inscrivait nulle part.</b> Seul le mode « d'un coup » "
+            "enregistrait un résultat ; la conduite par étapes — la seule façon raisonnable de "
+            "mener une production de plusieurs heures — n'en laissait aucun. Les fichiers étaient "
+            "sur le disque, mais plus rien dans Lilian ne s'y rapportait, et rouvrir le projet ne "
+            "montrait rien. Chaque étape réussie est maintenant inscrite avec son code de "
+            "reproductibilité et son dossier ; un échec ne l'est pas, et l'inscription ne peut pas "
+            "faire échouer le calcul.",
+        ],
+        added=[
+            "<b>Un point de reprise pendant les étapes longues.</b> Il n'y en avait aucun : une "
+            "production coupée — machine éteinte, coupure, fenêtre fermée — ne laissait rien de "
+            "reprenable, alors que c'est l'étape qui dure des heures. Un état binaire complet est "
+            "désormais réécrit à intervalle régulier dans un fichier unique, donc à coût disque "
+            "borné.",
+            "<b>Le débit en nanosecondes par jour, pendant la course.</b> Il n'était annoncé qu'une "
+            "fois l'étape finie, quand il ne sert plus à décider. C'est la mesure que l'on compare "
+            "d'une machine à l'autre : la voir dès les premières minutes dit tout de suite si la "
+            "plateforme choisie est la bonne.",
+            "<b>Chaque étape dit ce qu'elle a écrit.</b> Le dossier de travail est relu en "
+            "terminant, et son contenu listé avec la taille de chaque fichier — ou, s'il est vide, "
+            "un avertissement franc. « Rien n'est sauvegardé » appelle une réponse vérifiable.",
+        ],
+    ),
+    Release(
+        "0.53.0", "2026-12-24",
+        "Les journaux des moteurs cessent d'être français : les entrées à trous des dictionnaires "
+        "servent enfin, et les programmes des sous-processus sont relevés",
+        added=[
+            "<b>La version de Vina est demandée au moteur.</b> La colonne « Version » de l'onglet "
+            "Info portait « vina.exe (exécutable embarqué) » : un nom de fichier, qui ne dit pas "
+            "quelle version a produit un résultat — c'est pourtant ce qu'on vient y chercher pour "
+            "écrire une partie expérimentale. Vina est maintenant interrogé avec « --version », "
+            "comme smina l'était déjà.",
+            "<b>La colonne « Source » porte la référence à citer.</b> Elle portait un lien nommé "
+            "« source ». Une adresse de dépôt ne se recopie pas dans une bibliographie : à la "
+            "place figurent l'auteur, la revue et l'année, et l'adresse seulement pour les "
+            "logiciels sans article, écrite en clair pour qu'on puisse la recopier.",
+            "<b>La page de reproductibilité est traduite.</b> Les 212 libellés du glossaire des "
+            "codes de calcul — c'est la page qu'on ouvre pour relire un code trouvé dans un "
+            "article — étaient restés français, donc inutiles à leurs lecteurs.",
+            "<b>La console de la dynamique occupe un tiers de la fenêtre</b> au lieu d'un "
+            "cinquième. À cinq ou six lignes, on voyait la dernière, pas le déroulement d'une "
+            "préparation, qui écrit une ligne par étape — c'est pourtant pendant cette attente "
+            "qu'on la regarde.",
+        ],
+        fixed=[
+            "<b>Les entrées à trous des dictionnaires ne servaient à rien.</b> Elles sont écrites "
+            "« densité %s : terme nucléaire avec %s », alors que les moteurs journalisent la "
+            "phrase une fois le « % » appliqué : la recherche par égalité ne pouvait jamais "
+            "aboutir. Chaque gabarit est désormais relu comme un motif — le texte fixe doit "
+            "correspondre, les trous capturent les valeurs, et celles-ci sont remises à leur place "
+            "dans la phrase anglaise. 327 entrées, dans tous les moteurs, deviennent effectives.",
+            "<b>Les programmes des sous-processus échappaient à tous les relevés.</b> "
+            "« md/worker_src.py » et deux autres portent leur code dans un littéral de plusieurs "
+            "centaines de lignes : les scanners y voyaient une seule chaîne et annonçaient zéro "
+            "message français, alors que la dynamique l'était de bout en bout. Ces littéraux sont "
+            "maintenant relus comme du code ; 76 messages ont été traduits, et un test interdit "
+            "que ce compte remonte.",
+            "<b>Le journal de la dynamique s'affichait sans traduction.</b> Le docking, le "
+            "criblage et le quantique traduisaient déjà leurs lignes à l'arrivée ; la dynamique "
+            "était la seule à les afficher telles quelles. Les journaux relus d'anciens calculs "
+            "sont traduits du même coup.",
+            "<b>Les rapports de fin d'étape et l'avertissement d'enchaînement</b> — « l'étape … "
+            "n'est pas encore passée », « Système construit » — restaient français.",
+            "<b>Un pourcentage écrit en français était pris pour une conversion.</b> « 29 % de "
+            "volume » contient « % d » : l'analyseur de format y voyait un trou et découpait la "
+            "phrase au mauvais endroit. Le drapeau espace, que le code n'emploie nulle part, a été "
+            "retiré de la classe.",
+            "<b>La source de smina désignait un fork.</b> Le dépôt GitHub trouvé se déclare "
+            "lui-même « private fork of Smina code » et renvoie au projet d'origine ; c'est "
+            "celui-ci qui est maintenant cité.",
+        ],
+    ),
     Release(
         "0.52.0", "2026-12-24",
         "Chaque méthode est éprouvée de bout en bout, et l'anglais est mesuré là où il se voit : "
