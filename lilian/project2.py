@@ -238,6 +238,18 @@ class LilianProject:
         self.db.execute("INSERT OR REPLACE INTO meta(key, value) VALUES(?, ?)", (key, value))
         self._valider()
 
+    def noter_reperes(self, key: str, value: str):
+        """Écrit un repère de navigation SANS marquer le projet modifié.
+
+        La session affichée doit être retrouvée à la réouverture, mais la choisir n'est pas un
+        travail : si cette écriture marquait le projet modifié, cliquer d'un onglet à l'autre
+        suffirait à faire demander « veux-tu enregistrer ? » en quittant. Or une question posée sans
+        motif apprend surtout à répondre sans lire. Le repère est donc écrit dans la copie de
+        travail et reporté avec la prochaine vraie sauvegarde.
+        """
+        self.db.execute("INSERT OR REPLACE INTO meta(key, value) VALUES(?, ?)", (key, value))
+        self.db.commit()
+
     def meta(self, key: str, default: str = "") -> str:
         r = self.db.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
         return r["value"] if r else default

@@ -92,6 +92,14 @@ MOTEURS = {
         "ligand SMILES in the settings to settle it), overlapping atoms, a residue with no "
         "template in the force field.",
 
+    # ---- umbrella conduit pas à pas
+    "aucune fenêtre d'umbrella dans ce dossier de travail : lance l'étape « Fenêtres d'umbrella » "
+    "avant le PMF.":
+        "no umbrella window in this working folder: run the “Umbrella windows” stage "
+        "before the PMF.",
+    "fenêtres non enregistrées (%s) : le PMF devra être relancé avec elles":
+        "windows not saved (%s): the PMF will have to be rerun together with them",
+
     # ---- traces laissées sur le disque
     "point de reprise indisponible (%s) : la trajectoire reste écrite au fil de l'eau":
         "no checkpoint available (%s): the trajectory is still written as it goes",

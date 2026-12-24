@@ -393,7 +393,36 @@ def _lig_resnames(modeller, lig):
         return set()
 
 
-ORDRE = ["prep", "minimize", "nvt", "npt", "production"]
+#: Ce qui doit précéder chaque étape, PAR TÂCHE. Les quatre premières sont communes ; ce qui suit
+#: ne l'est pas, et un SMD n'a pas à attendre une production qu'il ne fera jamais.
+ORDRES = {
+    "md": ["prep", "minimize", "nvt", "npt", "production"],
+    "smd": ["prep", "minimize", "nvt", "npt", "smd"],
+    "us": ["prep", "minimize", "nvt", "npt", "us"],
+    "pmf": ["prep", "minimize", "nvt", "npt", "us", "wham"],
+    "minimize": ["prep", "minimize"],
+}
+ORDRE = ORDRES["md"]
+
+
+def ecrire_fenetres(fenetres):
+    """Écrit les fenêtres d'umbrella pour que le PMF puisse être rejoué sans les refaire.
+
+    Sans cela, changer le nombre de classes du WHAM — un réglage de lecture, pas de calcul —
+    obligerait à refaire toutes les fenêtres, c'est-à-dire des heures de dynamique pour une
+    reconstruction qui dure une seconde.
+    """
+    try:
+        json.dump(fenetres, open("fenetres.json", "w"), default=str)
+    except Exception as e:
+        log("fenêtres non enregistrées (%s) : le PMF devra être relancé avec elles" % e)
+
+
+def lire_fenetres():
+    try:
+        return json.load(open("fenetres.json"))
+    except Exception:
+        return []
 
 
 def marquer_etape(st):
@@ -424,14 +453,16 @@ def verifier_enchainement(st):
     couramment 10⁵ kJ/mol/nm, et la trajectoire part en NaN au premier pas. Mieux vaut le dire en une
     seconde que le découvrir une demi-heure plus tard sous la forme d'un diagnostic.
     """
-    if st not in ORDRE or st == "prep":
+    ordre = ORDRES.get(S.get("task", "md"), ORDRE)
+    if st not in ordre or st == "prep":
         return
     faites = etapes_faites()
-    manquantes = [e for e in ORDRE[:ORDRE.index(st)] if e not in faites]
+    manquantes = [e for e in ordre[:ordre.index(st)] if e not in faites]
     if not manquantes:
         return
     noms = {"prep": "Préparation", "minimize": "Minimisation", "nvt": "Chauffage NVT",
-            "npt": "Équilibrage NPT", "production": "Production"}
+            "npt": "Équilibrage NPT", "production": "Production", "smd": "Tirage SMD",
+            "us": "Fenêtres d'umbrella", "wham": "PMF par WHAM"}
     raise RuntimeError(
         "cette étape ne peut pas être lancée : %s n'%s pas encore %s dans ce dossier de travail. "
         "Une structure qui sort de la solvatation porte des contacts que personne n'a défaits ; la "
@@ -1569,7 +1600,7 @@ try:
     # une production complète. Demander une analyse — dont l'intérêt est précisément de ne RIEN
     # recalculer quand on change un seuil de contact — relançait des heures de dynamique, et écrasait
     # au passage la trajectoire qu'on voulait analyser.
-    if st in ("nvt", "npt", "production", "analysis", "mmgbsa"):
+    if st in ("nvt", "npt", "production", "smd", "us", "wham", "analysis", "mmgbsa"):
         interval = max(1, interval)
         if st == "nvt":
             chauffage_progressif(sim, system)
@@ -1612,6 +1643,49 @@ try:
             save_state(sim)
             res.update({"ok": True, "report": report, "stage": st,
                         "trajectory": "production.dcd", "topology": "system.pdb"})
+        elif st in ("smd", "us", "wham"):
+            # LE TIRAGE ET LES FENÊTRES, CONDUITS PAS À PAS.
+            #
+            # `run_smd`, `run_umbrella` et `wham` existaient déjà, mais n'étaient atteignables que
+            # par le déroulement d'un seul coup : la conduite pas à pas n'offrait que les étapes de
+            # la dynamique classique. Un SMD lancé par là chauffait, équilibrait, puis produisait
+            # une trajectoire ordinaire — sans jamais tirer sur quoi que ce soit.
+            if st == "wham":
+                # Reconstruction seule : aucune dynamique. On relit les fenêtres déjà écrites, ce
+                # qui permet de rejouer le WHAM autant qu'on veut en changeant classes et tolérance.
+                fenetres = lire_fenetres()
+                if not fenetres:
+                    raise RuntimeError("aucune fenêtre d'umbrella dans ce dossier de travail : "
+                                       "lance l'étape « Fenêtres d'umbrella » avant le PMF.")
+                progress(6, 10, "WHAM…")
+                x, pmf_v, counts = wham(fenetres, S["temperature"], S["wham_bins"],
+                                        S["wham_tolerance"])
+                report["windows"] = fenetres
+                report["pmf"] = {"x_nm": x, "pmf_kj": pmf_v, "counts": counts,
+                                 "barrier_kj": (max(v for v in pmf_v if v is not None)
+                                                if any(v is not None for v in pmf_v) else None)}
+                report["overlap"] = recouvrement(fenetres)
+                marquer_etape(st)
+                res.update({"ok": True, "report": report, "stage": st})
+            else:
+                g1 = group_indices(sim.topology, S["smd_group1"], lig_resnames)
+                g2 = group_indices(sim.topology, S["smd_group2"], lig_resnames)
+                if not g1 or not g2:
+                    raise RuntimeError("groupes vides pour la coordonnée (groupe 1 : %d atomes, "
+                                       "groupe 2 : %d atomes) — vérifie les sélections"
+                                       % (len(g1), len(g2)))
+                report["group1_atoms"] = len(g1)
+                report["group2_atoms"] = len(g2)
+                reporters(sim, st, interval)
+                if st == "smd":
+                    run_smd(sim, system, g1, g2, report)
+                else:
+                    run_umbrella(sim, system, g1, g2, report)
+                    ecrire_fenetres(report.get("windows") or [])
+                sim.reporters.clear()
+                save_state(sim)
+                marquer_etape(st)
+                res.update({"ok": True, "report": report, "stage": st})
         elif st == "analysis":
             # ---- AUCUNE DYNAMIQUE : on relit la trajectoire déjà produite.
             #

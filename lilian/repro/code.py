@@ -51,6 +51,18 @@ def encode(p: Dict) -> str:
 
 
 def decode(code: str) -> Dict:
+    # UN CODE SE COLLE DEPUIS UNE PHRASE, ET RAMÈNE SA PONCTUATION.
+    #
+    # Copié depuis un article, un courriel ou un journal, il arrive souvent suivi du point ou de la
+    # parenthèse qui fermait la phrase : « …,XYZ:fda33be8.) ». Ces caractères ne peuvent appartenir
+    # à aucun champ. Les garder faisait échouer la comparaison d'empreinte sans rien expliquer : le
+    # code semblait accepté, et l'avertissement de géométrie différente tombait à tort. On les ôte
+    # donc, et on ne touche à rien d'autre : un code réellement abîmé doit toujours être refusé.
+    code = str(code or "").strip()
+    while code and code[-1] in ".,;:)]}>\u00bb\u201d\"'":
+        code = code[:-1].rstrip()
+    while code and code[0] in "([{<\u00ab\u201c\"'":
+        code = code[1:].lstrip()
     t = [x.strip() for x in code.strip().split(",") if x.strip()]
     if len(t) < 4 or t[0] != TAG:
         raise ValueError("Code de calcul invalide (il doit commencer par LIL1,MOTEUR,NIVEAU,TÂCHE)")

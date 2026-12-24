@@ -28,6 +28,57 @@ MD = {
     "%s : %d/%d pas (reste ≈ %.0f s) — %.1f ns/jour":
         "%s: %d/%d steps (about %.0f s left) — %.1f ns/day",
 
+    # ---- SMD, umbrella sampling, PMF
+    "SMD, tirage à vitesse constante — OpenMM": "SMD, constant-velocity pulling — OpenMM",
+    "Umbrella sampling — OpenMM": "Umbrella sampling — OpenMM",
+    "PMF par WHAM — OpenMM": "PMF by WHAM — OpenMM",
+    "Minimisation — OpenMM": "Minimisation — OpenMM",
+    "Tirage SMD": "SMD pulling",
+    "Fenêtres d'umbrella": "Umbrella windows",
+    "PMF par WHAM": "PMF by WHAM",
+    "Groupe tiré": "Group pulled",
+    "Groupe de référence": "Reference group",
+    "Vitesse de tirage": "Pulling speed",
+    "Raideur du ressort": "Spring stiffness",
+    "Distance totale": "Total distance",
+    "Tirages répétés": "Repeated pulls",
+    "Nombre de classes": "Number of bins",
+    "Tolérance": "Tolerance",
+    "Points de départ pris sur la trajectoire SMD":
+        "Starting points taken from the SMD trajectory",
+    "On éloigne le groupe 1 du groupe 2 à vitesse imposée, par un ressort dont on mesure la "
+    "tension : force maximale, travail, courbe force/distance. C'est l'étape qui fait le SMD ; les "
+    "précédentes ne font que rendre le système tenable.":
+        "Group 1 is drawn away from group 2 at an imposed speed, by a spring whose tension is "
+        "measured: largest force, work, force/distance curve. This is the stage that makes it an "
+        "SMD; the earlier ones only make the system hold together.",
+    "Une simulation par valeur de la coordonnée, chacune retenue par un ressort. Ce sont les "
+    "histogrammes de ces fenêtres, et leur recouvrement, qui décideront de la qualité du PMF.":
+        "One simulation per value of the coordinate, each held by a spring. It is the histograms of "
+        "these windows, and their overlap, that will decide the quality of the PMF.",
+    "Reconstruction de l'énergie libre le long de la coordonnée à partir des fenêtres. Aucune "
+    "dynamique : se relance autant qu'on veut pour changer le nombre de classes ou la tolérance.":
+        "Reconstruction of the free energy along the coordinate from the windows. No dynamics: it "
+        "can be rerun as often as you like to change the number of bins or the tolerance.",
+    "« ligand », « protein », ou une liste de résidus (« 45,78A »). La vitesse décide de tout : "
+    "trop vite, le travail mesuré s'éloigne de l'énergie libre et l'estimation de Jarzynski devient "
+    "fausse. Plusieurs tirages donnent la dispersion.":
+        "“ligand”, “protein”, or a list of residues (“45,78A”). The "
+        "speed decides everything: too fast, and the measured work drifts away from the free energy "
+        "while the Jarzynski estimate becomes wrong. Several pulls give the spread.",
+    "Chaque fenêtre est une simulation : le total vaut le nombre de fenêtres multiplié par leur "
+    "durée. Des fenêtres qui ne se recouvrent pas donnent un PMF dénué de sens — le recouvrement "
+    "est mesuré et rapporté à la fin de l'étape.":
+        "Each window is a simulation: the total is the number of windows times their length. "
+        "Windows that do not overlap give a meaningless PMF — the overlap is measured and reported "
+        "at the end of the stage.",
+    "Aucune dynamique : la reconstruction relit les fenêtres déjà écrites dans le dossier de "
+    "travail. On peut donc la relancer autant qu'on veut pour changer ces deux réglages, sans "
+    "refaire une seule fenêtre.":
+        "No dynamics: the reconstruction reads the windows already written in the working folder. "
+        "So it can be rerun as often as you like to change these two settings, without redoing a "
+        "single window.",
+
     # ---- rapports de fin d'étape
     "=== %s terminée en %s ===": "=== %s finished in %s ===",
     "Système construit%s.": "System built%s.",

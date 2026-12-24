@@ -36,24 +36,61 @@ TASKS = [
 #: Conduite pas à pas. Chaque étape reprend l'état laissé par la précédente (state.xml), ce qui est la
 #: seule façon de conduire une simulation comme on le fait à la main : on vérifie le système avant de
 #: chauffer, on vérifie la température avant de produire.
-STAGES = [
-    ("prep", "Préparation", "Construction du système : hydrogènes ajoutés au pH choisi, boîte, solvant, "
-                            "ions. Aucune dynamique. À regarder avant tout le reste."),
-    ("minimize", "Minimisation", "Descente d'énergie : enlève les mauvais contacts de la structure de "
-                                 "départ. L'énergie doit chuter franchement."),
-    ("nvt", "Chauffage NVT", "Montée en température à volume constant. La température doit se stabiliser "
-                             "autour de la consigne."),
-    ("npt", "Équilibrage NPT", "Pression imposée par barostat : la densité doit se stabiliser autour de "
-                               "1 g/cm³ pour de l'eau."),
-    ("production", "Production", "La simulation dont on exploite les résultats : trajectoire, RMSD, RMSF, "
-                                 "rayon de giration."),
-    ("analysis", "Analyse", "RMSD de la protéine ET du ligand, RMSF par résidu, contacts et liaisons "
-                            "hydrogène, graphiques et rapport. Se relance seule sur la trajectoire déjà "
-                            "produite : aucune dynamique n'est refaite."),
-    ("mmgbsa", "MM-GBSA", "Enthalpie de liaison en solvant implicite sur la trajectoire de production. "
-                          "Sans terme d'entropie : sert à classer des ligands, pas à donner une énergie "
-                          "libre absolue."),
-]
+STAGES = []        # rempli plus bas, une fois DESCRIPTIONS connu
+
+#: Étapes PROPRES À CHAQUE TÂCHE.
+#:
+#: La conduite pas à pas montrait les étapes de la dynamique classique quelle que soit la tâche
+#: choisie. Demander un SMD puis ouvrir la conduite pas à pas donnait donc exactement la même
+#: fenêtre que pour une MD : ni tirage, ni groupes, ni vitesse — c'est-à-dire tout ce qui FAIT un
+#: SMD. Les quatre premières étapes sont bien communes (on prépare, on minimise, on chauffe, on
+#: équilibre de la même façon) ; ce qui suit ne l'est pas, et le présenter comme tel laissait croire
+#: que le tirage était quelque part, alors qu'il n'était nulle part.
+_COMMUNES = ["prep", "minimize", "nvt", "npt"]
+
+DESCRIPTIONS = {
+    "prep": ("Préparation", "Construction du système : hydrogènes ajoutés au pH choisi, boîte, "
+                            "solvant, ions. Aucune dynamique. À regarder avant tout le reste."),
+    "minimize": ("Minimisation", "Descente d'énergie : enlève les mauvais contacts de la structure "
+                                 "de départ. L'énergie doit chuter franchement."),
+    "nvt": ("Chauffage NVT", "Montée en température à volume constant. La température doit se "
+                             "stabiliser autour de la consigne."),
+    "npt": ("Équilibrage NPT", "Pression imposée par barostat : la densité doit se stabiliser "
+                               "autour de 1 g/cm³ pour de l'eau."),
+    "production": ("Production", "La simulation dont on exploite les résultats : trajectoire, "
+                                 "RMSD, RMSF, rayon de giration."),
+    "smd": ("Tirage SMD", "On éloigne le groupe 1 du groupe 2 à vitesse imposée, par un ressort "
+                          "dont on mesure la tension : force maximale, travail, courbe "
+                          "force/distance. C'est l'étape qui fait le SMD ; les précédentes ne font "
+                          "que rendre le système tenable."),
+    "us": ("Fenêtres d'umbrella", "Une simulation par valeur de la coordonnée, chacune retenue par "
+                                  "un ressort. Ce sont les histogrammes de ces fenêtres, et leur "
+                                  "recouvrement, qui décideront de la qualité du PMF."),
+    "wham": ("PMF par WHAM", "Reconstruction de l'énergie libre le long de la coordonnée à partir "
+                             "des fenêtres. Aucune dynamique : se relance autant qu'on veut pour "
+                             "changer le nombre de classes ou la tolérance."),
+    "analysis": ("Analyse", "RMSD de la protéine ET du ligand, RMSF par résidu, contacts et "
+                            "liaisons hydrogène, graphiques et rapport. Se relance seule sur la "
+                            "trajectoire déjà produite : aucune dynamique n'est refaite."),
+    "mmgbsa": ("MM-GBSA", "Enthalpie de liaison en solvant implicite sur la trajectoire de "
+                          "production. Sans terme d'entropie : sert à classer des ligands, pas à "
+                          "donner une énergie libre absolue."),
+}
+
+ETAPES_PAR_TACHE = {
+    "md": _COMMUNES + ["production", "analysis", "mmgbsa"],
+    "smd": _COMMUNES + ["smd", "analysis"],
+    "us": _COMMUNES + ["us"],
+    "pmf": _COMMUNES + ["us", "wham"],
+    "minimize": ["prep", "minimize"],
+}
+
+
+def stages_de(task: str):
+    """Les étapes de cette tâche : [(clé, libellé, explication)]."""
+    cles = ETAPES_PAR_TACHE.get(str(task or "md"), ETAPES_PAR_TACHE["md"])
+    return [(k, DESCRIPTIONS[k][0], DESCRIPTIONS[k][1]) for k in cles]
+
 
 WATER_MODELS = ["tip3p", "tip3pfb", "spce", "tip4pew"]
 PROTEIN_FF = ["amber14-all.xml", "amber99sbildn.xml", "charmm36.xml"]
@@ -155,6 +192,14 @@ DEPEND = {
             "nvt_ps", "extra_restraints"),
     "npt": ("pressure_bar", "npt_ps"),
     "production": ("production_ns",),
+    # Sans ces entrées, changer la vitesse de tirage ou le nombre de fenêtres ne faisait pas
+    # repasser l'étape en « à refaire » : on croyait tenir un tirage à 0,01 nm/ps et on regardait
+    # le résultat d'un tirage à 0,05.
+    "smd": ("smd_group1", "smd_group2", "smd_velocity", "smd_spring", "smd_distance",
+            "smd_repeats"),
+    "us": ("smd_group1", "smd_group2", "us_min", "us_max", "us_windows", "us_spring",
+           "us_equil_ps", "us_prod_ps", "us_from_smd"),
+    "wham": ("wham_bins", "wham_tolerance"),
     "mmgbsa": ("contact_nm", "hbond_occupancy", "skip_ns"),
 }
 
@@ -296,3 +341,8 @@ def explain(error: str) -> str:
     lines = [l.strip() for l in txt.splitlines() if l.strip()
              and not l.strip().startswith(("File \"", "^", "~"))]
     return lines[-1][:300] if lines else "échec sans message exploitable"
+
+
+# Une seule source pour les étapes de la dynamique classique : tenir deux listes d'accord à la main,
+# c'est en laisser une en arrière le jour où l'on ajoute une étape.
+STAGES[:] = stages_de("md")

@@ -277,6 +277,38 @@ def resolve_task(selected) -> str:
     return "sp" if geom == "sp" else "props"
 
 
+#: Mots-clés à cocher pour obtenir chaque tâche : l'inverse exact de `resolve_task`.
+#:
+#: Rejouer un code de calcul suppose de remettre l'interface dans l'état qui PRODUIT la tâche
+#: demandée. Poser la tâche sur le panneau ne suffit pas : elle est dérivée des mots-clés cochés, et
+#: la première resynchronisation la recalcule à partir d'eux — un code « OPTFREQ » repartait ainsi en
+#: simple « opt », sans la moindre erreur affichée. Un calcul qui ne refait pas ce que son code
+#: annonce est pire qu'un calcul qui refuse de partir : on ne s'en aperçoit pas.
+#:
+#: La correspondance est vérifiée par un test qui redemande `resolve_task` sur chaque entrée.
+MOTS_CLES_PAR_TACHE = {
+    "sp": {"sp"},
+    "opt": {"opt"},
+    "optts": {"optts"},
+    "freq": {"freq"},
+    "optfreq": {"opt", "freq"},
+    "optts_freq": {"optts", "freq"},
+    "nmr": {"nmr"},
+    "tddft": {"tddft"},
+    "esp": {"esp"},
+    "esp_opt": {"esp", "opt"},
+    "fukui": {"fukui"},
+    "fukui_opt": {"fukui", "opt"},
+    "props": set(),
+}
+
+
+def keywords_for_task(task: str):
+    """Les mots-clés qui donnent cette tâche, ou None si la tâche est inconnue."""
+    v = MOTS_CLES_PAR_TACHE.get(str(task or "").strip().lower())
+    return set(v) if v is not None else None
+
+
 def available_after(selected, engine: str = "pyscf") -> List[Tuple[str, bool, str]]:
     """Ce que le calcul permettra de regarder : [(libellé, possible, pourquoi pas)].
 

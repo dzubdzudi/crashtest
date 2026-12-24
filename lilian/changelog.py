@@ -316,6 +316,52 @@ INSPIRED: List[Tuple[str, str]] = [
 # ----------------------------------------------------------------------------- journal des versions
 CHANGELOG: List[Release] = [
     Release(
+        "0.55.0", "2026-12-24",
+        "La reproductibilité fonctionne pour de bon, un projet rouvre sur la session où l'on "
+        "travaillait, et SMD, umbrella sampling et PMF se conduisent pas à pas",
+        fixed=[
+            "<b>Aucun code xtb ne s'appliquait.</b> L'onglet Reproducibility levait « not enough "
+            "values to unpack (expected 6, got 5) » : six noms étaient dépaquetés depuis une entrée "
+            "de niveau qui en compte cinq — c'est d'ailleurs ainsi qu'elle est lue dix lignes plus "
+            "haut. Aucune des six variables n'était ensuite utilisée : la ligne ne calculait rien "
+            "et ne faisait que planter, pour le moteur le plus employé.",
+            "<b>Un code rejouait une autre tâche que celle qu'il annonçait.</b> Défaut plus grave "
+            "que le précédent, parce qu'il était muet : la tâche est dérivée des mots-clés cochés, "
+            "si bien qu'un « OPTFREQ » repartait en simple « opt » sans un mot. Le code coche "
+            "désormais les mots-clés qui PRODUISENT sa tâche, et un test vérifie qu'appliquer un "
+            "code puis le réémettre rend exactement le même.",
+            "<b>Un projet rouvrait toujours sur sa première session.</b> La liste des résultats "
+            "étant propre à une session, rouvrir un projet où l'on avait travaillé ailleurs "
+            "présentait une liste vide : les calculs étaient dans le fichier, mais rien ne les "
+            "montrait, et la seule conclusion possible était qu'ils n'avaient pas été enregistrés. "
+            "La session affichée est maintenant notée dans le projet — sans le marquer modifié, "
+            "car choisir une session n'est pas un travail.",
+            "<b>Un compte d'atomes faux annonçait « ligne XYZ invalide ».</b> Le défaut n'était pas "
+            "la ligne mais le nombre annoncé ; le message le dit à présent, ce qui évite de "
+            "chercher une faute de frappe inexistante.",
+        ],
+        added=[
+            "<b>SMD, umbrella sampling et PMF se conduisent pas à pas</b>, comme la dynamique "
+            "classique. La conduite pas à pas montrait les étapes de la MD quelle que soit la tâche "
+            "et imposait « task = md » en dur : demander un SMD puis l'ouvrir donnait la même "
+            "fenêtre, et lançait une MD — le tirage n'était pas caché quelque part, il n'existait "
+            "pas sur ce chemin. Chaque tâche a désormais ses étapes et ses réglages : groupes, "
+            "vitesse, ressort et distance pour le tirage ; bornes, fenêtres et raideur pour "
+            "l'umbrella ; classes et tolérance pour le PMF.",
+            "<b>Le PMF se reconstruit sans refaire les fenêtres.</b> Elles sont enregistrées dans "
+            "le dossier de travail : changer le nombre de classes — un réglage de lecture, pas de "
+            "calcul — ne coûte plus des heures de dynamique.",
+            "<b>Les coordonnées seules suffisent</b> dans la zone XYZ de l'onglet Reproducibility. "
+            "Le nombre d'atomes se compte et le commentaire ne sert à rien : les redemander "
+            "revenait à faire saisir ce qui se déduit. Un en-tête collé avec le reste reste "
+            "accepté, et son compte toujours vérifié.",
+            "<b>Un code collé peut porter sa ponctuation.</b> Recopié depuis une phrase, un article "
+            "ou un courriel, il arrive suivi du point, de la parenthèse ou des guillemets qui la "
+            "fermaient. Ces caractères ne peuvent appartenir à aucun champ : ils sont ôtés, et un "
+            "code réellement abîmé est toujours refusé.",
+        ],
+    ),
+    Release(
         "0.54.0", "2026-12-24",
         "Une dynamique conduite par étapes laisse enfin des traces : le bon dossier, un point de "
         "reprise, et un résultat inscrit dans le projet",
