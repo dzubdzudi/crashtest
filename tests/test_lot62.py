@@ -198,7 +198,10 @@ class UneEtapeTermineeDevientUnResultat(unittest.TestCase):
         self.assertTrue(self.notes, "une production terminée doit laisser un résultat")
         genre, nom, _reglages, resume, code, dossier = self.notes[-1]
         self.assertEqual("md", genre)
-        self.assertIn("production", nom)
+        # Depuis que les étapes d'un calcul ne font qu'un résultat, le titre nomme le calcul et
+        # l'étape atteinte, traduits ; l'étape sous forme stable est dans le code.
+        self.assertTrue(nom.strip())
+        self.assertIn("STAGE:production", code)
         self.assertTrue(code, "le code de reproductibilité doit accompagner le résultat")
         self.assertTrue(str(dossier).startswith(str(self.choisi)),
                         "le résultat doit désigner le dossier choisi, sinon il est introuvable")

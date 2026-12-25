@@ -957,7 +957,21 @@ class MainWindow(QMainWindow):
         self.dernier_calcul = dict(params or {}, code=code, dir=str(folder), kind=kind,
                                    title=title)
         if self.project and self.session_id:
-            self.project.add_result(self.session_id, kind, title, params, summary, code, str(folder))
+            # UN CALCUL CONDUIT PAR ÉTAPES RESTE UN CALCUL.
+            #
+            # Chaque étape inscrivait son propre résultat : une dynamique en laissait sept, un
+            # docking QTAIM/MM deux, pour un seul travail et un seul dossier. La liste devenait
+            # illisible, et l'on ne savait plus lequel rouvrir. Quand une entrée existe déjà pour ce
+            # dossier et ce genre, elle est mise à jour : le titre suit l'avancement, le code devient
+            # celui de la dernière étape, et le résumé s'enrichit au lieu de se multiplier.
+            ancien = self.project.result_du_dossier(self.session_id, kind, str(folder))
+            if ancien is not None:
+                fusion = dict(ancien.get("summary") or {})
+                fusion.update(summary or {})
+                self.project.maj_result(ancien["id"], title, params, fusion, code, str(folder))
+            else:
+                self.project.add_result(self.session_id, kind, title, params, summary, code,
+                                        str(folder))
             self.proj_panel._fill_results()
             self.mark_dirty()              # un résultat de plus à ne pas perdre
 

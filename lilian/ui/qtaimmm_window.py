@@ -100,7 +100,7 @@ class QtaimMmWindow(QMainWindow):
     def __init__(self, parent=None, get_mol: Callable = None, runner: Optional[Callable] = None,
                  on_result: Optional[Callable] = None):
         super().__init__(parent)
-        self.setWindowTitle("Lilian — docking QtaiM/MM")
+        self.setWindowTitle(_tr("Lilian — docking QTAIM/MM"))
         self.resize(1500, 920)
         self.get_mol = get_mol
         self.runner = runner
@@ -132,7 +132,7 @@ class QtaimMmWindow(QMainWindow):
         self.tabs.addTab(self._tab_qm(), "4 · Région QM")
         self.tabs.addTab(self._tab_output(), "5 · Résultats et figures")
         self.gallery = Gallery()
-        self.tabs.addTab(self.gallery, "6 · Images")
+        self.tabs.addTab(self.gallery, "6 · Figures")
         self._refresh_qm()          # l'avertissement de coût et le compte d'atomes dès l'ouverture
 
         # Une seule ligne d'état en bas. Le bouton de lancement n'est PAS ici : chacun des deux temps a
@@ -412,7 +412,14 @@ class QtaimMmWindow(QMainWindow):
         f.addRow("Graine des conformères", self.sp_cseed)
         self.sp_poses = QSpinBox()
         self.sp_poses.setRange(1, 20)
-        self.sp_poses.setValue(9)
+        # UNE SEULE POSE PAR CONFORMÈRE PAR DÉFAUT.
+        #
+        # Neuf poses par conformère, multipliées par le nombre de conformères, font des dizaines de
+        # régions quantiques à calculer — des heures — pour des placements qui ne diffèrent souvent
+        # que de quelques dixièmes d'ångström. La meilleure pose de chaque conformère suffit à
+        # comparer les conformères entre eux, qui est la question posée. Le réglage reste là pour
+        # qui veut explorer les poses d'un même conformère.
+        self.sp_poses.setValue(1)
         f.addRow("Poses par conformère", self.sp_poses)
         left.addWidget(box)
 
@@ -1687,7 +1694,7 @@ class QtaimMmWindow(QMainWindow):
             n_fig = sum(len(r.get("figures") or {}) for r in (res.get("rows") or []))
             rates = res.get("failed_figures") or []
             if n_fig:
-                msg += " %d figure(s) : onglet « 6 · Images »." % n_fig
+                msg += " %d figure(s) : onglet « 6 · Figures »." % n_fig
                 self.tabs.setCurrentIndex(5)
             if rates:
                 msg += " %d figure(s) n'ont pas pu être produites (%s)." % (
@@ -1708,8 +1715,10 @@ class QtaimMmWindow(QMainWindow):
             return
         try:
             s = self.settings()
-            titre = ("dock QTAIM/MM — %d pose(s)" % n if phase == "dock"
-                     else "QTAIM/MM — %d pose(s) analysée(s)" % n)
+            # LES DEUX PHASES SONT UN SEUL TRAVAIL, dans un seul dossier : le titre dit jusqu'où on
+            # est allé, et la fusion par dossier (côté projet) fait qu'une seule entrée paraît.
+            titre = (_tr("Docking QTAIM/MM — %d pose(s) placée(s)") % n if phase == "dock"
+                     else _tr("Docking QTAIM/MM — %d pose(s) analysée(s)") % n)
             params = {"engine": "qtaimmm", "phase": phase,
                       "receptor": getattr(s, "receptor", "") or "",
                       "molecules": len(getattr(self, "molecules", []) or []),
@@ -2074,7 +2083,9 @@ class ReglagesFigure(QDialog):
         from lilian.dock.qtaimmm_figs import OPTIONS_FIGURES, CP_COLORS, options_figure
         titre = aide_figure(cle)[0]
         self.cle = cle
-        self.setWindowTitle("Personnaliser — %s" % titre)
+        # Composé sans passer par la traduction, ce titre restait français au-dessus d'un dialogue
+        # entièrement anglais — « Personnaliser — Contact energies ».
+        self.setWindowTitle(_tr("Personnaliser — %s") % titre)
         self.setMinimumWidth(520)
         spec = OPTIONS_FIGURES.get(cle, [])
         o = options_figure(cle, opts)

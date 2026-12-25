@@ -652,6 +652,95 @@ class MdWindow(QDialog):
 
 
     # ------------------------------------------------------------------ réglages
+    def appliquer_reglages(self, s) -> int:
+        """Remet les REGLAGES D'UN CALCUL dans la fenêtre : l'inverse exact de `collect`.
+
+        Sans cela, rouvrir un dossier de travail affichait les réglages par défaut : une dynamique
+        menée avec redistribution des masses d'hydrogène et un pas de 4 fs se rouvrait en 2 fs sans
+        redistribution, et toutes les étapes déjà franchies se trouvaient marquées « à refaire »
+        parce que les réglages ne correspondaient plus. Le logiciel accusait l'utilisateur d'avoir
+        changé d'avis alors que c'était lui qui avait oublié.
+
+        Rend le nombre de réglages repris, pour que l'appelant puisse le dire.
+        """
+        def pose(widget, valeur, comment):
+            if widget is None or valeur is None:
+                return 0
+            try:
+                comment(widget, valeur)
+                return 1
+            except Exception:
+                return 0
+
+        v = lambda w, x: w.setValue(type(w.value())(x))
+        c = lambda w, x: w.setChecked(bool(x))
+        txt = lambda w, x: w.setText(str(x))
+
+        def donnee(w, x):
+            i = w.findData(x)
+            if i < 0:
+                i = w.findText(str(x))
+            if i >= 0:
+                w.setCurrentIndex(i)
+
+        def texte(w, x):
+            i = w.findText(str(x))
+            if i >= 0:
+                w.setCurrentIndex(i)
+
+        g = lambda nom: getattr(s, nom, None)
+        n = 0
+        n += pose(self.pdb, g("pdb"), txt)
+        n += pose(self.lig, g("ligand_sdf"), txt)
+        n += pose(self.keep_water, g("keep_water"), c)
+        n += pose(self.keep_cof, g("keep_cofactors"), c)
+        n += pose(self.ph, g("ph"), v)
+        n += pose(self.ff, g("protein_ff"), donnee)
+        n += pose(self.water, g("water_model"), donnee)
+        n += pose(self.ligff, g("ligand_ff"), donnee)
+        n += pose(self.shape, g("box_shape"), donnee)
+        n += pose(self.pad, g("box_padding"), v)
+        n += pose(self.salt, g("ion_concentration"), v)
+        n += pose(self.dt, g("timestep_fs"), v)
+        n += pose(self.temp, g("temperature"), v)
+        n += pose(getattr(self, "press", None), g("pressure_bar"), v)
+        n += pose(self.friction, g("friction"), v)
+        n += pose(self.cutoff, g("nonbonded_cutoff"), v)
+        n += pose(self.hmr, g("hydrogen_mass_repartition"), c)
+        n += pose(self.doux, g("soft_start"), c)
+        n += pose(self.seed, g("seed"), v)
+        n += pose(self.platform, g("platform"), texte)
+        n += pose(self.threads, g("threads"), v)
+        n += pose(getattr(self, "min_steps", None), g("minimize_steps"), v)
+        n += pose(getattr(self, "nvt_ps", None), g("nvt_ps"), v)
+        n += pose(getattr(self, "npt_ps", None), g("npt_ps"), v)
+        n += pose(getattr(self, "prod_ns", None), g("production_ns"), v)
+        n += pose(getattr(self, "report_ps", None), g("report_ps"), v)
+        n += pose(getattr(self, "contact_nm", None), g("contact_nm"), v)
+        n += pose(getattr(self, "hbond_occ", None), g("hbond_occupancy"), v)
+        n += pose(getattr(self, "skip_ns", None), g("skip_ns"), v)
+        n += pose(getattr(self, "view_frames", None), g("view_frames"), v)
+        n += pose(getattr(self, "smd_g1", None), g("smd_group1"), txt)
+        n += pose(getattr(self, "smd_g2", None), g("smd_group2"), txt)
+        n += pose(getattr(self, "smd_vel", None), g("smd_velocity"), v)
+        n += pose(getattr(self, "smd_k", None), g("smd_spring"), v)
+        n += pose(getattr(self, "smd_dist", None), g("smd_distance"), v)
+        n += pose(getattr(self, "smd_rep", None), g("smd_repeats"), v)
+        n += pose(getattr(self, "us_g1", None), g("smd_group1"), txt)
+        n += pose(getattr(self, "us_g2", None), g("smd_group2"), txt)
+        n += pose(getattr(self, "us_lo", None), g("us_min"), v)
+        n += pose(getattr(self, "us_hi", None), g("us_max"), v)
+        n += pose(getattr(self, "us_n", None), g("us_windows"), v)
+        n += pose(getattr(self, "us_k", None), g("us_spring"), v)
+        n += pose(getattr(self, "us_eq", None), g("us_equil_ps"), v)
+        n += pose(getattr(self, "us_pr", None), g("us_prod_ps"), v)
+        n += pose(getattr(self, "us_depuis_smd", None), g("us_from_smd"), c)
+        n += pose(getattr(self, "wham_bins", None), g("wham_bins"), v)
+        n += pose(getattr(self, "wham_tol", None), g("wham_tolerance"), txt)
+        # Le ligand « pris dans l'éditeur » est déduit : une case cochée et aucun fichier.
+        n += pose(self.chk_detect, not bool(g("ligand_from_editor")), c)
+        return n
+
     def collect(self, stage: str) -> mdrun.MdSettings:
         """Assemble les réglages pour l'étape demandée."""
         s = mdrun.MdSettings()

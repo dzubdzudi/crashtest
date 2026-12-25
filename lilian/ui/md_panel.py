@@ -707,6 +707,13 @@ class MdPanel(QWidget):
             return
         self._staged_dir = self._dossier_etapes()
         self._staged.console.appendPlainText("Dossier de travail : %s" % self._staged_dir)
+        # LES RÉGLAGES SONT REPRIS AVANT LES ÉTAPES, et non après : une étape n'est « déjà
+        # franchie » que par rapport à des réglages donnés. Les marquer d'abord les ferait comparer
+        # aux réglages par défaut, c'est-à-dire les déclarer aussitôt périmées.
+        repris = self._reprendre_reglages()
+        if repris:
+            self._staged.console.appendPlainText(
+                _tr("Réglages du calcul repris depuis le dossier (%d valeurs).") % repris)
         faites = self._etapes_faites()
         if faites:
             self._staged.console.appendPlainText(
@@ -720,6 +727,45 @@ class MdPanel(QWidget):
             return list(json.loads(f.read_text(encoding="utf-8")))
         except Exception:
             return []
+
+    def _garder_reglages(self, reglages):
+        """Écrit les réglages du calcul dans le dossier de travail, pour pouvoir les reprendre."""
+        import json
+        try:
+            d = Path(self._staged_dir)
+            d.mkdir(parents=True, exist_ok=True)
+            brut = dict(reglages) if isinstance(reglages, dict) else dict(vars(reglages))
+            brut.pop("stage", None)         # l'étape change à chaque lancement : elle n'en fait pas partie
+            (d / "reglages.json").write_text(json.dumps(brut, default=str, indent=1),
+                                             encoding="utf-8")
+        except Exception:
+            pass                            # ne jamais empêcher un calcul de partir pour cela
+
+    def _reprendre_reglages(self) -> int:
+        """Remet dans la fenêtre les réglages du calcul trouvé dans ce dossier.
+
+        Sans cela, rouvrir un dossier affichait les réglages par défaut : les étapes déjà franchies
+        passaient aussitôt en « à refaire », avec un point d'exclamation accusant l'utilisateur
+        d'avoir changé les réglages — alors que c'est le logiciel qui les avait oubliés.
+        """
+        import json
+        from lilian.md.run import MdSettings
+        fen = getattr(self, "_staged", None)
+        if fen is None:
+            return 0
+        try:
+            brut = json.loads((Path(self._staged_dir) / "reglages.json").read_text(encoding="utf-8"))
+        except Exception:
+            return 0
+        s = MdSettings()
+        for k, v in brut.items():
+            if hasattr(s, k):
+                attendu = type(getattr(s, k))
+                try:
+                    setattr(s, k, attendu(v) if attendu in (int, float, bool, str) else v)
+                except (TypeError, ValueError):
+                    setattr(s, k, v)
+        return fen.appliquer_reglages(s)
 
     def _graine_du_dossier(self) -> int:
         """La graine de ce dossier de travail : relue si elle existe, tirée et gardée sinon."""
@@ -828,6 +874,7 @@ class MdPanel(QWidget):
             settings.seed = self._graine_du_dossier()
         job = mdrun.build_job(settings)
         code = repro.encode_md(job["settings"])
+        self._garder_reglages(job["settings"])
         on_log("Code de calcul : " + code)
         self.thread = MdThread(self._staged_dir, job)
         self.thread.log.connect(on_log)
@@ -845,17 +892,85 @@ class MdPanel(QWidget):
             lambda res, s=stage, j=job, c=code, d=self._staged_dir: self._noter_etape(res, s, j, c, d))
         self.thread.start()
 
+    def _cumuler_rapport(self, workdir, report) -> dict:
+        """Accumule les rapports des étapes dans un seul fichier du dossier de travail.
+
+        Chaque étape écrit son propre `result.json`, et la suivante l'écrase : l'analyse produit les
+        courbes, le MM-GBSA l'énergie, et aucun des deux fichiers ne contient les deux. Le rapport
+        final, lui, doit porter l'ensemble — c'est tout son objet.
+        """
+        import json
+        f = Path(workdir) / "rapport_md.json"
+        cumul = {}
+        try:
+            cumul = json.loads(f.read_text(encoding="utf-8"))
+        except Exception:
+            pass
+        cumul.update({k: v for k, v in dict(report or {}).items() if v is not None})
+        try:
+            f.write_text(json.dumps(cumul, default=str), encoding="utf-8")
+        except Exception:
+            pass
+        return cumul
+
+    def _ecrire_rapport(self, workdir, report, reglages, montrer: bool = False):
+        """Écrit la page HTML du rapport, et l'ouvre en grand si on le demande."""
+        from lilian.md import rapport_html
+        cumul = self._cumuler_rapport(workdir, report)
+        brut = dict(reglages) if isinstance(reglages, dict) else dict(vars(reglages or object()))
+        sous = []
+        if brut.get("pdb"):
+            sous.append("Structure: %s" % Path(str(brut["pdb"])).name)
+        if cumul.get("frames"):
+            sous.append("%d frames analysed" % int(cumul["frames"]))
+        if brut.get("production_ns"):
+            sous.append("%g ns production" % float(brut["production_ns"]))
+        chemin = ""
+        try:
+            chemin = rapport_html.ecrire(Path(workdir) / "md_report.html", cumul, brut,
+                                         sous_titre=" \u00b7 ".join(sous))
+            if self._staged is not None:
+                self._staged.console.appendPlainText(_tr("Rapport final écrit : %s") % chemin)
+        except Exception as e:
+            if self._staged is not None:
+                self._staged.console.appendPlainText(
+                    _tr("Rapport final non écrit (%s)") % e)
+        if montrer:
+            try:
+                from lilian.md import rapport_html as RH
+                from lilian.ui.md_rapport import RapportMd
+                fen = RapportMd(self._staged or self, RH.construire(cumul, brut),
+                                dossier=str(workdir), html_path=chemin)
+                fen.show()
+                self._rapport_fenetre = fen        # sinon Python la ramasse aussitôt
+            except Exception as e:
+                if self._staged is not None:
+                    self._staged.console.appendPlainText(
+                        _tr("Fenêtre de rapport indisponible (%s)") % e)
+
     def _noter_etape(self, res, stage, job, code, workdir):
         """Inscrit une étape réussie dans la liste des résultats."""
         if not res or not res.get("ok") or not self.on_result:
             return
         rep = res.get("report") or {}
+        # LE RAPPORT FINAL : écrit dès l'analyse, complété par le MM-GBSA, et montré en grand à la
+        # fin. C'est le moment où l'on regarde un calcul : il est fini, et les courbes ont besoin de
+        # toute la place.
+        if stage in ("analysis", "mmgbsa", "production"):
+            reglages = job.get("settings") if isinstance(job, dict) else job
+            self._ecrire_rapport(workdir, rep, reglages, montrer=(stage == "mmgbsa"))
         resume = {k: rep.get(k) for k in ("atoms_solvated", "energy_after_min") if rep.get(k) is not None}
         fichiers = rep.get("fichiers") or []
         if fichiers:
             resume["fichiers"] = len(fichiers)
         try:
-            self.on_result("md", "openmm %s" % stage, job["settings"], resume, code, str(workdir))
+            # Le titre nomme le CALCUL et jusqu'où il est allé, et non la seule dernière étape :
+            # c'est ce qu'on lit dans la liste des résultats pour savoir ce qu'on rouvre.
+            libelle = dict((k, l) for k, l, _d in mdrun.stages_de(getattr(job["settings"],
+                                                                         "task", "md")))
+            self.on_result("md", _tr("Dynamique OpenMM — jusqu'à « %s »")
+                           % _tr(libelle.get(stage, stage)),
+                           job["settings"], resume, code, str(workdir))
         except Exception as e:                      # l'enregistrement ne doit jamais coûter l'étape
             try:
                 self._staged.console.appendPlainText(
