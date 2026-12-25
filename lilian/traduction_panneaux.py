@@ -23,6 +23,217 @@ from typing import Dict
 
 #: Dock QTAIM/MM. Le panneau que l'utilisateur a signalé comme « quasiment tout en français ».
 QTAIMMM: Dict[str, str] = {
+    # ---- libellés d'un intervalle (lot 69) ----
+    "De": "From",
+    "À": "To",
+
+    # ---- bouton d'une étape de dynamique (lot 69) ----
+    #
+    # « ▶ Lancer » était traduit, « ↻ Relancer » non : le glyphe fait partie du texte posé sur le
+    # bouton, si bien que les deux états demandent chacun leur entrée.
+    "↻ Relancer": "↻ Re-run",
+    "Relancer": "Re-run",
+
+    # ---- derniers gabarits réécrits (lot 69) ----
+    "Session « %s » : les molécules et les résultats sont propres à cette session.":
+        "Session “%s”: the molecules and results belong to this session.",
+    "%s : %.1f°":
+        "%s: %.1f°",
+    "%s : %.1f° (dièdre)":
+        "%s: %.1f° (dihedral)",
+    "fonction de score %s standard (telle que smina la fournit)":
+        "standard %s scoring function (exactly as smina provides it)",
+    " ⚠ L'empreinte du xyz (%s) diffère de celle du code (%s) : géométrie de départ différente.":
+        " ⚠ The xyz fingerprint (%s) differs from the one in the code (%s): different starting geometry.",
+    " %d molécules : seule la première est chargée ; relance le code pour chacune (traitement en série à venir).":
+        " %d molecules: only the first is loaded; run the code again for each one (batch processing is coming).",
+    "fonction %s + terme de coordination métallique de Lilian (%g kcal/mol par contact idéal, maximum à %.2f Å entre le métal et un donneur N/O/S, largeur %g Å). Ce poids est un choix de Lilian, pas un paramètre publié : le score Vina standard est donné à côté.":
+        "%s function + Lilian's metal-coordination term (%g kcal/mol per ideal contact, maximum at %.2f A between the metal and an N/O/S donor, width %g A). This weight is a choice made by Lilian, not a published parameter: the standard Vina score is given alongside.",
+
+    # ---- anciennes f-strings, réécrites en gabarits (lot 69) ----
+    "motif interdit présent (%s, %d×)":
+        "forbidden pattern present (%s, %dx)",
+    "fréquence imaginaire persistante après %d essai(s)":
+        "imaginary frequency persists after %d attempt(s)",
+    "%s : %d violation(s) (toléré : %s) — ":
+        "%s: %d violation(s) (tolerated: %s) — ",
+    "classement : hors des %s meilleures sur %s":
+        "ranking: outside the top %s by %s",
+    "Supprimer %d résultat(s) de la liste ?":
+        "Remove %d result(s) from the list?",
+    "Le docking n'a rien produit (code %s). Voir le journal.":
+        "Docking produced nothing (code %s). See the log.",
+    "conformère %d/%d : démarrage…":
+        "conformer %d/%d: starting…",
+    "Molécules (%s)":
+        "Molecules (%s)",
+
+    # ---- gabarits formatés pendant le calcul, toutes surfaces (lot 69) ----
+    "   |   atome le plus proche : %d%s à %.2f Å":
+        "   |   nearest atom: %d%s at %.2f A",
+    "   •   %d fréq. imaginaire%s":
+        "   •   %d imaginary freq.%s",
+    " — deux étapes, la seconde commence à l'image %d":
+        " — two stages, the second starts at frame %d",
+    " — à %.2f Å du ligand":
+        " — %.2f A from the ligand",
+    "%d + %d = <b>%d</b> optimisations : la SOMME des deux séries, et non leur produit.":
+        "%d + %d = <b>%d</b> optimisations: the SUM of the two series, not their product.",
+    "%d + %d = <b>%d</b> optimisations sous contrainte — la SOMME des deux séries, et non leur produit.":
+        "%d + %d = <b>%d</b> constrained optimisations — the SUM of the two series, not their product.",
+    "%d : %s%d (%s) — calculé %.2f ppm":
+        "%d: %s%d (%s) — computed %.2f ppm",
+    "%d chaîne(s), %d résidus — environ %d%% d'hélice et %d%% de brin (estimation géométrique)":
+        "%d chain(s), %d residues — about %d%% helix and %d%% strand (geometric estimate)",
+    "%d fragments, %d électrons au total : multiplicité %d":
+        "%d fragments, %d electrons in total: multiplicity %d",
+    "%d images enregistrées":
+        "%d frames saved",
+    "%d × %d = <b>%d</b> optimisations : le coût d'une grille est le PRODUIT des deux séries.":
+        "%d x %d = <b>%d</b> optimisations: the cost of a grid is the PRODUCT of the two series.",
+    "%s %s%s — à %.1f Å%s":
+        "%s %s%s — at %.1f A%s",
+    "%s : Meeko (récepteur)":
+        "%s: Meeko (receptor)",
+    "%s : téléchargement du PDB":
+        "%s: downloading the PDB",
+    "%s conformère %d":
+        "%s conformer %d",
+    "%s — conformère %d : docking":
+        "%s — conformer %d: docking",
+    "%s — pose %d/%d : région QM et densité":
+        "%s — pose %d/%d: QM region and density",
+    "<b>%d noyaux, %d liaisons, %d cycles, %d cages.</b> Relation de Poincaré–Hopf : %d − %d + %d − %d = <b>%d</b> %s":
+        "<b>%d nuclei, %d bonds, %d rings, %d cages.</b> Poincare-Hopf relation: %d - %d + %d - %d = <b>%d</b> %s",
+    "<br>%s : <b>%d</b> images au total. Règle les distances ci-dessous, puis lance.":
+        "<br>%s: <b>%d</b> frames in total. Set the distances below, then launch.",
+    "<br>Potentiel d'ionisation %.2f eV, affinité électronique %.2f eV (différences d'énergie entre états, pas le théorème de Koopmans).":
+        "<br>Ionisation potential %.2f eV, electron affinity %.2f eV (energy differences between states, not Koopmans' theorem).",
+    "Capture copiée dans le presse-papiers (%d × %d, 600 dpi).":
+        "Capture copied to the clipboard (%d x %d, 600 dpi).",
+    "Capture écrite (%d × %d, 600 dpi) et copiée : %s":
+        "Capture written (%d x %d, 600 dpi) and copied: %s",
+    "Complétion automatique des H : %s.":
+        "Automatic H completion: %s.",
+    "Conformères : %d calculé(s), %d retenu(s) — poids %s.":
+        "Conformers: %d computed, %d kept — weights %s.",
+    "Lilian : surfaces rendues par le processeur (%s)":
+        "Lilian: surfaces rendered by the processor (%s)",
+    "Nombre d'atomes incohérent : %d annoncé(s), %d trouvé(s)":
+        "Inconsistent atom count: %d declared, %d found",
+    "REMARK   2 %d atomes : %d du ligand, %d du recepteur, %d H de rebouchage":
+        "REMARK   2 %d atoms: %d from the ligand, %d from the receptor, %d capping H",
+    "RÉSUMÉ DU CALCUL — Lilian %s":
+        "CALCULATION SUMMARY — Lilian %s",
+    "Récepteur préparé sans PDBFixer (%s) : atomes lourds manquants non reconstruits.":
+        "Receptor prepared without PDBFixer (%s): missing heavy atoms were not rebuilt.",
+    "Référence : %s.":
+        "Reference: %s.",
+    "Un RMSD inférieur à <b>2 Å</b> par rapport à la meilleure pose signifie le même mode de liaison. Ici, %d pose(s) sur %d s'en écartent : %s":
+        "An RMSD below <b>2 A</b> from the best pose means the same binding mode. Here, %d pose(s) out of %d differ from it: %s",
+    "chargé %+d":
+        "charged %+d",
+    "conformère %d/%d : %s":
+        "conformer %d/%d: %s",
+    "conformère %d/%d : reprise (%s)…":
+        "conformer %d/%d: resuming (%s)…",
+    "jusqu'à %d conformères":
+        "up to %d conformers",
+    "la carte graphique renvoie une image vide (%d pixels peints)":
+        "the graphics card returns an empty image (%d pixels painted)",
+    "maximum %.2f Å · seconde moitié %.2f Å":
+        "maximum %.2f A · second half %.2f A",
+    "optimisation, étape %d":
+        "optimisation, step %d",
+    "ordres de liaison non rétablis : %s":
+        "bond orders not restored: %s",
+    "plan contenant le contact %s ⋯ %s et son point critique":
+        "plane containing the contact %s ⋯ %s and its critical point",
+    "processus arrêté (code %s) ; figures perdues : %s":
+        "process stopped (code %s); figures lost: %s",
+    "site métallique (%s)":
+        "metal site (%s)",
+    "uniforme « %s » refusé (type passé : %s) : %s":
+        "uniform “%s” refused (type passed: %s): %s",
+    "⚠ %s échangeable":
+        "⚠ %s exchangeable",
+    "\n\nLes trois banques ont été essayées. Si la machine n'a pas accès à Internet, téléchargez le fichier %s.pdb depuis rcsb.org sur un autre poste, puis donnez son CHEMIN à la place du code : le docking fonctionne entièrement hors ligne à partir d'un fichier local.":
+        "\n\nAll three banks were tried. If the machine has no Internet access, download the file %s.pdb from rcsb.org on another computer, then give its PATH instead of the code: docking works entirely offline from a local file.",
+    "# %s — projet quitté sans enregistrer ; ces dossiers restent sur le disque\n":
+        "# %s — project closed without saving; these folders remain on disk\n",
+    "%d × %d = <b>%d</b> optimisations sous contrainte. Le coût d'une grille est le PRODUIT des deux séries : doubler la finesse d'un axe double le temps total.":
+        "%d x %d = <b>%d</b> constrained optimisations. The cost of a grid is the PRODUCT of the two series: doubling the resolution of one axis doubles the total time.",
+    "<span style='color:#5DADE2'>■</span> <b>ligand co-cristallisé</b> (pose expérimentale)   &nbsp;&nbsp; <span style='color:#EC7063'>■</span> <b>pose calculée</b> n° %s<br>Écart quadratique : <b>%s</b> sur les atomes lourds, <b>%s</b> hydrogènes compris. Glisser avec la souris pour tourner.":
+        "<span style='color:#5DADE2'>■</span> <b>co-crystallised ligand</b> (experimental pose)   &nbsp;&nbsp; <span style='color:#EC7063'>■</span> <b>computed pose</b> no. %s<br>Root-mean-square deviation : <b>%s</b> over the heavy atoms, <b>%s</b> including hydrogens. Drag with the mouse to rotate.",
+    "le résultat a été relu mais n'a pas pu être affiché :\n%s\n\n%s":
+        "the result was read back but could not be displayed:\n%s\n\n%s",
+
+    # ---- barre de menus (lot 69) ----
+    "Nouveau projet (.lilian)…": "New project (.lilian)…",
+    "Ouvrir un projet (.lilian)…": "Open project (.lilian)…",
+    "Enregistrer le projet": "Save project",
+    "Enregistrer le projet sous…": "Save project as…",
+    "Ouvrir un fichier (.mol, .sdf, .xyz, .pdb, .lilian)…":
+        "Open file (.mol, .sdf, .xyz, .pdb, .lilian)…",
+    "Importer une image (PNG, JPEG)…": "Import an image (PNG, JPEG)…",
+    "Pose une image derrière le dessin : on décalque une figure "
+    "d'article ou une photo de cahier, puis on la retire.":
+        "Places an image behind the drawing: trace over a figure from a paper or a photo of a "
+        "notebook page, then remove it.",
+    "RMN quantique (GIAO) — conformères, Boltzmann, TMS…":
+        "Quantum NMR (GIAO) — conformers, Boltzmann weighting, TMS…",
+    "Scan relaxé — choisir les deux atomes…": "Relaxed scan — pick the two atoms…",
+    "smina est absent de cette installation — voir Info → Moteurs":
+        "smina is not present in this installation — see Info → Engines",
+    "Docking puis analyse topologique de la densité sur un modèle réduit "
+    "du site : conformères, région QM figée, descripteurs par point "
+    "critique.":
+        "Docking followed by topological analysis of the density on a reduced model of the site: "
+        "conformers, frozen QM region, descriptors per critical point.",
+    "Interactions de la pose choisie": "Interactions of the selected pose",
+    "Panneau MD": "MD panel",
+    "Ouvrir le criblage et le calcul de propriétés…":
+        "Open virtual screening and property calculation…",
+    "Apparence": "Appearance",
+    "Mode clair": "Light mode",
+    "Mode sombre": "Dark mode",
+    "Capture d'écran haute qualité (P)": "High-quality screen capture (P)",
+    "Choisis un rectangle : l'image est redessinée à 600 dpi, "
+    "enregistrée en PNG et copiée dans le presse-papiers. "
+    "Raccourci : la touche P.":
+        "Pick a rectangle: the image is redrawn at 600 dpi, saved as PNG and copied to the "
+        "clipboard. Shortcut: the P key.",
+    "Calcul": "Calculation",
+    "RMN quantique": "Quantum NMR",
+    # libellés des tâches de dynamique
+    "Dynamique classique (équilibrage + production)":
+        "Classical MD (equilibration + production)",
+    "SMD — tirage à vitesse constante": "SMD — constant-velocity pulling",
+    "Umbrella sampling (fenêtres le long d'une coordonnée)":
+        "Umbrella sampling (windows along a coordinate)",
+    "PMF par WHAM (à partir d'un umbrella sampling)":
+        "PMF by WHAM (from an umbrella sampling run)",
+    "Minimisation seule (vérifier un système)": "Minimisation only (check a system)",
+
+    # ---- diagnostic du rendu des surfaces (lot 69) ----
+    "Rendu des surfaces": "Surface rendering",
+    "Cause : ": "Cause: ",
+    "inconnue": "unknown",
+    "aucun": "none",
+    "compatibilité": "compatibility",
+    "Version OpenGL obtenue : %d.%d, profil %s":
+        "OpenGL version obtained: %d.%d, %s profile",
+    "Pilote : %s": "Driver: %s",
+    "Temps de rendu : aucune surface affichée pour l'instant — affiche "
+    "une orbitale, puis rouvre ce diagnostic.":
+        "Render time: no surface is displayed yet — show an orbital, then reopen this diagnostic.",
+    "Temps de rendu mesuré à l'instant (fenêtre %d x %d) :":
+        "Render time measured just now (window %d x %d):",
+    "  triangles : %d (surface affichée) / %d (version allégée des rotations)":
+        "  triangles: %d (surface displayed) / %d (reduced version used while rotating)",
+    "en rotation": "while rotating",
+    "à l'arrêt  ": "at rest     ",
+
     # --- onglets et titres
     "Lilian — docking QtaiM/MM": "Lilian — QTAIM/MM docking",
     "1 · Molécules": "1 · Molecules",

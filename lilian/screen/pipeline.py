@@ -141,7 +141,8 @@ def run_rules(row: Row, block: Dict, metrics: List[B.Metric], label: str) -> Tup
             violations.append(f"{m.key} > {float(hi):g}")
     out[f"{block['kind']}_violations"] = float(len(violations))
     if len(violations) > tol:
-        return out, f"{label} : {len(violations)} violation(s) (toléré : {tol}) — " + ", ".join(violations)
+        return out, (_tr("%s : %d violation(s) (toléré : %s) — ")
+                     % (label, len(violations), tol)) + ", ".join(violations)
     return out, None
 
 
@@ -220,7 +221,7 @@ def run_substructure(row: Row, block: Dict) -> Tuple[Dict, Optional[str]]:
     if mode == "obligatoire" and n == 0:
         return out, f"motif obligatoire absent ({smarts})"
     if mode == "interdit" and n > 0:
-        return out, f"motif interdit présent ({smarts}, {n}×)"
+        return out, _tr("motif interdit présent (%s, %d×)") % (smarts, n)
     return out, None
 
 
@@ -302,7 +303,7 @@ def run_xtb(row: Row, block: Dict, workdir: Path, log: Log, cancel: Cancel) -> T
         log(f"{row['ID']} : {n_imag} fréquence(s) imaginaire(s) à l'essai {attempts}, "
             f"on suit le mode {v.freq:.0f} cm⁻¹")
     if best.get("n_imag", 0) > 0 and p.get("drop_imaginary"):
-        return best, f"fréquence imaginaire persistante après {attempts} essai(s)"
+        return best, _tr("fréquence imaginaire persistante après %d essai(s)") % attempts
     return best, None
 
 
@@ -378,7 +379,7 @@ def run_block(rows: List[Row], block: Dict, workdir: Path, log: Log, progress: P
         vals.sort(key=lambda r: float(r[col]), reverse=not p.get("ascending", True))
         if keep and len(vals) > keep:
             for r in vals[keep:]:
-                r["_out"] = f"classement : hors des {keep} meilleures sur {col}"
+                r["_out"] = _tr("classement : hors des %s meilleures sur %s") % (keep, col)
                 stats["ecartees"] += 1
         stats["sans_valeur"] = len(todo) - len(vals)
         log(f"classement sur « {col} » : {len(vals)} molécule(s) notées, {stats['ecartees']} écartée(s)")

@@ -2,6 +2,18 @@
 """QTAIM/MM : vue 3D, figures 2D et dialogues de personnalisation — fr -> en."""
 
 QTAIM = {
+    # ---- avancement d'une campagne, construit pendant le calcul (lot 69) ----
+    #
+    # Ces textes sont FORMATÉS avant d'atteindre le traducteur : « environ 50 s restantes » ne
+    # figure dans aucune table, puisque le nombre change à chaque seconde. C'est le gabarit qui doit
+    # être traduit, avant que le nombre n'y entre — sinon la phrase traverse telle quelle.
+    "estimation du temps restant en cours": "estimating time remaining",
+    "environ %d s restantes": "about %d s remaining",
+    "environ %d min restantes": "about %d min remaining",
+    "environ %d h %02d min restantes": "about %d h %02d min remaining",
+    "molécule dessinée": "drawn molecule",
+    "La molécule actuellement dessinée": "The molecule currently drawn",
+
     'Personnaliser — %s':
         'Customize — %s',
     'Réglages du graphe':

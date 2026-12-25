@@ -1304,7 +1304,7 @@ class CalcPanel(QWidget):
             d1b = QDoubleSpinBox(); d1b.setRange(0.4, 15.0); d1b.setDecimals(3); d1b.setSuffix(" Å")
             nn = QSpinBox(); nn.setRange(2, 400); nn.setValue(12 if k else 30)
             d0.setValue(1.5); d1b.setValue(3.0)
-            ff.addRow("De", d0); ff.addRow("À", d1b); ff.addRow("Images", nn)
+            ff.addRow(_tr("De"), d0); ff.addRow(_tr("À"), d1b); ff.addRow(_tr("Images"), nn)
             note = QLabel("")
             note.setWordWrap(True)
             note.setTextFormat(Qt.RichText)
@@ -1555,7 +1555,7 @@ class CalcPanel(QWidget):
         revoir une carte ESP déjà calculée.
         """
         from lilian.ui import relire
-        res, pourquoi = relire.lire_resultat(record)
+        res, pourquoi = relire.lire_resultat(record, relire.projet_de(self))
         if res is None:
             return pourquoi
         self.result = res

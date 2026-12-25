@@ -117,7 +117,7 @@ class MainWindow(QMainWindow):
         self.proj_panel.result_activated.connect(self._reopen_result)
 
         self.calc = CalcPanel(lambda: self.mol, lambda: self.view3d, self._workdir, self._record_result)
-        self.calc_dock = QDockWidget("Calcul", self)
+        self.calc_dock = QDockWidget(_tr("Calcul"), self)
         self.calc_dock.setWidget(self.calc)
         self.calc_dock.setMinimumWidth(380)
         self.addDockWidget(Qt.RightDockWidgetArea, self.calc_dock)
@@ -132,7 +132,7 @@ class MainWindow(QMainWindow):
         from lilian.ui.nmr_panel import NmrPanel
         self.nmr_panel = NmrPanel(lambda: self.mol, lambda: self.view3d,
                                   lambda: self._workdir("nmr", {}), on_result=self._nmr_result)
-        self.nmr_dock = QDockWidget("RMN quantique", self)
+        self.nmr_dock = QDockWidget(_tr("RMN quantique"), self)
         self.nmr_dock.setWidget(self.nmr_panel)
         self.nmr_dock.setMinimumWidth(430)
         self.addDockWidget(Qt.RightDockWidgetArea, self.nmr_dock)
@@ -247,22 +247,22 @@ class MainWindow(QMainWindow):
     def build_menus(self):
         mb = self.menuBar()
         m = mb.addMenu(t("file"))
-        m.addAction("Nouveau projet (.lilian)…", self.new_project)
-        m.addAction("Ouvrir un projet (.lilian)…", lambda: self.open_project(None))
+        m.addAction(_tr("Nouveau projet (.lilian)…"), self.new_project)
+        m.addAction(_tr("Ouvrir un projet (.lilian)…"), lambda: self.open_project(None))
         self.recent_menu = m.addMenu(t("recent"))
         self.update_recent_menu()
         m.addSeparator()
-        m.addAction("Enregistrer le projet", self.save_project, "Ctrl+S")
-        m.addAction("Enregistrer le projet sous…", self.save_project_as, "Ctrl+Shift+S")
+        m.addAction(_tr("Enregistrer le projet"), self.save_project, "Ctrl+S")
+        m.addAction(_tr("Enregistrer le projet sous…"), self.save_project_as, "Ctrl+Shift+S")
         m.addSeparator()
         m.addAction(t("new_mol"), self.new_molecule, "Ctrl+N")
         m.addAction(t("save_mol"), self.save_current)
-        m.addAction("Ouvrir un fichier (.mol, .sdf, .xyz, .pdb, .lilian)…", self.open_any, "Ctrl+O")
+        m.addAction(_tr("Ouvrir un fichier (.mol, .sdf, .xyz, .pdb, .lilian)…"), self.open_any, "Ctrl+O")
         m.addSeparator()
         m.addAction(t("import_mol"), self.import_molecule)
-        a_img = m.addAction("Importer une image (PNG, JPEG)…", self.importer_image_2d)
-        a_img.setToolTip("Pose une image derrière le dessin : on décalque une figure d'article ou "
-                         "une photo de cahier, puis on la retire.")
+        a_img = m.addAction(_tr("Importer une image (PNG, JPEG)…"), self.importer_image_2d)
+        a_img.setToolTip(_tr("Pose une image derrière le dessin : on décalque une figure "
+                             "d'article ou une photo de cahier, puis on la retire."))
         m.addAction(t("export_xyz"), self.export_selected)
         m.addSeparator()
         m.addAction(t("quit"), self.close)
@@ -273,8 +273,8 @@ class MainWindow(QMainWindow):
 
         dm = mb.addMenu("DFT")
         dm.addAction(self.calc_dock.toggleViewAction())
-        dm.addAction("RMN quantique (GIAO) — conformères, Boltzmann, TMS…", self.quantum_nmr)
-        dm.addAction("Scan relaxé — choisir les deux atomes…", self.relaxed_scan)
+        dm.addAction(_tr("RMN quantique (GIAO) — conformères, Boltzmann, TMS…"), self.quantum_nmr)
+        dm.addAction(_tr("Scan relaxé — choisir les deux atomes…"), self.relaxed_scan)
         # « Moteurs de calcul » N'EST PLUS ICI. Ce panneau ne sert pas à calculer : il dit ce que
         # Lilian a sous le capot, ce qui est la question de l'onglet Info. Il y est désormais, comme
         # sous-onglet « Moteurs ».
@@ -293,23 +293,24 @@ class MainWindow(QMainWindow):
             (METAL_MODES[0] if METAL_MODES else MODES[0][0])), self.dock_dock.show()))
         a_sm.setEnabled(md_ok)
         if not md_ok:
-            a_sm.setToolTip("smina est absent de cette installation — voir Info → Moteurs")
+            a_sm.setToolTip(_tr("smina est absent de cette installation — voir Info → Moteurs"))
         km.addSeparator()
         a_q = km.addAction("dock QtaiM/MM", self.open_qtaimmm)
-        a_q.setToolTip("Docking puis analyse topologique de la densité sur un modèle réduit du site : "
-                       "conformères, région QM figée, descripteurs par point critique.")
+        a_q.setToolTip(_tr("Docking puis analyse topologique de la densité sur un modèle réduit "
+                           "du site : conformères, région QM figée, descripteurs par point "
+                           "critique."))
         km.addSeparator()
-        km.addAction("Interactions de la pose choisie", lambda: (self.dock_dock.show(),
+        km.addAction(_tr("Interactions de la pose choisie"), lambda: (self.dock_dock.show(),
                                                                  self.dock_panel.tabs.setCurrentIndex(1)))
         mm_ = mb.addMenu("MD")
         from lilian.md import run as mdrun
         for key, label, _desc in mdrun.TASKS:
-            mm_.addAction(label, lambda k=key: self._open_md(k))
+            mm_.addAction(_tr(label), lambda k=key: self._open_md(k))
         mm_.addSeparator()
-        mm_.addAction("Panneau MD", lambda: self.md_dock.show())
+        mm_.addAction(_tr("Panneau MD"), lambda: self.md_dock.show())
 
         sc = mb.addMenu("Screening")
-        sc.addAction("Ouvrir le criblage et le calcul de propriétés…", self.open_screening)
+        sc.addAction(_tr("Ouvrir le criblage et le calcul de propriétés…"), self.open_screening)
 
         mb.addAction("Reproducibility", lambda: ReproDialog(self).exec())
         # Learning : un menu, une entrée par fiche, et sous chacune les langues disponibles. Le
@@ -327,13 +328,21 @@ class MainWindow(QMainWindow):
             g3.addAction(a)
             lm.addAction(a)
         sm.addAction(t("bg3d"), self.pick_bg)
-        a_cap = sm.addAction("Capture d'écran haute qualité (P)", self.capture_haute_qualite)
-        a_cap.setToolTip("Choisis un rectangle : l'image est redessinée à 600 dpi, enregistrée en "
-                         "PNG et copiée dans le presse-papiers. Raccourci : la touche P.")
-        tm = sm.addMenu("Apparence")
+        # LE DIAGNOSTIC DU RENDU EST UN RÉGLAGE, pas un outil de dessin.
+        #
+        # Il était rangé dans le menu « Outils » de la vue 3D, où l'on vient pour dessiner et
+        # mesurer. Or on l'ouvre quand on se demande pourquoi l'affichage rame : c'est une question
+        # de configuration de la machine, et c'est ici qu'on la cherche.
+        a_gpu = sm.addAction(t("surface_rendering"), self._diagnostic_rendu)
+        a_gpu.setToolTip(t("surface_rendering_tip"))
+        a_cap = sm.addAction(_tr("Capture d'écran haute qualité (P)"), self.capture_haute_qualite)
+        a_cap.setToolTip(_tr("Choisis un rectangle : l'image est redessinée à 600 dpi, "
+                             "enregistrée en PNG et copiée dans le presse-papiers. "
+                             "Raccourci : la touche P."))
+        tm = sm.addMenu(_tr("Apparence"))
         g4 = QActionGroup(self)
         g4.setExclusive(True)
-        for code, lab in (("clair", "Mode clair"), ("sombre", "Mode sombre")):
+        for code, lab in (("clair", _tr("Mode clair")), ("sombre", _tr("Mode sombre"))):
             a = QAction(lab, self, checkable=True)
             a.setChecked(self.ui_mode == code)
             a.triggered.connect(lambda _=False, c=code: self.change_mode(c))
@@ -341,6 +350,15 @@ class MainWindow(QMainWindow):
             tm.addAction(a)
 
         mb.addAction(t("info"), lambda: InfoDialog(self).exec())
+
+    def _diagnostic_rendu(self):
+        """Ouvre le diagnostic du rendu des surfaces, qui vit dans la vue 3D."""
+        v = getattr(self, "view3d", None)
+        if v is None or not hasattr(v, "_gpu_report"):
+            from PySide6.QtWidgets import QMessageBox
+            QMessageBox.information(self, t("surface_rendering"), t("no3d"))
+            return
+        v._gpu_report()
 
     def importer_image_2d(self):
         """Importe une image dans l'éditeur 2D. Le calque vit dans la vue 2D elle-même."""
@@ -720,8 +738,9 @@ class MainWindow(QMainWindow):
         self.session_id = sid
         self._load_session_state(sid)
         self.calc.reset_results()
-        self.statusBar().showMessage(f"Session « {self._session_name(sid)} » : les molécules et les résultats sont propres "
-                                     f"à cette session.", 6000)
+        self.statusBar().showMessage(
+            _tr("Session « %s » : les molécules et les résultats sont propres à cette session.")
+            % self._session_name(sid), 6000)
 
     def _session_name(self, sid: int) -> str:
         if not self.project:
@@ -927,7 +946,8 @@ class MainWindow(QMainWindow):
         if not self.project:
             return
         exts = " ".join("*" + e for e in sorted(MOL_EXT))
-        files, _ = QFileDialog.getOpenFileNames(self, t("import_mol"), "", f"Molécules ({exts})")
+        files, _ = QFileDialog.getOpenFileNames(self, t("import_mol"), "",
+                                                _tr("Molécules (%s)") % exts)
         self._import(files)
 
     def _import(self, files):

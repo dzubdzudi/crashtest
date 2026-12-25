@@ -403,7 +403,7 @@ class ProjectPanel(QWidget):
         if not sel:
             QMessageBox.information(self, "Supprimer", "Coche d'abord les résultats à supprimer.")
             return
-        if confirm(self, f"Supprimer {len(sel)} résultat(s) de la liste ?"):
+        if confirm(self, _tr("Supprimer %d résultat(s) de la liste ?") % len(sel)):
             for r in sel:
                 self.project.delete_result(r["id"])
             self._fill_results()

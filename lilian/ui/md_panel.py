@@ -1044,7 +1044,7 @@ class MdPanel(QWidget):
             self.t0 = _t.time() - float(res.get("elapsed_s") or 0.0)
             self.logbox.clear()
             self.logbox.appendPlainText("Résultat rouvert depuis %s" % self._last_dir)
-            journal = relire.dossier_du_resultat(record)[0]
+            journal = relire.dossier_du_resultat(record, relire.projet_de(self))[0]
             if journal is not None and (journal / "journal.txt").exists():
                 try:
                     self.logbox.appendPlainText("\n" + (journal / "journal.txt").read_text(

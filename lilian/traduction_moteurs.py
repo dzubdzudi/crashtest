@@ -10,6 +10,56 @@ Ces messages arrivent dans l'interface par `on_log`, qui les traduit à l'affich
 """
 
 MOTEURS = {
+    # ---- multiplicité de spin, gabarits (lot 69) ----
+    "%d électron(s) célibataire(s) dessiné(s) : multiplicité %d":
+        "%d unpaired electron(s) drawn: multiplicity %d",
+    "%d électron(s) célibataire(s) dessiné(s), mais incompatible avec %d électrons : multiplicité %d retenue":
+        "%d unpaired electron(s) drawn, but inconsistent with %d electrons: multiplicity %d kept",
+    "%s(%d+) : configuration d%d, état haut spin usuel -> multiplicité %d. À vérifier : champ des ligands et état de spin réel":
+        "%s(%d+): d%d configuration, usual high-spin state -> multiplicity %d. To be checked: ligand field and actual spin state",
+    "métal de transition (%s) : multiplicité %d par parité des électrons, mais l'état de spin dépend des ligands — vérifie-la dans Extras":
+        "transition metal (%s): multiplicity %d from electron parity, but the spin state depends on the ligands — check it in Extras",
+    "%d électrons (nombre pair), aucun radical : singulet":
+        "%d electrons (even number), no radical: singlet",
+    "%d électrons (nombre impair) : doublet":
+        "%d electrons (odd number): doublet",
+
+    # ---- gabarits des moteurs quantiques, formatés pendant le calcul (lot 69) ----
+    " (%.1f Go demandés d'un coup)":
+        " (%.1f GB requested at once)",
+    "--- réglages du calcul ---\n%s\n--- journal du moteur ---\n":
+        "--- calculation settings ---\n%s\n--- engine log ---\n",
+    "Le moteur s'est arrêté sans produire de résultat (code %d).":
+        "The engine stopped without producing a result (code %d).",
+    "Le moteur s'est arrêté sans produire de résultat (code %d). Fin du journal :\n  %s":
+        "The engine stopped without producing a result (code %d). End of the log:\n  %s",
+    "PySCF n'a rien produit (code %s).\n%s\n\nJournal complet, réglages compris, dans :\n%s":
+        "PySCF produced nothing (code %s).\n%s\n\nThe full log, settings included, is in:\n%s",
+    "densité sur %dx%dx%d = %d points…":
+        "density on %dx%dx%d = %d points…",
+    "potentiel électrostatique sur %d points (la partie coûteuse)…":
+        "electrostatic potential on %d points (the expensive part)…",
+    "résultat PySCF illisible : ":
+        "PySCF result unreadable: ",
+    "étape %d — %s":
+        "step %d — %s",
+    "Fréquences de l'image /…":
+        "Frequencies of frame /…",
+    "Recherche d'état de transition : %s : %s":
+        "Transition-state search: %s: %s",
+    "Scan : optimisation initiale à distance imposée (%.3f Å)…":
+        "Scan: initial optimisation at the imposed distance (%.3f A)…",
+    "Ce n'est pas un état de transition d'ordre un : %d fréquences imaginaires. Un col d'ordre supérieur ne relie pas deux minima.":
+        "This is not a first-order transition state: %d imaginary frequencies. A higher-order saddle does not connect two minima.",
+    "point selle atteint en %d pas et %d gradients":
+        "saddle point reached in %d steps and %d gradients",
+    "%d liaison(s) de la géométrie sans point critique : %s. Il peut s'agir d'une liaison déduite à tort de la seule distance, ou d'une géométrie à réoptimiser.":
+        "%d bond(s) of the geometry have no critical point: %s. These may be bonds wrongly inferred from distance alone, or the geometry may need reoptimising.",
+    "La relation de Poincaré–Hopf donne %d au lieu de 1 : la recherche a probablement manqué un point critique, ou en a retenu un de trop. Les valeurs ci-dessous restent justes point par point, mais la liste n'est pas forcément complète.":
+        "The Poincare-Hopf relation gives %d instead of 1: the search probably missed a critical point, or kept one too many. The values below remain correct point by point, but the list is not necessarily complete.",
+    " ne correspond pas au fichier (%.2f électrons attendus, %.2f dans le fichier)":
+        " does not match the file (%.2f electrons expected, %.2f in the file)",
+
     # ---- dynamique moléculaire : construction du système
     "système construit et solvaté — aucune dynamique lancée à cette étape":
         "system built and solvated — no dynamics run at this stage",
@@ -38,6 +88,14 @@ MOTEURS = {
         "covers them):",
     "résidus retirés du système à votre demande : %d":
         "residues removed from the system at your request: %d",
+    "attention : sans fichier de ligand, l'étape MM-GBSA échouera sur ces résidus — "
+    "fournissez le ligand en SDF dans la préparation si vous comptez la lancer":
+        "warning: without a ligand file, the MM-GBSA stage will fail on these residues — supply "
+        "the ligand as an SDF file in the preparation step if you intend to run it",
+    "MM-GBSA : aucun fichier de ligand fourni pour ce calcul.":
+        "MM-GBSA: no ligand file was supplied for this run.",
+    "MM-GBSA : paramètres du ligand indisponibles (%s).":
+        "MM-GBSA: ligand parameters unavailable (%s).",
     "boîte de solvatation : %s": "solvation box: %s",
     "boîte de solvatation : cubique (cette version d'OpenMM ne propose pas d'autre forme)":
         "solvation box: cubic (this version of OpenMM offers no other shape)",

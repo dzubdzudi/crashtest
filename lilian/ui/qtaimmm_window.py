@@ -779,7 +779,7 @@ class QtaimMmWindow(QMainWindow):
                     smi = rb.smiles(m)
                 except Exception:
                     pass
-                self.molecules.append({"name": "molécule dessinée", "smiles": smi, "mol": m,
+                self.molecules.append({"name": _tr("molécule dessinée"), "smiles": smi, "mol": m,
                                        "confs": [np.asarray(m.coords(), float)]})
         self._fill_mol_table()
 
@@ -2742,9 +2742,10 @@ def _eta_text(seconds: float) -> str:
     """Temps restant en mots. Au-delà d'une heure on arrondit : annoncer « 2 h 14 min 09 s » afficherait
     une précision que l'estimation n'a pas."""
     if not seconds or seconds <= 0 or seconds != seconds:
-        return "estimation du temps restant en cours"
+        return _tr("estimation du temps restant en cours")
     if seconds < 90:
-        return "environ %d s restantes" % int(seconds)
+        return _tr("environ %d s restantes") % int(seconds)
     if seconds < 5400:
-        return "environ %d min restantes" % int(round(seconds / 60.0))
-    return "environ %d h %02d min restantes" % (int(seconds // 3600), int((seconds % 3600) // 60))
+        return _tr("environ %d min restantes") % int(round(seconds / 60.0))
+    return _tr("environ %d h %02d min restantes") % (int(seconds // 3600),
+                                                     int((seconds % 3600) // 60))

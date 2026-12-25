@@ -214,7 +214,7 @@ def lister(dossier) -> List[Path]:
 # ===================================================================================================
 #  Le résumé en texte
 # ===================================================================================================
-def ecrire_resume(dossier, record: Dict, res: Optional[Dict] = None) -> Optional[Path]:
+def ecrire_resume(dossier, record: Dict, res: Optional[Dict] = None, projet=None) -> Optional[Path]:
     """Fabrique « resume_lilian.txt » : une page qui dit tout ce qui a servi.
 
     Ce fichier n'existe pas avant qu'on le demande : il est reconstruit à partir des réglages
@@ -227,7 +227,7 @@ def ecrire_resume(dossier, record: Dict, res: Optional[Dict] = None) -> Optional
         return None
     from lilian import __version__
     from lilian.ui import relire
-    res = res if res is not None else (relire.lire_resultat(record)[0] or {})
+    res = res if res is not None else (relire.lire_resultat(record, projet)[0] or {})
     p = relire.parametres(record)
     lignes = [
         "RÉSUMÉ DU CALCUL — Lilian %s" % __version__,

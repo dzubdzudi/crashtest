@@ -188,7 +188,9 @@ def _ensure():
         ctx = QOpenGLContext()
         ctx.setFormat(fmt)
         if not ctx.create():
-            raise RuntimeError("contexte OpenGL refusé par le système")
+            # Message en anglais à la source : le texte d'une exception traverse le journal tel
+            # quel, sans passer par l'entonnoir de traduction.
+            raise RuntimeError("the system refused to create an OpenGL context")
         if not ctx.makeCurrent(surf):
             raise RuntimeError("contexte OpenGL impossible à activer")
         ctx.doneCurrent()
@@ -237,15 +239,16 @@ def report() -> str:
         st = _ensure()
         if st is None:
             lines.append(_tr("État : rendu par le PROCESSEUR (la carte graphique n'est pas utilisée)."))
-            lines.append("Cause : " + (LAST_ERROR or "inconnue"))
+            lines.append(_tr("Cause : ") + (LAST_ERROR or _tr("inconnue")))
         else:
             ctx, surf = st
             if ctx.makeCurrent(surf):
                 f = ctx.format()
-                prof = {QSurfaceFormat.NoProfile: "aucun", QSurfaceFormat.CoreProfile: "core",
-                        QSurfaceFormat.CompatibilityProfile: "compatibilité"}.get(f.profile(), "?")
+                prof = {QSurfaceFormat.NoProfile: _tr("aucun"), QSurfaceFormat.CoreProfile: "core",
+                        QSurfaceFormat.CompatibilityProfile: _tr("compatibilité")}.get(f.profile(), "?")
                 lines.append(_tr("État : rendu par la CARTE GRAPHIQUE."))
-                lines.append("Version OpenGL obtenue : %d.%d, profil %s" % (f.majorVersion(), f.minorVersion(), prof))
+                lines.append(_tr("Version OpenGL obtenue : %d.%d, profil %s")
+                             % (f.majorVersion(), f.minorVersion(), prof))
                 lines.append(_tr("Échantillons (lissage) : %d  |  profondeur : %d bits")
                              % (f.samples(), f.depthBufferSize()))
                 if TIMES:
@@ -255,7 +258,7 @@ def report() -> str:
                                     TIMES.get("relecture", 0.0)))
                 try:
                     fn = ctx.functions()
-                    lines.append("Pilote : %s" % (bytes(fn.glGetString(0x1F01) or b"?").decode("latin-1")))
+                    lines.append(_tr("Pilote : %s") % (bytes(fn.glGetString(0x1F01) or b"?").decode("latin-1")))
                     lines.append("Carte : %s" % (bytes(fn.glGetString(0x1F00) or b"?").decode("latin-1")))
                 except Exception:
                     pass
@@ -292,7 +295,7 @@ def selftest() -> str:
     return ""
 
 
-def disable(reason: str = "désactivé"):
+def disable(reason: str = "disabled"):
     """Coupe définitivement le chemin graphique pour cette session, et lâche tout ce qu'il retenait."""
     try:
         _CACHE.release()

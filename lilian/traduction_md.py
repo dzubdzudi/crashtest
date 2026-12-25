@@ -7,6 +7,50 @@ aux deux instants où l'on regarde la fenêtre.
 """
 
 MD = {
+    "construction du système…": "building the system…",
+
+    # ---- gabarits du moteur de dynamique, formatés pendant le calcul (lot 69) ----
+    "\n  (décomposition des forces impossible : %s)":
+        "\n  (force decomposition not possible: %s)",
+    "\n  (les forces du dernier état sain n'ont pas pu être relues : %s)":
+        "\n  (the forces of the last healthy state could not be read back: %s)",
+    "    %s (%s) de %s%s — force %.3g kJ/mol/nm ; atome EXTÉRIEUR le plus proche : %s de %s%s à %.3f Å":
+        "    %s (%s) of %s%s — force %.3g kJ/mol/nm; nearest OUTSIDE atom: %s of %s%s at %.3f A",
+    "    %s (%s) de %s%s — force %.3g kJ/mol/nm, aucun voisin extérieur":
+        "    %s (%s) of %s%s — force %.3g kJ/mol/nm, no outside neighbour",
+    "    (état du système illisible : %s)":
+        "    (system state unreadable: %s)",
+    "    boîte : %.3f × %.3f × %.3f nm":
+        "    box: %.3f x %.3f x %.3f nm",
+    "    coupure des interactions non liées : %.3f nm":
+        "    non-bonded cutoff: %.3f nm",
+    "    masse des hydrogènes : %.3f à %.3f u (%s)":
+        "    hydrogen mass: %.3f to %.3f u (%s)",
+    "    pas de temps : %.3f fs":
+        "    time step: %.3f fs",
+    "%.3f ns demandés en écart de début, soit %d image(s) : la trajectoire n'en compte que %d, rien n'a été écarté.":
+        "%.3f ns requested as the initial skip, that is %d frame(s): the trajectory only has %d, so nothing was skipped.",
+    "Divergence pendant « %s », au pas %d.\n%s\n":
+        "Divergence during “%s”, at step %d.\n%s\n",
+    "ajout des hydrogènes à pH %.2f…":
+        "adding hydrogens at pH %.2f…",
+    "aucun ligand trouvé dans la trajectoire (résidus cherchés : %s). MM-GBSA n'a de sens que pour un complexe.":
+        "no ligand found in the trajectory (residues looked for: %s). MM-GBSA only makes sense for a complex.",
+    "construction du champ de forces (%d atomes)…":
+        "building the force field (%d atoms)…",
+    "estimation de Jarzynski sur %d tirages : elle est biaisée quand les tirages sont peu nombreux ou rapides":
+        "Jarzynski estimate over %d pulls: it is biased when the pulls are few or fast",
+    "fenêtre %d/%d : %d/%d pas":
+        "window %d/%d: %d/%d steps",
+    "fenêtre %d/%d : centre %.2f nm (tirage vers la fenêtre)":
+        "window %d/%d: centre %.2f nm (pulling towards the window)",
+    "la minimisation fait MONTER l'énergie (%.3g → %.3g kJ/mol)":
+        "minimisation RAISES the energy (%.3g -> %.3g kJ/mol)",
+    "la simulation a divergé pendant « %s », au pas %d : une coordonnée est devenue NaN.%s":
+        "the simulation diverged during “%s”, at step %d: a coordinate became NaN.%s",
+    "le pas de temps est de %.1f fs : au-delà de 2 fs, la répartition de masse est requise.":
+        "the time step is %.1f fs: beyond 2 fs, hydrogen mass repartitioning is required.",
+
     "Résidus sans modèle…": "Residues with no template…",
     "Montre les résidus que le champ de force ne sait pas décrire, et permet de choisir\n"
     "lesquels retirer.":
