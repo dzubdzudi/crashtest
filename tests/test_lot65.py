@@ -492,8 +492,12 @@ class MmgbsaRefuseClairementCeQuIlNePeutPasFaire(unittest.TestCase):
         with self.assertRaises(RuntimeError) as e:
             self._lancer(d, {"ligand_resnames": ["CL"], "protein_ff": "amber14-all.xml"})
         msg = str(e.exception)
-        self.assertIn("champ de forces", msg)
-        self.assertIn("propres paramètres", msg,
+        # Le message est en anglais depuis le lot 69 : le texte d'une exception traverse le journal
+        # tel quel, sans passer par l'entonnoir de traduction, et il restait français au milieu
+        # d'une interface anglaise. Il dit toujours QUOI FAIRE, et le dit maintenant plus
+        # précisément : quel fichier fournir, et où.
+        self.assertIn("the force field cannot build this subsystem", msg, msg[:140])
+        self.assertIn("provide the ligand as an SDF file", msg,
                       "le message doit dire QUOI FAIRE, pas seulement que ça ne va pas")
 
     def test_les_images_sont_sous_echantillonnees(self):

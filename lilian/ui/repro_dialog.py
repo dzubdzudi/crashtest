@@ -120,9 +120,11 @@ class ReproDialog(QDialog):
         h = repro.xyz_hash([a.el for a in first.atoms], first.coords())
         msg = "Code appliqué."
         if p["xyz"] and p["xyz"] != h:
-            msg += f" ⚠ L'empreinte du xyz ({h}) diffère de celle du code ({p['xyz']}) : géométrie de départ différente."
+            msg += _tr(" ⚠ L'empreinte du xyz (%s) diffère de celle du code (%s) : "
+                       "géométrie de départ différente.") % (h, p["xyz"])
         if len(mols) > 1:
-            msg += f" {len(mols)} molécules : seule la première est chargée ; relance le code pour chacune (traitement en série à venir)."
+            msg += _tr(" %d molécules : seule la première est chargée ; relance le code pour "
+                       "chacune (traitement en série à venir).") % len(mols)
         self.out.setText(msg)
         if run:
             panel.run_scan() if p["scan"] else panel.run_current()

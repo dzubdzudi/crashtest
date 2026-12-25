@@ -65,7 +65,7 @@ class _Leg(QWidget):
         self.n.setRange(3, 120)
         self.n.setValue(n)
         f.addRow("De", self.d0)
-        f.addRow("À", self.d1)
+        f.addRow(_tr("À"), self.d1)
         f.addRow("Images", self.n)
 
     def preset(self, d_now: float, label: str = ""):

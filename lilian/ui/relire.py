@@ -37,14 +37,65 @@ def _tr(s):
 
 
 
-def dossier_du_resultat(record: Dict) -> Tuple[Optional[Path], str]:
-    """Dossier d'un résultat, ou la raison pour laquelle il est introuvable."""
+def projet_de(widget):
+    """Remonte la hiérarchie des fenêtres jusqu'au projet ouvert.
+
+    Les panneaux de calcul n'ont pas de référence au projet : ils sont des enfants de la fenêtre
+    principale, qui, elle, la détient. Un `getattr(self, "project", None)` y vaut donc toujours
+    None — et un correctif qui s'appuierait dessus ne corrigerait rien du tout. On remonte donc
+    les parents, puis la fenêtre de plus haut niveau, jusqu'à trouver qui tient le projet : un
+    panneau détaché dans sa propre fenêtre (la dynamique pas à pas) reste ainsi relié.
+    """
+    vu = set()
+    n = widget
+    while n is not None and id(n) not in vu:
+        vu.add(id(n))
+        pr = getattr(n, "project", None)
+        if pr is not None:
+            return pr
+        suivant = None
+        for nom in ("parent", "window"):
+            f = getattr(n, nom, None)
+            if callable(f):
+                try:
+                    cand = f()
+                except Exception:
+                    cand = None
+                if cand is not None and id(cand) not in vu:
+                    suivant = cand
+                    break
+        n = suivant
+    return None
+
+
+def dossier_du_resultat(record: Dict, projet=None) -> Tuple[Optional[Path], str]:
+    """Dossier d'un résultat, ou la raison pour laquelle il est introuvable.
+
+    LE CHEMIN ENREGISTRÉ EST RELATIF, ET SEUL LE PROJET SAIT À QUOI.
+
+    Un résultat garde « runs/20261225_190553_qm » — relatif au dossier « <projet>.lilian.files/ »,
+    que le projet est le seul à connaître. Résolu ici avec `Path(folder)`, ce chemin était pris
+    pour relatif au RÉPERTOIRE COURANT du programme : il n'existait donc jamais, et rouvrir un
+    calcul après avoir enregistré répondait invariablement « le dossier de ce calcul est
+    introuvable ». Le dossier était pourtant là, à côté du projet.
+
+    Passer par le projet répare aussi autre chose : c'est lui qui reconstitue le dossier à partir
+    des fichiers rangés dans le .lilian quand il manque — un projet reçu par courriel, par exemple.
+    Sans cela, les octets embarqués ne servaient à rien au moment précis où ils devaient servir.
+    """
     folder = (record or {}).get("folder") or ""
     if not folder:
         return None, _tr("ce résultat n'a pas gardé de dossier de travail.\n\n"
                          "Les calculs lancés avant la version 0.42 n'en gardaient pas toujours ; "
                          "seuls leur résumé et leur code de reproductibilité sont disponibles.")
-    base = Path(folder)
+    base = None
+    if projet is not None:
+        try:
+            base = projet.result_folder(record)
+        except Exception:
+            base = None
+    if base is None:
+        base = Path(folder)
     if not base.exists():
         return None, _tr("le dossier de ce calcul est introuvable :\n%s\n\n"
                          "S'il a été déplacé, rouvre le projet depuis son nouvel "
@@ -52,9 +103,9 @@ def dossier_du_resultat(record: Dict) -> Tuple[Optional[Path], str]:
     return base, ""
 
 
-def lire_resultat(record: Dict) -> Tuple[Optional[Dict], str]:
+def lire_resultat(record: Dict, projet=None) -> Tuple[Optional[Dict], str]:
     """`result.json` du calcul, avec ses grilles binaires s'il y en a."""
-    base, pourquoi = dossier_du_resultat(record)
+    base, pourquoi = dossier_du_resultat(record, projet)
     if base is None:
         return None, pourquoi
     f = base / "result.json"

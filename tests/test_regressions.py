@@ -1104,10 +1104,26 @@ class QuantumNmrUsable(unittest.TestCase):
         self.assertTrue(p.b_cal.isEnabled(), "un H échangeable permet la calibration")
 
     def test_scan_is_in_the_dft_menu(self):
+        """Le scan est dans le menu DFT. On interroge le MENU CONSTRUIT, pas le texte du source.
+
+        La version précédente cherchait la chaîne `dm.addAction("Scan relaxé` dans le fichier : elle
+        est tombée le jour où le libellé a été enveloppé pour la traduction, alors que l'entrée de
+        menu, elle, n'avait pas bougé. Un test qui se brise sur une reformulation du code ne dit
+        rien de ce que l'utilisateur voit.
+        """
+        from PySide6.QtWidgets import QApplication
+        QApplication.instance() or QApplication([])
+        from lilian.ui.main_window import MainWindow
+        w = MainWindow()
+        entrees = []
+        for m in w.menuBar().actions():
+            if (m.text() or "").strip("&") == "DFT" and m.menu():
+                entrees = [a.text() or "" for a in m.menu().actions()]
+        self.assertTrue(any("can" in e or "Scan" in e for e in entrees),
+                        "le scan doit figurer dans le menu DFT : %s" % entrees)
         import pathlib
-        src = pathlib.Path("lilian/ui/main_window.py").read_text(encoding="utf-8")
-        self.assertIn('dm.addAction("Scan relaxé', src)
-        self.assertIn("def relaxed_scan", src)
+        self.assertIn("def relaxed_scan",
+                      pathlib.Path("lilian/ui/main_window.py").read_text(encoding="utf-8"))
 
 
 class LigandPreparationIsRobust(unittest.TestCase):

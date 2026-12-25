@@ -221,7 +221,6 @@ class View3D(QWidget):
         tools.addAction("Enregistrer les surfaces en 3D (.glb)…").triggered.connect(
             lambda: self._export_surfaces())
         tools.addAction("Tableau périodique…").triggered.connect(lambda: self._open_table())
-        tools.addAction("Diagnostic du rendu des surfaces…").triggered.connect(lambda: self._gpu_report())
         lay.addWidget(self.b_tools)
 
         self.b_render = QToolButton()
@@ -1123,8 +1122,8 @@ class View3D(QWidget):
         import time as _t
         from PySide6.QtGui import QImage, QPainter
         if not self.meshes:
-            return ("\nTemps de rendu : aucune surface affichée pour l'instant — affiche une orbitale, "
-                    "puis rouvre ce diagnostic.")
+            return "\n" + _tr("Temps de rendu : aucune surface affichée pour l'instant — affiche "
+                               "une orbitale, puis rouvre ce diagnostic.")
         def _ntri(seq):
             # `m.get("tris") or ()` déclenche l'évaluation booléenne d'un tableau numpy, qui lève une
             # exception dès qu'il a plus d'un élément : le test doit être explicite.
@@ -1137,10 +1136,11 @@ class View3D(QWidget):
         n_fine = _ntri(self.meshes)
         n_fast = _ntri(getattr(self, "meshes_fast", None))
         w, h = max(200, self.width()), max(200, self.height())
-        out = ["", "Temps de rendu mesuré à l'instant (fenêtre %d x %d) :" % (w, h),
-               "  triangles : %d (surface affichée) / %d (version allégée des rotations)" % (n_fine, n_fast)]
+        out = ["", _tr("Temps de rendu mesuré à l'instant (fenêtre %d x %d) :") % (w, h),
+               _tr("  triangles : %d (surface affichée) / %d (version allégée des rotations)")
+               % (n_fine, n_fast)]
         keep_cache, keep_inter = self._lobe_cache, self._interacting
-        for label, interacting in (("en rotation", True), ("à l'arrêt  ", False)):
+        for label, interacting in ((_tr("en rotation"), True), (_tr("à l'arrêt  "), False)):
             ts = []
             for k in range(3):
                 self._lobe_cache = None
@@ -1167,7 +1167,7 @@ class View3D(QWidget):
         from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QPlainTextEdit, QPushButton, QVBoxLayout)
         from lilian.ui import gl_lobes
         dlg = QDialog(self)
-        dlg.setWindowTitle("Rendu des surfaces")
+        dlg.setWindowTitle(_tr("Rendu des surfaces"))
         dlg.resize(760, 420)
         v = QVBoxLayout(dlg)
         txt = QPlainTextEdit()
@@ -1375,8 +1375,8 @@ class View3D(QWidget):
         if len(ids) == 2:
             return f"{lab} : {geom.distance(*P):.3f} Å"
         if len(ids) == 3:
-            return f"{lab} : {geom.angle(*P):.1f}°"
-        return f"{lab} : {geom.dihedral(*P):.1f}° (dièdre)"
+            return _tr("%s : %.1f°") % (lab, geom.angle(*P))
+        return _tr("%s : %.1f° (dièdre)") % (lab, geom.dihedral(*P))
 
     def _draw_stereo(self, p, w, h):
         m = self.mol

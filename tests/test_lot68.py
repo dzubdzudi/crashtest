@@ -121,8 +121,18 @@ def test_tous_les_appels_a_stereo_labels_depaquettent_bien_trois_valeurs():
 
 # ------------------------------------- un fichier trop gros ne doit pas disparaître en silence
 
-def _projet_avec_gros_fichier(dossier, taille):
+def _projet_avec_gros_fichier(dossier, taille, plafond=None):
+    """Projet contenant un fichier « trop gros », SANS écrire des centaines de mégaoctets.
+
+    La première version de ce test écrivait réellement 256 Mo — trois fois par exécution, et pytest
+    garde les dossiers des trois dernières. Il remplissait donc le disque de la machine de
+    développement, ce qui est un comble pour un test qui vérifie qu'on ne perd pas de fichier. On
+    abaisse le plafond du projet le temps du test : la logique éprouvée est exactement la même,
+    l'écriture pèse quelques kilooctets.
+    """
     p = LilianProject.create(dossier / "md.lilian")
+    if plafond is not None:
+        p.TAILLE_MAX = plafond
     sid = p.sessions()[0]["id"]
     run = p.files_dir / "runs" / "md"
     run.mkdir(parents=True)
@@ -136,20 +146,20 @@ def _projet_avec_gros_fichier(dossier, taille):
 def test_un_fichier_trop_gros_est_trace_et_n_efface_pas_les_autres(tmp_path):
     """Le défaut d'origine : la trajectoire dépassait la limite de SQLite, l'exception était
     avalée, et le projet se présentait comme complet alors qu'il avait perdu le calcul."""
-    p, rid, _run = _projet_avec_gros_fichier(tmp_path, LilianProject.TAILLE_MAX + 1024)
+    p, rid, _run = _projet_avec_gros_fichier(tmp_path, 4096, plafond=2048)
     try:
         ranges = [r["chemin"] for r in p.db.execute(
             "SELECT chemin FROM fichiers WHERE octets IS NOT NULL")]
         assert "rapport.html" in ranges, "les autres fichiers du dossier doivent être rangés"
         absents = p.fichiers_absents(rid)
         assert [c for c, _ in absents] == ["traj.dcd"]
-        assert absents[0][1] > LilianProject.TAILLE_MAX, "sa taille réelle doit être retenue"
+        assert absents[0][1] == 4096, "sa taille réelle doit être retenue"
     finally:
         p.close()
 
 
 def test_le_dossier_reconstitue_dit_ce_qui_lui_manque(tmp_path):
-    p, rid, _run = _projet_avec_gros_fichier(tmp_path, LilianProject.TAILLE_MAX + 1024)
+    p, rid, _run = _projet_avec_gros_fichier(tmp_path, 4096, plafond=2048)
     try:
         dest = tmp_path / "ailleurs"
         p.extraire_resultat(rid, dest)
@@ -164,7 +174,7 @@ def test_le_dossier_reconstitue_dit_ce_qui_lui_manque(tmp_path):
 
 def test_un_fichier_de_taille_ordinaire_est_bien_embarque(tmp_path):
     """Contre-épreuve : la limite ne doit pas écarter ce qui tient largement dedans."""
-    p, rid, _run = _projet_avec_gros_fichier(tmp_path, 2 * 1024 * 1024)
+    p, rid, _run = _projet_avec_gros_fichier(tmp_path, 1024, plafond=2048)
     try:
         assert p.fichiers_absents(rid) == []
         ranges = [r["chemin"] for r in p.db.execute(

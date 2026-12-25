@@ -82,8 +82,12 @@ class MmgbsaNeCompteJamaisLeLigandDeuxFois(unittest.TestCase):
         msg = str(e.exception)
         self.assertNotIn("must be shape", msg,
                          "le découpage ne doit plus produire une trajectoire incohérente")
-        self.assertIn("champ de forces", msg,
+        # Le message est désormais en anglais — le texte d'une exception traverse le journal tel
+        # quel, sans passer par l'entonnoir de traduction — et il dit quoi fournir.
+        self.assertIn("the force field cannot build this subsystem", msg,
                       "on doit atteindre l'étape du champ de forces : %s" % msg[:120])
+        self.assertIn("provide the ligand as an SDF file", msg,
+                      "le message doit dire comment s'en sortir : %s" % msg[:160])
 
     def test_le_ligand_est_retire_de_la_selection_proteine(self):
         src = source_embarquee()
