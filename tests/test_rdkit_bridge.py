@@ -6,12 +6,34 @@ from lilian.chem import rdkit_bridge as rb
 from lilian.chem.molecule import Molecule
 
 WARN = []
+#: Contrôles tombés sur une erreur de programmation : ceux-là font échouer le test.
+BOGUES_VUS = []
+
+
+#: Erreurs qui dénoncent un défaut du code, et non une différence d'environnement. Une dépendance
+#: absente ou un disque récalcitrant peuvent légitimement faire tomber un contrôle sur une machine
+#: et pas sur une autre ; un dépaquetage à deux valeurs d'un triplet, non.
+BOGUES = (TypeError, ValueError, AttributeError, NameError, IndexError, KeyError, SyntaxError)
 
 
 def soft(name, fn):
+    """Lance un contrôle sans arrêter les autres — mais SANS JAMAIS LE FAIRE PASSER POUR RÉUSSI.
+
+    Le piège de ce mécanisme s'est refermé une fois : `stereo_labels` a gagné une troisième valeur
+    de retour, le contrôle « PAINS + R/S + E/Z » a commencé à lever un ValueError au dépaquetage,
+    et `soft` l'a transformé en simple avertissement noyé dans le journal de compilation. Ce
+    contrôle n'a donc plus rien vérifié pendant plusieurs versions, sans que rien ne le signale.
+
+    On distingue désormais les deux cas : une différence d'environnement reste un avertissement,
+    une erreur de programmation est retenue pour faire échouer le test.
+    """
     try:
         fn()
         print(f"[RDKit] OK  {name}")
+    except BOGUES as e:
+        WARN.append(name)
+        BOGUES_VUS.append(f"{name}: {type(e).__name__}: {e}")
+        print(f"[RDKit] DÉFAUT {name}: {type(e).__name__}: {e}")
     except Exception as e:                              # pragma: no cover
         WARN.append(name)
         print(f"[RDKit] AVERTISSEMENT {name}: {type(e).__name__}: {e}")
@@ -141,10 +163,14 @@ class RDKitSoft(unittest.TestCase):
             names = [n for n, _ in rb.pains(m)]
             assert names, "aucun PAINS trouvé pour la benzoquinone"
             m2 = rb.from_smiles("C[C@H](N)C(=O)O")           # L-alanine : (S)
-            at, bd = rb.stereo_labels(m2)
+            # `stereo_labels` rend TROIS valeurs depuis qu'elle signale aussi les centres dont le
+            # dessin ne fixe pas la configuration. Le dépaquetage à deux levait un ValueError que
+            # `soft()` avalait : ce contrôle n'a donc plus rien vérifié pendant des versions, et
+            # c'est le journal de compilation sous Windows qui l'a fait remarquer.
+            at, bd, _flous = rb.stereo_labels(m2)
             assert list(at.values()) == ["S"], at
             m3 = rb.from_smiles("C/C=C/C")                   # (E)-but-2-ène
-            at3, bd3 = rb.stereo_labels(m3)
+            at3, bd3, _flous3 = rb.stereo_labels(m3)
             assert list(bd3.values()) == ["E"], bd3
 
         def smiles_append():
@@ -166,6 +192,9 @@ class RDKitSoft(unittest.TestCase):
         soft("glisser un atome (Shaper)", drag)
         soft("aller-retour .sdf", sdf_roundtrip)
         soft("stéréochimie coin/hachure", stereo)
+        # UN CONTRÔLE MUET NE DOIT PAS POUVOIR PASSER POUR RÉUSSI.
+        self.assertEqual(BOGUES_VUS, [], "contrôles tombés sur un défaut du code : "
+                                         + " | ".join(BOGUES_VUS))
 
 
 if __name__ == "__main__":

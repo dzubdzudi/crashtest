@@ -8,8 +8,12 @@ from lilian.project2 import LilianProject
 
 class ProjectTests(unittest.TestCase):
     def test_sessions_molecules_results(self):
+        # LE PROJET EST FERMÉ QUOI QU'IL ARRIVE. Sans cela, une assertion qui tombe laisse le
+        # fichier ouvert, et sous Windows le nettoyage du dossier temporaire échoue à son tour :
+        # l'erreur qu'on voulait lire disparaît derrière un « WinError 32 ».
         with tempfile.TemporaryDirectory() as d:
             p = LilianProject.create(Path(d) / "essai")
+            self.addCleanup(lambda: p.close())
             self.assertTrue(p.path.name.endswith(".lilian"))
             s1 = p.sessions()[0]["id"]
             s2 = p.add_session()
@@ -29,8 +33,10 @@ class ProjectTests(unittest.TestCase):
             p.delete_result(rid)
             p.delete_session(s2)
             p.close()
-            q = LilianProject.open(Path(d) / "essai.lilian")
-            self.assertEqual((len(q.sessions()), len(q.results(s1))), (1, 0))
+            # `q` n'était jamais refermé : son handle SQLite empêchait Windows d'effacer le
+            # dossier temporaire, même lorsque toutes les assertions passaient.
+            with LilianProject.open(Path(d) / "essai.lilian") as q:
+                self.assertEqual((len(q.sessions()), len(q.results(s1))), (1, 0))
 
     def test_not_a_project(self):
         with tempfile.TemporaryDirectory() as d:
