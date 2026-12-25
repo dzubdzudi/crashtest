@@ -143,22 +143,23 @@ class View2D(QWidget):
         h.addSpacing(6)
         # IMAGE IMPORTÉE. Son propre outil, et non un mode d'un outil existant : tant qu'il n'est pas
         # choisi, aucun clic ne peut attraper une image, et le dessin se comporte comme avant.
+        # UN SEUL BOUTON, QUI FAIT CE QU'IL ANNONCE.
+        #
+        # Il y en avait deux, « IMG » et « +IMG » : l'un choisissait l'outil de manipulation, l'autre
+        # ouvrait le sélecteur de fichier. Deux boutons voisins aux noms presque identiques, dont le
+        # premier ne sert à rien tant qu'aucune image n'est posée — et c'est pourtant celui qu'on
+        # essaie d'abord. « +PIC » importe une image ET passe à l'outil qui permet de la bouger :
+        # c'est la suite qu'on veut dans tous les cas.
         self.b_img = QToolButton()
         self.b_img.setToolButtonStyle(Qt.ToolButtonTextOnly)
-        self.b_img.setText("IMG")
-        self.b_img.setCheckable(True)
-        self.b_img.setToolTip("Image importée : déplacer, redimensionner (coins et milieux de bord, "
-                              "Maj garde les proportions), Suppr efface.\n"
-                              "Pour en poser une : Fichier → Importer une image…")
-        self.b_img.clicked.connect(lambda _=False: self.set_tool("image"))
+        self.b_img.setText("+PIC")
+        self.b_img.setToolTip(_tr(
+            "Importer une image (PNG, JPEG) et la poser sur la page.\n"
+            "Une fois posée : la déplacer, la redimensionner par les coins et les milieux de bord "
+            "(Maj garde les proportions), Suppr l'efface."))
+        self.b_img.clicked.connect(lambda _=False: self.importer_image())
         self.tool_buttons["image"] = self.b_img
         h.addWidget(self.b_img)
-        self.b_img_add = QToolButton()
-        self.b_img_add.setToolButtonStyle(Qt.ToolButtonTextOnly)
-        self.b_img_add.setText("+IMG")
-        self.b_img_add.setToolTip("Importer une image PNG ou JPEG et la poser sur la page.")
-        self.b_img_add.clicked.connect(lambda _=False: self.importer_image())
-        h.addWidget(self.b_img_add)
         h.addSpacing(6)
         # Longueurs de liaison : imposées (vert) ou libres (rouge).
         self.snap_btn = QToolButton()
@@ -1952,8 +1953,49 @@ class View2D(QWidget):
         self.scale = new
         self.update()
 
+    def _basculer_stereo(self, x: float, y: float) -> bool:
+        """Bascule R/S ou E/Z si un descripteur est sous le curseur. Rend True si c'est fait."""
+        if not (self.show_stereo and rb.HAS_RDKIT):
+            return False
+        at, bo, _flous = self._stereo if isinstance(self._stereo, tuple) else ({}, {}, set())
+        if not at and not bo:
+            return False
+        m = self.mol
+        # Le descripteur est écrit à côté de son atome : on accepte un clic dans ce voisinage.
+        ai = self._pick_atom(x, y, 26)
+        if ai is not None and ai in at:
+            m.push_undo()
+            if rb.basculer_centre(m, ai):
+                m.changed("geom")
+                self._stereo = rb.stereo_labels(m)
+                self.update()
+                return True
+            return False
+        for (a, b) in bo:
+            if a >= len(m.atoms) or b >= len(m.atoms):
+                continue
+            ua, va = self._s(m.atoms[a].u, m.atoms[a].v)
+            ub, vb = self._s(m.atoms[b].u, m.atoms[b].v)
+            if (x - (ua + ub) / 2) ** 2 + (y - (va + vb) / 2) ** 2 <= 26 ** 2:
+                m.push_undo()
+                if rb.basculer_double_liaison(m, a, b):
+                    m.changed("geom")
+                    self._stereo = rb.stereo_labels(m)
+                    self.update()
+                    return True
+                return False
+        return False
+
     def mouseDoubleClickEvent(self, e):
         x, y = e.position().x(), e.position().y()
+        # DOUBLE-CLIC SUR UN DESCRIPTEUR : on bascule la configuration.
+        #
+        # Quand le dessin donne l'énantiomère qu'on ne voulait pas, il fallait effacer la liaison en
+        # coin et la redessiner dans l'autre sens, en espérant que la 3D suive. Un double-clic sur le
+        # « R » ou le « Z » affiché bascule directement, et la 3D se met à jour puisque ce sont les
+        # coordonnées qui changent.
+        if self._basculer_stereo(x, y):
+            return
         if self.tool == "select":
             ai = self._pick_atom(x, y, 20)
             if ai is None:                       # molécule la plus proche (rayon 60 px)

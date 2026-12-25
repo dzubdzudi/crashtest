@@ -817,14 +817,20 @@ class MainWindow(QMainWindow):
             self.recent_menu.addAction(r, lambda r=r: self.open_project(r))
 
     def _molecule_text(self):
-        """(texte, format) de la molécule courante : SDF 3D si RDKit, sinon XYZ."""
-        m = self.mol
-        if rb.HAS_RDKIT:
-            import tempfile
-            fd = Path(tempfile.mkdtemp()) / "m.sdf"
-            rb.save_sdf(m, fd)
-            return fd.read_text(encoding="utf-8", errors="replace"), "sdf"
-        return write_xyz([(a.el, a.x, a.y, a.z) for a in m.atoms], m.name or m.formula()), "xyz"
+        """(texte, format) de la page courante, au format natif « lilian ».
+
+        C'était du SDF, ou du XYZ sans RDKit. Ces formats décrivent une structure chimique et rien
+        d'autre : les flèches, les textes, les traits au pinceau, les images importées, les couleurs
+        et les notes posées sur les atomes disparaissaient à l'enregistrement — sans message,
+        puisque du point de vue du SDF rien n'était perdu. Un mécanisme réactionnel réenregistré
+        revenait sans ses flèches.
+
+        Le format natif garde tout, images comprises, écrites DANS le projet : un fichier .lilian
+        doit pouvoir partir seul par courriel et s'ouvrir ailleurs à l'identique.
+        """
+        from lilian.chem import etat
+        calque = getattr(self.view2d, "images", None)
+        return etat.ecrire(self.mol, calque), "lilian"
 
     def save_current(self):
         m = self.mol
@@ -851,15 +857,34 @@ class MainWindow(QMainWindow):
             return
         import tempfile
         name, fmt, data = row
-        f = Path(tempfile.mkdtemp()) / f"{name}.{fmt}"
-        f.write_text(data, encoding="utf-8")
-        try:
-            mol = rb.read_molecule(f)
-        except Exception as e:
-            QMessageBox.warning(self, APP_NAME, f"{name}\n{e}")
-            return
+        images = []
+        if fmt == "lilian":
+            from lilian.chem import etat
+            try:
+                mol, images = etat.lire(data)
+            except Exception as e:
+                QMessageBox.warning(self, APP_NAME, f"{name}\n{e}")
+                return
+        else:
+            # Les enregistrements d'avant restent lisibles : un projet existant ne doit rien perdre.
+            f = Path(tempfile.mkdtemp()) / f"{name}.{fmt}"
+            f.write_text(data, encoding="utf-8")
+            try:
+                mol = rb.read_molecule(f)
+            except Exception as e:
+                QMessageBox.warning(self, APP_NAME, f"{name}\n{e}")
+                return
         mol.name = name
         self.set_current(mol)
+        # Les images sont reposées APRÈS la molécule : `set_current` remet la page à neuf.
+        calque = getattr(self.view2d, "images", None)
+        if calque is not None:
+            from lilian.chem import etat
+            try:
+                etat.liste_vers_images(calque, images)
+                self.view2d.update()
+            except Exception:
+                pass
         self.cur_mol_id = mol_id
 
     OPEN_FILTER = ("Tous les fichiers compris (*.lilian *.mol *.sdf *.xyz *.pdb *.mol2 *.cif);;"

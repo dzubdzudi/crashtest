@@ -76,7 +76,19 @@ class MdWindow(QDialog):
                   "pmf": "PMF par WHAM — OpenMM",
                   "minimize": "Minimisation — OpenMM"}
         self.setWindowTitle(_tr(titres.get(self.task, titres["md"])))
-        self.resize(1500, 950)
+        # LA FENÊTRE TIENT DANS LA ZONE UTILISABLE, pas dans l'écran entier.
+        #
+        # 1500 × 950 déborde sous la barre des tâches sur un écran courant : le bas de la fenêtre —
+        # c'est-à-dire les DERNIÈRES lignes du journal, les seules qu'on regarde pendant qu'un
+        # calcul tourne — passait derrière elle. On prend donc la zone que le système déclare
+        # disponible, et on lui laisse une marge.
+        from PySide6.QtGui import QGuiApplication
+        ecran = QGuiApplication.primaryScreen()
+        dispo = ecran.availableGeometry() if ecran is not None else None
+        if dispo is not None and dispo.height() > 200:
+            self.resize(min(1500, dispo.width() - 40), min(950, dispo.height() - 40))
+        else:
+            self.resize(1500, 950)
         # Une dynamique se suit longtemps : la fenêtre doit pouvoir être agrandie et mise de côté comme
         # n'importe quelle autre, pas rester une boîte figée au milieu de l'écran.
         self.setWindowFlags(self.windowFlags() | Qt.WindowMaximizeButtonHint
@@ -483,6 +495,14 @@ class MdWindow(QDialog):
         # cette attente qu'on la regarde. Les réglages gardent la part principale, parce qu'ils
         # sont nombreux ; la poignée reste là pour celui qui veut l'un ou l'autre en grand.
         self._split.setSizes([int(h * 0.68), h - int(h * 0.68)])
+        # LA PROPORTION EST TENUE, ET LE CHERCHEUR PEUT TOUJOURS LA REPRENDRE.
+        #
+        # Laissée à Qt, la répartition dérive dès que la fenêtre change de taille : le journal
+        # finissait par occuper la moitié de la hauteur et mangeait la frise des étapes. On la
+        # réapplique donc à chaque redimensionnement — mais plus du tout dès que la poignée a été
+        # déplacée à la main : ce réglage-là appartient à celui qui regarde le calcul.
+        self._split_a_la_main = False
+        self._split.splitterMoved.connect(lambda *_: setattr(self, "_split_a_la_main", True))
         self._split_fait = True
 
     def showEvent(self, ev):
@@ -869,6 +889,19 @@ class MdWindow(QDialog):
         """
         return mdrun.reglages_de_l_etape(self.collect(stage), stage)
 
+    #: Part de la hauteur laissée au journal. Au-delà, la frise des étapes devient illisible ;
+    #: en deçà, on ne voit plus assez de lignes pour suivre un calcul.
+    PART_JOURNAL = 0.32
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        if getattr(self, "_split_a_la_main", False) or not hasattr(self, "_split"):
+            return
+        h = self._split.height()
+        if h > 200:
+            bas = int(h * self.PART_JOURNAL)
+            self._split.setSizes([h - bas, bas])
+
     def marquer_faites(self, faites):
         """Reprend les étapes déjà passées dans le dossier de travail, après réouverture de Lilian.
 
@@ -879,6 +912,20 @@ class MdWindow(QDialog):
         for k in faites:
             if k in order and k not in self.done_stages:
                 self.done_stages.append(k)
+            # LES RÉGLAGES DE L'ÉTAPE SONT REPRIS EUX AUSSI.
+            #
+            # Seule la liste des étapes l'était. `stale_stages` compare alors des réglages absents
+            # à ceux affichés, et conclut que TOUTES les étapes reprises ont changé de réglages :
+            # une conduite rouverte s'affichait entièrement en orange, « attention, ce n'est plus
+            # pareil », alors que rien n'avait bougé. Un avertissement qui se déclenche toujours
+            # n'avertit plus de rien. Les réglages viennent d'être remis depuis le dossier (voir
+            # `MdPanel._reprendre_reglages`, appelé avant celui-ci), donc ce que l'on relève ici est
+            # bien ce sous quoi l'étape a tourné.
+            if k in order:
+                try:
+                    self.stage_params[k] = self._params(k)
+                except Exception:
+                    pass
         try:
             self._refresh_buttons()
         except Exception:

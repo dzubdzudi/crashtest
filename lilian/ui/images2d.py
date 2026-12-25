@@ -77,6 +77,13 @@ class Image2D:
     verrouillee: bool = False
     #: Rapport largeur/hauteur d'origine, gardé pour la touche Maj.
     rapport: float = field(default=1.0)
+    #: Octets du fichier d'origine, gardés pour pouvoir ÉCRIRE l'image dans le projet.
+    #:
+    #: Un projet doit pouvoir partir seul par courriel : garder le chemin reviendrait à ne rien
+    #: garder, puisque le fichier n'existe pas chez le destinataire. On garde donc les octets tels
+    #: qu'ils ont été lus — ré-encoder le QImage changerait la compression et abîmerait un peu
+    #: l'image à chaque enregistrement.
+    octets: bytes = field(default=b"", repr=False)
 
     def rect_monde(self) -> Tuple[float, float, float, float]:
         return (self.x, self.y, self.w, self.h)
@@ -134,12 +141,18 @@ class CalqueImages:
         img = QImage(str(p))
         if img.isNull():
             return None
+        # Les octets d'origine sont gardés pour pouvoir écrire l'image DANS le projet : un fichier
+        # qui part par courriel n'emporte pas les images laissées sur le disque de l'expéditeur.
+        try:
+            octets = p.read_bytes()
+        except OSError:
+            octets = b""
         rap = img.width() / max(1, img.height())
         w = float(largeur_monde)
         h = w / max(rap, 1e-6)
         self.marquer()
         self.images.append(Image2D(img=img, x=u - w / 2, y=v + h / 2, w=w, h=h,
-                                   chemin=str(p), rapport=rap))
+                                   chemin=str(p), rapport=rap, octets=octets))
         self.choisie = len(self.images) - 1
         return self.choisie
 

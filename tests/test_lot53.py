@@ -69,7 +69,9 @@ class LeCodeMdEstComplet(unittest.TestCase):
                        hydrogen_mass_repartition=True, soft_start=False, box_shape="cube",
                        ligand_from_editor=False, us_from_smd=False, wham_tolerance=1e-6,
                        contact_nm=0.45, hbond_occupancy=0.2, skip_ns=2.5,
-                       extra_restraints=[(3, 17, 500.0, 0.35), (4, 20, 250.0, 0.5)])
+                       extra_restraints=[(3, 17, 500.0, 0.35), (4, 20, 250.0, 0.5)],
+                       # Retirer un cofacteur change le système simulé : le code doit le porter.
+                       residus_retires=["A:HEM:401", "B:GOL:502"])
         relu = repro.decode(repro.encode_md(s.__dict__))["md_options"]
         for champ in {f.name for f in dataclasses.fields(MdSettings)} - set(SANS_EFFET):
             attendu = getattr(s, champ)

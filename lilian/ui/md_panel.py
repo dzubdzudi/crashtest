@@ -413,6 +413,13 @@ class MdPanel(QWidget):
         self.b_run = QPushButton("▶ Lancer")
         self.b_run.clicked.connect(self.start)
         self.b_report = QPushButton("Ouvrir le rapport")
+        self.b_residus = QPushButton(_tr("Résidus sans modèle…"))
+        self.b_residus.setToolTip(_tr(
+            "Montre les résidus que le champ de force ne sait pas décrire, et permet de choisir\n"
+            "lesquels retirer."))
+        self.b_residus.setVisible(False)
+        self.b_residus.clicked.connect(self._montrer_residus)
+        self._residus_en_cause = []
         self.b_report.setEnabled(False)
         self.b_report.setToolTip("Page HTML autonome : courbes survolables, résumé chiffré, réglages et "
                                  "méthode. Elle s'ouvre dans n'importe quel navigateur, sans Lilian.")
@@ -436,6 +443,7 @@ class MdPanel(QWidget):
         self.b_stop.setText("■")
         self.bar = QProgressBar(); self.bar.setRange(0, 1000)
         row3.addWidget(self.b_run, 1); row3.addWidget(self.b_stop); row3.addWidget(self.b_report)
+        row3.addWidget(self.b_residus)
         row3.addWidget(self.b_opts)
         row3.addWidget(self.b_staged)
         row3.addWidget(self.b_code); row3.addWidget(self.bar, 1)
@@ -645,6 +653,7 @@ class MdPanel(QWidget):
         if not s.pdb and not lig:
             QMessageBox.information(self, "MD", "Indique une structure .pdb, ou dessine un ligand à simuler seul.")
             return
+        self._appliquer_retraits(s)
         job = mdrun.build_job(s)
         code = repro.encode_md(job["settings"])
         self._cache = {"job": job, "code": code, "workdir": workdir, "settings": s}
@@ -872,6 +881,7 @@ class MdPanel(QWidget):
         # suite du calcul la retrouve, même après avoir quitté le logiciel.
         if not getattr(settings, "seed", 0):
             settings.seed = self._graine_du_dossier()
+        self._appliquer_retraits(settings)
         job = mdrun.build_job(settings)
         code = repro.encode_md(job["settings"])
         self._garder_reglages(job["settings"])
@@ -1057,6 +1067,35 @@ class MdPanel(QWidget):
         except Exception:
             pass
 
+    def _appliquer_retraits(self, s):
+        """Porte dans les réglages les résidus que le chercheur a décidé de retirer.
+
+        Un seul endroit pour les deux chemins de lancement — la course complète et le pas à pas —
+        sans quoi la décision prise dans la fenêtre ne serait suivie que dans l'un des deux.
+        """
+        cles = list(getattr(self, "_residus_retires", []) or [])
+        if cles:
+            s.residus_retires = cles
+        return cles
+
+    def _montrer_residus(self):
+        """Montre les résidus non paramétrés et applique la décision du chercheur."""
+        from lilian.ui.md_residus import ResidusSansModele
+        if not self._residus_en_cause:
+            return
+        d = ResidusSansModele(self, self._residus_en_cause)
+        if d.exec() != d.Accepted:
+            return
+        cles = d.a_retirer()
+        self._residus_retires = list(cles)
+        if not cles:
+            self.logbox.appendPlainText(_tr(
+                "Aucun résidu retiré : la construction s'arrêtera de nouveau sur eux."))
+            return
+        self.logbox.appendPlainText(_tr(
+            "%d résidu(s) seront retirés du système au prochain lancement.") % len(cles))
+        self.b_residus.setVisible(False)
+
     def _finished(self, res: Dict):
         self.b_run.setEnabled(True)
         self.b_stop.setEnabled(False)
@@ -1066,6 +1105,18 @@ class MdPanel(QWidget):
         if not res.get("ok"):
             self.lbl.setText("⚠ " + mdrun.explain(res.get("error")))
             self.logbox.appendPlainText("\nERREUR :\n" + str(res.get("error")))
+            # UN ÉCHEC SUR UN RÉSIDU NON PARAMÉTRÉ N'EST PAS UNE IMPASSE.
+            #
+            # « No template found » laissait le chercheur devant un calcul mort, sans savoir sur
+            # quel résidu ni quoi en faire. On lui montre lesquels et on lui laisse la main.
+            self._residus_en_cause = list((res.get("report") or {}).get("residus_sans_modele") or [])
+            if self._residus_en_cause:
+                self.b_residus.setVisible(True)
+                self.b_residus.setEnabled(True)
+                self.logbox.appendPlainText(_tr(
+                    "\n%d résidu(s) n'ont pas de modèle dans le champ de force. "
+                    "Utilisez « Résidus sans modèle… » pour les voir et décider.")
+                    % len(self._residus_en_cause))
             return
         # Rapport HTML autonome : un dossier de .dcd et de .csv ne se relit pas six mois plus tard.
         try:
