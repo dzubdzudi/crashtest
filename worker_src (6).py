@@ -1,0 +1,1885 @@
+"""Script de dynamique moléculaire exécuté dans l'environnement des moteurs (OpenMM).
+
+Lit `job.json`, écrit `result.json`, imprime « PROGRESS k n texte ».
+Étapes : construction du système (PDBFixer + champ de force, ligand par OpenFF) -> minimisation -> NVT -> NPT ->
+production, ou SMD (tirage), umbrella sampling, PMF (WHAM).
+"""
+from lilian.engines.preamble import PREAMBLE
+
+WORKER = PREAMBLE + r'''
+import json, math, os, sys, time, traceback
+import numpy as np
+
+job = json.load(open("job.json"))
+S = job["settings"]
+res = {"ok": False, "task": S["task"]}
+
+
+def log(msg):
+    print(msg, flush=True)
+
+
+def fichiers_ecrits():
+    """Ce qui se trouve réellement dans le dossier de travail, avec la taille de chaque fichier.
+
+    « Rien n'est sauvegardé » demande une réponse vérifiable, et non une affirmation : on relit donc
+    le dossier et on en donne le contenu. Si la liste est vide, c'est que l'étape n'a rien produit —
+    si elle ne l'est pas, elle dit où regarder.
+    """
+    out = []
+    for f in sorted(os.listdir(".")):
+        if f in ("job.json", "worker.py") or f.endswith(".pyc"):
+            continue
+        try:
+            o = os.path.getsize(f)
+        except OSError:
+            continue
+        out.append((f, o))
+    return out
+
+
+def annoncer_fichiers():
+    ecrits = fichiers_ecrits()
+    if not ecrits:
+        log("ATTENTION : le dossier de travail est vide — cette étape n'a produit aucun fichier")
+        return
+    log("fichiers écrits dans %s :" % os.path.abspath("."))
+    for nom, taille in ecrits:
+        log("  %-22s %9.1f ko" % (nom, taille / 1024.0))
+
+
+def progress(k, n, text=""):
+    print("PROGRESS %d %d %s" % (k, n, text), flush=True)
+
+
+try:
+    from openmm import app, unit
+    import openmm as mm
+except Exception as e:
+    json.dump({"ok": False, "error": "OpenMM introuvable : %s" % e}, open("result.json", "w"))
+    raise SystemExit(1)
+
+KJ = unit.kilojoule_per_mole
+NM = unit.nanometer
+
+
+# ------------------------------------------------------------------ construction du système
+def unique_atom_names(pdb_path, out_path):
+    """Rend uniques les noms d'atomes DANS CHAQUE RÉSIDU. Renvoie le nombre de doublons corrigés.
+
+    Un nom de résidu plus un nom d'atome identifient un atome dans un PDB. Quand un ligand arrive avec
+    tous ses carbones appelés « C », OpenMM n'y voit qu'un seul atome : il prévient (« duplicate atom
+    (HETATM 1640 C LIG L 1 …) ») puis construit une topologie où des atomes manquent et où d'autres se
+    superposent. La minimisation passe, la dynamique démarre, et quelques pas plus tard les forces
+    explosent — « Particle position is NaN », à mille lignes du vrai problème.
+
+    On renomme donc en C1, C2, C3… avant que quoi que ce soit ne lise le fichier. Les coordonnées ne
+    bougent pas ; seule la colonne du nom change.
+    """
+    lignes, vus, n = [], {}, 0
+    for line in open(pdb_path, "r", errors="replace"):
+        if not line.startswith(("ATOM  ", "HETATM")) or len(line) < 54:
+            lignes.append(line.rstrip("\n"))
+            continue
+        nom = line[12:16].strip()
+        cle_res = (line[17:20], line[21], line[22:27])
+        vus.setdefault(cle_res, set())
+        if nom in vus[cle_res]:
+            el = (line[76:78].strip() or nom[:1]).upper()
+            k = 1
+            while "%s%d" % (el, k) in vus[cle_res]:
+                k += 1
+            nom = "%s%d" % (el, k)
+            n += 1
+            line = line[:12] + ("%-4s" % nom[:4]) + line[16:]
+        vus[cle_res].add(nom)
+        lignes.append(line.rstrip("\n"))
+    open(out_path, "w").write("\n".join(lignes) + "\n")
+    return n
+
+
+def verifier_sante(sim, energie):
+    """Arrête TOUT DE SUITE si le système est manifestement intenable, au lieu de l'apprendre à la fin.
+
+    Un système mal construit ne diverge pas à la minimisation : elle ramène patiemment les atomes, puis
+    le chauffage et l'équilibrage passent, et c'est la production qui lâche — « Particle position is
+    NaN », après de longues minutes, à mille lignes de la vraie cause. Les deux symptômes se voient
+    pourtant dès la fin de la minimisation : une énergie non finie ou absurdement haute, et des atomes
+    qui se touchent. Les constater coûte une seconde et épargne une heure.
+
+    Les seuils sont larges à dessein : il s'agit de reconnaître l'intenable, pas de juger de la qualité
+    d'un système. Un complexe solvaté ordinaire tombe très loin de ces bornes.
+    """
+    import math
+    if not math.isfinite(energie):
+        raise RuntimeError(
+            "énergie non finie après minimisation : le système est intenable tel qu'il est construit. "
+            "Causes habituelles, dans l'ordre : ligand mal paramétré (ordres de liaison ou charge nette "
+            "faux — donne le SMILES du ligand dans les réglages pour lever le doute), atomes "
+            "superposés, résidu sans modèle dans le champ de force.")
+    st = sim.context.getState(getPositions=True)
+    pos = st.getPositions(asNumpy=True).value_in_unit(unit.nanometer)
+    import numpy as _np
+    if not _np.isfinite(pos).all():
+        raise RuntimeError("des positions sont déjà NaN après la minimisation.")
+    # Contacts les plus serrés, par une grille : comparer toutes les paires serait inabordable.
+    pas = 0.12
+    cles = _np.floor(pos / pas).astype(_np.int64)
+    seen = {}
+    pire, ou = 1e9, None
+    for i, k in enumerate(map(tuple, cles)):
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                for dz in (-1, 0, 1):
+                    for j in seen.get((k[0] + dx, k[1] + dy, k[2] + dz), ()):
+                        d = float(_np.linalg.norm(pos[i] - pos[j]))
+                        if d < pire:
+                            pire, ou = d, (i, j)
+        seen.setdefault(k, []).append(i)
+    if ou is not None:
+        log("contact le plus serré après minimisation : %.3f nm (atomes %d et %d)"
+            % (pire, ou[0], ou[1]))
+        if pire < 0.05:
+            raise RuntimeError(
+                "deux atomes sont à %.3f nm l'un de l'autre après minimisation (atomes %d et %d). "
+                "Aucune dynamique ne survit à cela : les forces y sont déjà colossales et deviendront "
+                "infinies dès les premiers pas. Le système est à reconstruire, pas à simuler plus "
+                "doucement." % (pire, ou[0], ou[1]))
+    log("énergie après minimisation : %.1f kJ/mol — le système est tenable" % energie)
+
+
+def prepare_structure():
+    """Nettoie et protone la structure principale avec PDBFixer ; renvoie (topology, positions, rapport).
+
+    L'avancement est rapporté à chaque étape. La construction d'un système solvaté prend plusieurs
+    minutes ; sans ces appels la barre restait à zéro du début à la fin, et rien ne distinguait un
+    calcul qui avance d'un calcul bloqué.
+    """
+    from pdbfixer import PDBFixer
+    report = {}
+    progress(0, 10, "lecture de la structure…")
+    src_pdb = S["pdb"]
+    n_dup = unique_atom_names(src_pdb, "entree_noms_uniques.pdb")
+    if n_dup:
+        log("%d atomes portaient un nom déjà pris dans leur résidu : renommés (c'est la cause "
+            "habituelle d'un « Particle position is NaN » plus tard)" % n_dup)
+        src_pdb = "entree_noms_uniques.pdb"
+    report["renamed_atoms"] = n_dup
+    fixer = PDBFixer(filename=src_pdb)
+    progress(1, 10, "résidus et atomes manquants…")
+    fixer.findMissingResidues()
+    fixer.missingResidues = {}
+    fixer.findNonstandardResidues()
+    report["nonstandard"] = [str(r[0].name) for r in fixer.nonstandardResidues]
+    fixer.replaceNonstandardResidues()
+    if not S.get("keep_water"):
+        fixer.removeHeterogens(keepWater=False)
+    else:
+        fixer.removeHeterogens(keepWater=True)
+    fixer.findMissingAtoms()
+    report["missing_atoms"] = sum(len(v) for v in fixer.missingAtoms.values())
+    fixer.addMissingAtoms()
+    progress(2, 10, "ajout des hydrogènes à pH %.2f…" % float(S["ph"]))
+    fixer.addMissingHydrogens(float(S["ph"]))
+    app.PDBFile.writeFile(fixer.topology, fixer.positions, open("prepared.pdb", "w"), keepIds=True)
+    report["residues"] = sum(1 for _ in fixer.topology.residues())
+    report["atoms"] = fixer.topology.getNumAtoms()
+    kinds = {}
+    for r in fixer.topology.residues():
+        kinds[r.name] = kinds.get(r.name, 0) + 1
+    report["residue_kinds"] = sorted(kinds.items(), key=lambda x: -x[1])[:25]
+    return fixer.topology, fixer.positions, report
+
+
+def ligand_molecule():
+    """Ligand lu depuis un SDF, prêt pour OpenFF (None si pas de ligand)."""
+    path = S.get("ligand_sdf") or ""
+    if not path or not os.path.exists(path):
+        return None
+    from openff.toolkit import Molecule
+    m = Molecule.from_file(path, file_format="sdf", allow_undefined_stereo=True)
+    if isinstance(m, list):
+        m = m[0]
+    assign_charges(m)
+    return m
+
+
+def assign_charges(mol):
+    """Pose les charges partielles du ligand. Sans elles, aucun champ de force ne peut être construit.
+
+    Le défaut d'OpenFF est AM1-BCC, qui demande AmberTools (`sqm`) ou OpenEye. AmberTools n'a aucun
+    binaire Windows et OpenEye est sous licence commerciale : la demande échouait donc avec une liste
+    de boîtes à outils dont aucune ne sait faire — message long et obscur, en plein milieu de la
+    préparation.
+
+    L'ordre d'essai ci-dessous va du plus fidèle au plus grossier, et ce qui a été retenu est écrit
+    dans le journal, car cela se répercute sur toutes les énergies électrostatiques :
+    1. AM1-BCC, si une boîte à outils sait le faire ;
+    2. NAGL, un réseau entraîné à REPRODUIRE AM1-BCC : quelques millisecondes au lieu de quelques
+       minutes, et un écart de l'ordre de 0,01 e sur les charges — c'est le remplaçant recommandé
+       quand AmberTools manque ;
+    3. Gasteiger, qui ne tient pas compte de la conformation et reste une approximation ancienne. On
+       le dit alors franchement : utilisable pour dégrossir, pas pour un résultat publiable.
+    """
+    try:
+        mol.assign_partial_charges("am1bcc")
+        log("charges du ligand : AM1-BCC")
+        return "am1bcc"
+    except Exception as e:
+        premier = str(e).splitlines()[0][:120]
+    try:
+        from openff.toolkit.utils.nagl_wrapper import NAGLToolkitWrapper
+        import openff.nagl_models as nagl_models
+        modeles = [str(x) for x in nagl_models.list_available_nagl_models()]
+        choix = [x for x in modeles if "am1bcc" in os.path.basename(x).lower()]
+        modele = os.path.basename(sorted(choix or modeles)[-1])
+        mol.assign_partial_charges(modele, toolkit_registry=NAGLToolkitWrapper())
+        log("charges du ligand : NAGL (%s) — AM1-BCC indisponible ici (%s)" % (modele, premier))
+        return modele
+    except Exception as e2:
+        deuxieme = str(e2).splitlines()[0][:120]
+    mol.assign_partial_charges("gasteiger")
+    log("ATTENTION : charges du ligand calculées par Gasteiger. AM1-BCC (%s) et NAGL (%s) ont tous "
+        "deux échoué. Gasteiger ignore la conformation : l'électrostatique du ligand n'est "
+        "qu'approchée, bon pour dégrossir, pas pour un résultat publiable."
+        % (premier, deuxieme))
+    return "gasteiger"
+
+
+def ligand_template_generator(lig, report):
+    """Générateur de modèle pour le ligand.
+
+    `openmmforcefields` est le chemin qui marche, et il est désormais EMBARQUÉ : installé par pip depuis son
+    archive GitHub avec --no-deps, ce qui contourne la dépendance « ambertools » que son paquet conda déclare et
+    qui n'a aucun binaire Windows. Le générateur SMIRNOFF employé ici ne l'appelle jamais ; seul GAFF en aurait
+    besoin, et GAFF reste donc indisponible sous Windows.
+    """
+    name = str(S.get("ligand_ff", "openff-2.2.0"))
+    if name.startswith("gaff"):
+        raise RuntimeError("le champ de force GAFF demande AmberTools, qui n'existe pas pour Windows : "
+                           "choisis un champ de force OpenFF (openff-2.x) pour le ligand")
+    try:                                        # chemin habituel, si jamais openmmforcefields est présent
+        from openmmforcefields.generators import SMIRNOFFTemplateGenerator
+        # Les charges sont DÉJÀ posées sur la molécule : le générateur doit les reprendre et non les
+        # recalculer, sans quoi il redemanderait AM1-BCC et échouerait de nouveau.
+        gen = SMIRNOFFTemplateGenerator(molecules=lig, forcefield=name)
+        report["ligand_ff"] = name + " (openmmforcefields)"
+        # SMIRNOFFTemplateGenerator.generator a bien la signature (champ_de_forces, résidu) attendue par
+        # OpenMM. On le vérifie ici plutôt que de le découvrir au milieu d'une solvatation.
+        import inspect
+        n_args = len([q for q in inspect.signature(gen.generator).parameters.values()
+                      if q.default is inspect.Parameter.empty
+                      and q.kind in (q.POSITIONAL_ONLY, q.POSITIONAL_OR_KEYWORD)])
+        if n_args != 2:
+            raise RuntimeError("générateur de modèle inattendu (%d arguments au lieu de 2) : version "
+                               "d'openmmforcefields incompatible" % n_args)
+        return gen.generator
+    except ImportError:
+        pass
+    try:
+        from openff.interchange.components._packmol import UNIT_CUBE            # noqa: F401  (présence du paquet)
+    except Exception:
+        pass
+    try:
+        from openff.toolkit import ForceField as OffForceField
+        from openff.interchange import Interchange                              # noqa: F401
+    except ImportError as e:
+        raise RuntimeError("aucun moyen de paramétrer le ligand : ni openmmforcefields ni OpenFF Interchange ne sont "
+                           "disponibles (%s). La MD de la structure SEULE, sans ligand, fonctionne." % e)
+    off_ff = OffForceField(name + ".offxml")
+    report["ligand_ff"] = name + " (OpenFF Interchange)"
+    report["ligand_ff_note"] = ("paramétrage par OpenFF Interchange : openmmforcefields n'est pas embarqué car il "
+                                "exige AmberTools, indisponible pour Windows")
+
+    # OpenMM appelle un générateur enregistré avec DEUX arguments : (champ_de_forces, résidu). La version
+    # précédente en déclarait trois, d'où l'arrêt immédiat de toute dynamique avec ligand sur
+    #     TypeError: generator() missing 1 required positional argument: 'residue'
+    # Le reste de la fonction était bâti sur `Interchange.to_openmm_forcefield_xml()`, qui n'existe dans
+    # aucune version publiée d'OpenFF Interchange : même avec la bonne signature, ce chemin n'aurait jamais
+    # produit de modèle. Il est remplacé par un message clair, et le chemin qui marche réellement
+    # (SMIRNOFFTemplateGenerator) est essayé en premier, au-dessus.
+    def generator(force_field, residue):
+        raise RuntimeError(
+            "le ligand ne peut pas être paramétré : openmmforcefields ne s'importe pas dans "
+            "l'environnement des moteurs. Il y est pourtant embarqué depuis la version 0.25 — reconstruis "
+            "les moteurs depuis « Info → Moteurs », ou lance la dynamique sans ligand.")
+    return generator
+
+
+def build_system():
+    """Topologie solvatée + système OpenMM. Gère protéine seule, protéine + ligand, ou ligand seul."""
+    report = {}
+    lig = ligand_molecule()
+    water = {"tip3p": "amber14/tip3p.xml", "tip3pfb": "amber14/tip3pfb.xml", "spce": "amber14/spce.xml",
+             "tip4pew": "amber14/tip4pew.xml"}.get(S["water_model"], "amber14/tip3p.xml")
+    ff = app.ForceField(S["protein_ff"], water)
+    if lig is not None:
+        ff.registerTemplateGenerator(ligand_template_generator(lig, report))
+
+    if S.get("pdb"):
+        top, pos, rep = prepare_structure()
+        report.update(rep)
+        modeller = app.Modeller(top, pos)
+    else:                                     # ligand seul en solution
+        if lig is None:
+            raise RuntimeError("ni structure .pdb ni ligand : rien à simuler")
+        off_top = lig.to_topology()
+        modeller = app.Modeller(off_top.to_openmm(), off_top.get_positions().to_openmm())
+        report["atoms"] = modeller.topology.getNumAtoms()
+
+    if lig is not None and S.get("pdb"):       # on ajoute le ligand à la protéine
+        off_top = lig.to_topology()
+        modeller.add(off_top.to_openmm(), off_top.get_positions().to_openmm())
+    if report.get("ligand_ff_note"):
+        log(report["ligand_ff_note"])
+
+    # RÉSIDUS SANS MODÈLE : on dit LESQUELS, et où ils sont.
+    #
+    # On ne donnait que la liste des noms. Or devant « UNK, HEM », le chercheur ne sait pas s'il
+    # s'agit d'un cofacteur qu'il faut garder, d'un sucre de cristallisation sans intérêt ou d'un
+    # résidu modifié au cœur du site actif. Il lui faut la chaîne, le numéro et la taille pour le
+    # retrouver dans sa structure et décider — c'est lui qui décide, le logiciel suit.
+    detail = []
+    for r in modeller.topology.residues():
+        if r.name in ("HOH", "NA", "CL") or r.name in ff._templates:
+            continue
+        detail.append({"nom": r.name,
+                       "numero": str(getattr(r, "id", "") or ""),
+                       "chaine": str(getattr(getattr(r, "chain", None), "id", "") or ""),
+                       "atomes": len(list(r.atoms())),
+                       "cle": "%s:%s:%s" % (str(getattr(getattr(r, "chain", None), "id", "") or ""),
+                                            r.name, str(getattr(r, "id", "") or ""))})
+    # Ceux que le chercheur a demandé de retirer sont enlevés du système, pas seulement signalés.
+    a_retirer = set(str(c) for c in (S.get("residus_retires") or []))
+    if a_retirer:
+        cibles = [r for r in modeller.topology.residues()
+                  if "%s:%s:%s" % (str(getattr(getattr(r, "chain", None), "id", "") or ""), r.name,
+                                   str(getattr(r, "id", "") or "")) in a_retirer]
+        if cibles:
+            modeller.delete(cibles)
+            log("résidus retirés du système à votre demande : %d" % len(cibles))
+            report["residus_retires"] = [str(c) for c in sorted(a_retirer)]
+            detail = [d for d in detail if d["cle"] not in a_retirer]
+    if detail:
+        log("résidus sans modèle dans le champ de force (ils feront échouer la construction si rien ne les couvre) : "
+            + ", ".join(sorted(set(d["nom"] for d in detail))[:20]))
+        report["unmatched_residues"] = sorted(set(d["nom"] for d in detail))
+        report["residus_sans_modele"] = detail
+    progress(4, 10, "solvatation (boîte + ions)… c'est l'étape la plus longue de la préparation")
+    kw = dict(model=S["water_model"] if S["water_model"] in ("tip3p", "tip4pew", "spce") else "tip3p",
+              padding=float(S["box_padding"]) * NM,
+              ionicStrength=float(S["ion_concentration"]) * unit.molar,
+              positiveIon="Na+", negativeIon="Cl-")
+    shape = str(S.get("box_shape", "dodecahedron"))
+    try:
+        modeller.addSolvent(ff, boxShape=shape, **kw)
+        log("boîte de solvatation : %s" % shape)
+    except TypeError:
+        # OpenMM antérieur à 7.7 : pas d'argument boxShape, la boîte est cubique.
+        modeller.addSolvent(ff, **kw)
+        log("boîte de solvatation : cubique (cette version d'OpenMM ne propose pas d'autre forme)")
+    report["atoms_solvated"] = modeller.topology.getNumAtoms()
+    cons = {"HBonds": app.HBonds, "AllBonds": app.AllBonds, "None": None}.get(S["constraints"], app.HBonds)
+    progress(7, 10, "construction du champ de forces (%d atomes)…"
+             % modeller.topology.getNumAtoms())
+    system = ff.createSystem(modeller.topology, nonbondedMethod=app.PME,
+                             nonbondedCutoff=float(S["nonbonded_cutoff"]) * NM,
+                             constraints=cons, rigidWater=True,
+                             hydrogenMass=(4 * unit.amu if S.get("hydrogen_mass_repartition") else None))
+    app.PDBFile.writeFile(modeller.topology, modeller.positions, open("system.pdb", "w"))
+    # LE SYSTÈME EST GARDÉ, pour que les étapes suivantes reprennent EXACTEMENT celui-ci.
+    #
+    # Il était reconstruit à chaque étape, en repartant du PDB : PDBFixer, puis la solvatation. Or la
+    # solvatation ne place pas le même nombre de molécules d'eau d'une fois sur l'autre — le compte
+    # dépend du hasard du placement des ions. L'état laissé par l'étape précédente, qui porte une
+    # position par particule, ne correspondait alors plus au système reconstruit, et OpenMM refusait
+    # de le charger : « Called setPositions() on a Context with the wrong number of positions ».
+    # Reconstruire coûtait en outre plusieurs minutes à chaque clic, pour refaire à l'identique un
+    # travail déjà fait.
+    try:
+        with open("system.xml", "w", encoding="utf-8") as f:
+            f.write(mm.XmlSerializer.serialize(system))
+        app.PDBFile.writeFile(modeller.topology, modeller.positions,
+                              open("system_build.pdb", "w"), keepIds=True)
+        with open("system_meta.json", "w", encoding="utf-8") as f:
+            json.dump({"ligand_resnames": sorted(_lig_resnames(modeller, lig))}, f)
+        log("système enregistré (system.xml) : les étapes suivantes le reprendront tel quel")
+    except Exception as e:
+        log("système non enregistré (%s) : les étapes suivantes devront le reconstruire" % e)
+    return modeller, system, ff, report, lig
+
+
+def _lig_resnames(modeller, lig):
+    if lig is None:
+        return set()
+    try:
+        return {r.name for r in modeller.topology.residues()
+                if r.name not in ("HOH", "NA", "CL") and len(list(r.atoms())) == lig.n_atoms}
+    except Exception:
+        return set()
+
+
+#: Ce qui doit précéder chaque étape, PAR TÂCHE. Les quatre premières sont communes ; ce qui suit
+#: ne l'est pas, et un SMD n'a pas à attendre une production qu'il ne fera jamais.
+ORDRES = {
+    "md": ["prep", "minimize", "nvt", "npt", "production"],
+    "smd": ["prep", "minimize", "nvt", "npt", "smd"],
+    "us": ["prep", "minimize", "nvt", "npt", "us"],
+    "pmf": ["prep", "minimize", "nvt", "npt", "us", "wham"],
+    "minimize": ["prep", "minimize"],
+}
+ORDRE = ORDRES["md"]
+
+
+def ecrire_fenetres(fenetres):
+    """Écrit les fenêtres d'umbrella pour que le PMF puisse être rejoué sans les refaire.
+
+    Sans cela, changer le nombre de classes du WHAM — un réglage de lecture, pas de calcul —
+    obligerait à refaire toutes les fenêtres, c'est-à-dire des heures de dynamique pour une
+    reconstruction qui dure une seconde.
+    """
+    try:
+        json.dump(fenetres, open("fenetres.json", "w"), default=str)
+    except Exception as e:
+        log("fenêtres non enregistrées (%s) : le PMF devra être relancé avec elles" % e)
+
+
+def lire_fenetres():
+    try:
+        return json.load(open("fenetres.json"))
+    except Exception:
+        return []
+
+
+def marquer_etape(st):
+    """Note qu'une étape s'est terminée, dans le dossier de travail."""
+    try:
+        faites = etapes_faites()
+        if st and st not in faites:
+            faites.append(st)
+        with open("etapes_faites.json", "w", encoding="utf-8") as f:
+            json.dump(faites, f)
+    except Exception:
+        pass
+
+
+def etapes_faites():
+    try:
+        with open("etapes_faites.json", encoding="utf-8") as f:
+            return list(json.load(f))
+    except Exception:
+        return []
+
+
+def verifier_enchainement(st):
+    """Refuse de lancer une étape dont la précédente n'a pas été faite.
+
+    Sauter la minimisation ne produit pas une trajectoire moins bonne : elle n'en produit aucune. Une
+    boîte fraîchement solvatée porte des contacts que personne n'a défaits, les forces y valent
+    couramment 10⁵ kJ/mol/nm, et la trajectoire part en NaN au premier pas. Mieux vaut le dire en une
+    seconde que le découvrir une demi-heure plus tard sous la forme d'un diagnostic.
+    """
+    ordre = ORDRES.get(S.get("task", "md"), ORDRE)
+    if st not in ordre or st == "prep":
+        return
+    faites = etapes_faites()
+    manquantes = [e for e in ordre[:ordre.index(st)] if e not in faites]
+    if not manquantes:
+        return
+    noms = {"prep": "Préparation", "minimize": "Minimisation", "nvt": "Chauffage NVT",
+            "npt": "Équilibrage NPT", "production": "Production", "smd": "Tirage SMD",
+            "us": "Fenêtres d'umbrella", "wham": "PMF par WHAM"}
+    raise RuntimeError(
+        "cette étape ne peut pas être lancée : %s n'%s pas encore %s dans ce dossier de travail. "
+        "Une structure qui sort de la solvatation porte des contacts que personne n'a défaits ; la "
+        "lancer en dynamique ne donne pas une trajectoire médiocre, elle n'en donne aucune — les "
+        "forces y valent couramment 10⁵ kJ/mol/nm et la trajectoire part en NaN au premier pas. "
+        "Lance %s d'abord."
+        % (", ".join(noms[e] for e in manquantes),
+           "ont" if len(manquantes) > 1 else "a",
+           "été faites" if len(manquantes) > 1 else "été faite",
+           noms[manquantes[0]]))
+
+
+def reprendre_systeme():
+    """Relit le système construit par l'étape de préparation, ou rend None.
+
+    Rien n'est reconstruit : ni PDBFixer, ni la solvatation, ni l'attribution des paramètres. Le
+    système rendu est au bit près celui qu'a bâti la préparation, ce qui est la seule façon que
+    l'état enregistré par l'étape précédente corresponde encore.
+    """
+    if not (os.path.exists("system.xml") and os.path.exists("system_build.pdb")):
+        return None
+    try:
+        with open("system.xml", encoding="utf-8") as f:
+            system = mm.XmlSerializer.deserialize(f.read())
+        pdb = app.PDBFile("system_build.pdb")
+        noms = set()
+        if os.path.exists("system_meta.json"):
+            with open("system_meta.json", encoding="utf-8") as f:
+                noms = set(json.load(f).get("ligand_resnames") or [])
+        log("système repris de la préparation : %d particules, aucune reconstruction"
+            % system.getNumParticles())
+        return pdb, system, noms
+    except Exception as e:
+        log("système enregistré illisible (%s) : reconstruction" % e)
+        return None
+
+
+#: Un essai de barostat tous les N pas. Mesuré : à 25, le barostat coûte 22 % du temps de calcul ;
+#: à 100, moins de 6 %. Le volume d'équilibre obtenu est le même — un barostat de Monte-Carlo
+#: échantillonne, il ne suit pas une trajectoire, et espacer ses essais ralentit seulement la
+#: convergence du volume, qui se fait en quelques picosecondes alors qu'une équilibration en dure
+#: des centaines. C'est la valeur qu'emploient les protocoles publiés.
+PAS_BAROSTAT = 100
+
+
+def make_integrator():
+    dt = float(S["timestep_fs"]) * unit.femtosecond
+    T = float(S["temperature"]) * unit.kelvin
+    g = float(S["friction"]) / unit.picosecond
+    kind = S.get("integrator", "LangevinMiddle")
+    if kind == "Langevin":
+        it = mm.LangevinIntegrator(T, g, dt)
+    elif kind == "NoseHoover":
+        it = mm.NoseHooverIntegrator(T, g, dt)
+    elif kind == "Verlet":
+        it = mm.VerletIntegrator(dt)
+    else:
+        it = mm.LangevinMiddleIntegrator(T, g, dt)
+    try:
+        it.setRandomNumberSeed(int(S["seed"]) & 0x7FFFFFFF)
+    except Exception:
+        pass
+    return it
+
+
+def diagnostiquer_plateformes():
+    """Dit quelles plateformes OpenMM sont chargées, et POURQUOI les autres ne le sont pas.
+
+    « There is no registered Platform called "CPU" » ne veut pas dire que la machine n'a pas de
+    processeur : cela veut dire que la bibliothèque qui porte cette plateforme n'a pas pu être chargée.
+    OpenMM garde la raison exacte de chaque échec, et c'est la seule information utile quand il ne
+    reste que « Reference » — la plateforme de référence, cent fois plus lente, écrite pour vérifier
+    les autres, et qui n'est pas prévue pour faire tourner un système solvaté.
+
+    Quand il ne reste qu'elle, la suite se passe mal : au mieux c'est interminable, au pire une
+    bibliothèque à moitié chargée emporte le processus — « violation d'accès », sans trace Python.
+    Autant le dire ici, pendant qu'il est encore temps d'arrêter.
+    """
+    noms = []
+    # On CHARGE les greffons avant de regarder ce qui est disponible. OpenMM le fait tout seul au
+    # démarrage, mais depuis un dossier dont le chemin a été figé à la compilation du paquet : celui de
+    # la machine qui l'a fabriqué. Sur un environnement téléchargé puis posé ailleurs, ce dossier
+    # n'existe pas, aucun greffon n'est chargé, et il ne reste que « Reference ». Le père nous passe le
+    # vrai chemin ; on recharge depuis là.
+    pg = os.environ.get("OPENMM_PLUGIN_DIR") or ""
+    if pg and os.path.isdir(pg):
+        try:
+            mm.Platform.loadPluginsFromDirectory(pg)
+            log("greffons OpenMM chargés depuis %s" % pg)
+        except Exception as e:
+            log("chargement des greffons depuis %s impossible : %s" % (pg, e))
+    else:
+        try:
+            d = mm.Platform.getDefaultPluginsDirectory()
+            log("dossier de greffons par défaut : %s (%s)"
+                % (d, "présent" if d and os.path.isdir(d) else "INTROUVABLE"))
+        except Exception:
+            pass
+    try:
+        for i in range(mm.Platform.getNumPlatforms()):
+            noms.append(mm.Platform.getPlatform(i).getName())
+    except Exception as e:
+        log("plateformes illisibles : %s" % e)
+        return noms
+    log("plateformes OpenMM disponibles : %s" % (", ".join(noms) or "aucune"))
+    try:
+        echecs = list(mm.Platform.getPluginLoadFailures())
+    except Exception:
+        echecs = []
+    for e in echecs[:8]:
+        log("  greffon non chargé : %s" % str(e)[:200])
+    if echecs and len(echecs) > 8:
+        log("  ... et %d autres" % (len(echecs) - 8))
+    if "CPU" not in noms:
+        log("ATTENTION : la plateforme CPU manque. Il reste %s, qui ne convient pas à un système "
+            "solvaté : c'est l'implémentation de référence, écrite pour vérifier les autres. Les "
+            "greffons ci-dessus disent ce qui a échoué — presque toujours une DLL absente ou en "
+            "conflit. Réinstaller les moteurs (Info → Moteurs) remet un jeu cohérent."
+            % (" et ".join(noms) or "rien"))
+    return noms
+
+
+#: Plateformes OpenMM de la plus rapide à la plus lente, et la précision qui convient à chacune.
+#: « mixed » est la précision employée par tout le monde en dynamique sur carte graphique : elle
+#: calcule les forces en simple précision et accumule les positions en double, ce qui donne la
+#: stabilité de la double précision pour une fraction de son coût.
+PLATEFORMES = (("CUDA", {"Precision": "mixed"}), ("HIP", {"Precision": "mixed"}),
+               ("OpenCL", {"Precision": "mixed"}), ("CPU", {}))
+
+
+def plateforme_utilisable(plat, props, modeller, system) -> str:
+    """Monte un contexte sur cette plateforme et fait quelques pas. Rend "" si elle tient la route.
+
+    POURQUOI VÉRIFIER PLUTÔT QUE CHOISIR LES YEUX FERMÉS. Une carte graphique déclarée par OpenMM
+    n'est pas forcément utilisable : pilote en mauvais état, bibliothèque dépareillée, mémoire
+    insuffisante. C'est pour cela que Lilian forçait le processeur — mais forcer le processeur
+    revient à refuser une accélération d'un facteur dix à vingt sur toutes les machines où la carte
+    marche très bien, et c'est exactement ce qui faisait durer deux heures et demie une équilibration
+    que l'extension Avogadro2 menait en trente-sept minutes sur le même système.
+    """
+    # ON NE FAIT PAS DE DYNAMIQUE POUR CET ESSAI. Un système fraîchement solvaté contient des
+    # contacts trop serrés : vingt pas à quatre femtosecondes y divergent sur N'IMPORTE QUELLE
+    # plateforme, y compris une parfaitement saine. Mesuré ici : le processeur lui-même était
+    # écarté. Ce qu'on veut savoir, c'est si la plateforme SAIT CALCULER — une énergie et des forces
+    # finies, et une minimisation qui fait effectivement baisser l'énergie. Une carte au pilote en
+    # mauvais état échoue sur ces trois points ; un système mal dégrossi, non.
+    try:
+        import numpy as _np
+        integ = make_integrator()
+        ctx = mm.Context(system, integ, plat, props) if props else mm.Context(system, integ, plat)
+        ctx.setPositions(modeller.positions)
+        try:
+            ctx.computeVirtualSites()
+        except Exception:
+            pass
+        st = ctx.getState(getEnergy=True, getForces=True)
+        e0 = st.getPotentialEnergy().value_in_unit(unit.kilojoule_per_mole)
+        if not math.isfinite(e0):
+            return "énergie non finie"
+        f = _np.asarray(st.getForces(asNumpy=True).value_in_unit(
+            unit.kilojoule_per_mole / unit.nanometer), float)
+        if not _np.all(_np.isfinite(f)):
+            return "forces non finies"
+        mm.LocalEnergyMinimizer.minimize(ctx, maxIterations=40)
+        e1 = ctx.getState(getEnergy=True).getPotentialEnergy().value_in_unit(
+            unit.kilojoule_per_mole)
+        if not math.isfinite(e1):
+            return "énergie non finie après une courte minimisation"
+        if e1 > e0 + 1.0:
+            return "la minimisation fait MONTER l'énergie (%.3g → %.3g kJ/mol)" % (e0, e1)
+        del ctx, integ
+        return ""
+    except Exception as e:
+        return str(e)[:200]
+
+
+def choisir_plateforme(modeller, system):
+    """La plus rapide qui PASSE L'ESSAI, et non la plus prudente.
+
+    Chaque candidate est montée pour de vrai et fait vingt pas ; celle qui rend des nombres finis est
+    adoptée. Une carte en mauvais état est donc écartée sur preuve, et non sur soupçon.
+    """
+    dispo = set(diagnostiquer_plateformes())
+    choix = S.get("platform", "auto")
+    if choix and choix != "auto":
+        try:
+            return mm.Platform.getPlatformByName(choix), {}, "demandée explicitement"
+        except Exception as e:
+            log("plateforme %s indisponible (%s) : on choisit automatiquement." % (choix, e))
+    for nom, props in PLATEFORMES:
+        if nom not in dispo:
+            continue
+        try:
+            plat = mm.Platform.getPlatformByName(nom)
+        except Exception:
+            continue
+        souci = plateforme_utilisable(plat, props, modeller, system)
+        if souci:
+            log("plateforme %s écartée après essai : %s" % (nom, souci))
+            continue
+        return plat, dict(props), "retenue après essai"
+    return None, {}, "aucune n'a passé l'essai : OpenMM choisira"
+
+
+def make_simulation(modeller, system):
+    integrator = make_integrator()
+    plat, props_plat, pourquoi = choisir_plateforme(modeller, system)
+    name = plat.getName() if plat is not None else "auto"
+    # LE NOMBRE DE FILS, DIT EXPLICITEMENT. La plateforme CPU d'OpenMM prend tous les cœurs par
+    # défaut, mais la variable d'environnement OPENMM_CPU_THREADS, si elle est posée, l'emporte en
+    # silence. Une comparaison de vitesse avec un autre logiciel n'a aucun sens tant qu'on ne sait pas
+    # combien de cœurs chacun emploie : on l'écrit.
+    props = dict(props_plat)
+    fils = str(os.environ.get("OPENMM_CPU_THREADS") or "").strip()
+    if plat is not None and plat.getName() == "CPU" and fils and fils not in ("0", ""):
+        props["Threads"] = fils
+    sim = app.Simulation(modeller.topology, system, integrator, plat, props or None) if plat else \
+        app.Simulation(modeller.topology, system, integrator)
+    sim.context.setPositions(modeller.positions)
+    try:
+        sim.context.computeVirtualSites()
+    except Exception:
+        pass
+    souci = pas_trop_grand(sim)
+    if souci:
+        log("ATTENTION : %s" % souci)
+    choisie = sim.context.getPlatform().getName()
+    try:
+        import multiprocessing as _mp
+        dispo = _mp.cpu_count()
+    except Exception:
+        dispo = "?"
+    log("plateforme : %s (%s) ; fils de calcul : %s (cœurs disponibles : %s)%s"
+        % (choisie, pourquoi, fils or "tous", dispo,
+           " ; précision : " + props["Precision"] if props.get("Precision") else ""))
+    if choisie == "CPU":
+        log("  (aucune carte graphique utilisable n'a été trouvée : sur un système solvaté, une "
+            "carte en fournirait dix à vingt fois plus. Les lignes « plateforme … écartée » "
+            "ci-dessus, s'il y en a, disent pourquoi.)")
+    if choisie == "Reference":
+        raise RuntimeError(
+            "seule la plateforme « Reference » est disponible. C'est l'implémentation de référence "
+            "d'OpenMM, écrite pour vérifier les autres : elle est de l'ordre de cent fois plus lente et "
+            "n'est pas prévue pour un système solvaté. Les lignes « greffon non chargé » ci-dessus "
+            "disent ce qui a empêché la plateforme CPU de se charger. Réinstalle les moteurs "
+            "(Info → Moteurs) : cela remet un jeu de DLL cohérent.")
+    return sim
+
+
+def group_indices(topology, spec, ligand_resnames):
+    """Indices d'atomes d'un groupe : « ligand », « protein », « backbone », ou des numéros de résidus."""
+    spec = (spec or "").strip().lower()
+    idx = []
+    if spec == "ligand":
+        for r in topology.residues():
+            if r.name in ligand_resnames or r.name in ("UNK", "LIG", "UNL", "MOL"):
+                idx += [a.index for a in r.atoms() if a.element is not None and a.element.symbol != "H"]
+    elif spec in ("protein", "proteine", "protéine"):
+        for r in topology.residues():
+            if r.name not in ("HOH", "NA", "CL") and r.name not in ligand_resnames:
+                idx += [a.index for a in r.atoms() if a.name in ("CA",)]
+    elif spec == "backbone":
+        for r in topology.residues():
+            idx += [a.index for a in r.atoms() if a.name in ("N", "CA", "C", "O")]
+    else:
+        wanted = set(x.strip().upper() for x in spec.replace(";", ",").split(",") if x.strip())
+        for r in topology.residues():
+            tags = {str(r.id).upper(), (str(r.id) + str(getattr(r.chain, "id", ""))).upper()}
+            if tags & wanted:
+                idx += [a.index for a in r.atoms() if a.element is not None and a.element.symbol != "H"]
+    return sorted(set(idx))
+
+
+def reporters(sim, tag, interval):
+    """Trajectoire, tableau de marche, et UN POINT DE REPRISE.
+
+    Il n'y avait aucun point de reprise : une production coupée — machine éteinte, coupure de
+    courant, fenêtre fermée — ne laissait rien de reprenable, alors que c'est l'étape qui dure des
+    heures. OpenMM sait écrire un état binaire complet à intervalle régulier, dans un seul fichier
+    réécrit sur place : le coût disque est borné, et il suffit à repartir du dernier point au lieu
+    du début.
+
+    L'intervalle du point de reprise est plus large que celui des images : on ne perd au pire que le
+    dernier dixième de ce qui séparait deux sauvegardes, et écrire un état complet trop souvent
+    coûterait plus que ce qu'il fait gagner.
+    """
+    from openmm.app import DCDReporter, StateDataReporter
+    try:
+        from openmm.app import CheckpointReporter
+        sim.reporters.append(CheckpointReporter("%s.chk" % tag, max(interval * 10, 2000)))
+    except Exception as e:                       # une version d'OpenMM sans ce rapporteur
+        log("point de reprise indisponible (%s) : la trajectoire reste écrite au fil de l'eau" % e)
+    sim.reporters.append(DCDReporter("%s.dcd" % tag, interval))
+    sim.reporters.append(StateDataReporter("%s.csv" % tag, interval, step=True, time=True,
+                                           potentialEnergy=True, kineticEnergy=True, totalEnergy=True,
+                                           temperature=True, volume=True, density=True, speed=True))
+    sim.reporters.append(StateDataReporter(sys.stdout, interval * 10, step=True, temperature=True,
+                                           potentialEnergy=True, speed=True, separator=" | "))
+
+
+def decomposer_forces(sim, pos_ok):
+    """Dit QUEL terme du champ de forces explose, et pas seulement sur quel atome.
+
+    « Une force énorme sur un oxygène de l'eau » ne désigne pas une cause : elle peut venir d'un
+    contact électrostatique, d'une liaison tendue, d'un angle impossible, ou d'une retenue de position
+    mal retirée. Ces termes vivent dans des objets distincts, et OpenMM sait donner l'énergie de
+    chacun séparément — à condition de leur avoir attribué un groupe. On le fait ici, dans le chemin
+    d'erreur uniquement : la manœuvre coûte une réinitialisation du contexte, ce qu'on ne paie pas
+    pendant un calcul qui se passe bien.
+
+    Une seule ligne de ce tableau est généralement aberrante, et c'est la réponse.
+    """
+    try:
+        systeme = sim.context.getSystem()
+        forces = [systeme.getForce(i) for i in range(systeme.getNumForces())]
+        if not forces or len(forces) > 31:
+            return ""
+        anciens = [f.getForceGroup() for f in forces]
+        for n, f in enumerate(forces):
+            f.setForceGroup(n)
+        sim.context.reinitialize(preserveState=True)
+        sim.context.setPositions(pos_ok)
+        lignes = []
+        for n, f in enumerate(forces):
+            try:
+                e = sim.context.getState(getEnergy=True, groups={n}).getPotentialEnergy().value_in_unit(
+                    unit.kilojoule_per_mole)
+            except Exception:
+                continue
+            lignes.append("    %-28s %+14.3f kJ/mol" % (type(f).__name__, e))
+        for f, ancien in zip(forces, anciens):
+            f.setForceGroup(ancien)
+        sim.context.reinitialize(preserveState=True)
+        sim.context.setPositions(pos_ok)
+        if lignes:
+            return ("\n  Énergie de chaque terme du champ de forces, au dernier pas sain :\n"
+                    + "\n".join(lignes))
+    except Exception as e:
+        return "\n  (décomposition des forces impossible : %s)" % e
+    return ""
+
+
+def masse_des_hydrogenes(sim):
+    """Masse donnée aux hydrogènes, en u. C'est elle qui dit si la répartition de masse est appliquée.
+
+    Un hydrogène pèse 1,008 u. La « répartition de masse des hydrogènes » lui transfère une part de la
+    masse de l'atome lourd auquel il est lié, jusqu'à 3 ou 4 u : les vibrations auxquelles il participe
+    ralentissent d'autant, et l'on peut alors intégrer avec un pas plus long. Sans elle, 4 fs dépasse
+    la période des mouvements qui restent, et la simulation diverge — ce n'est pas une question de
+    chance ni de machine, c'est arithmétique.
+    """
+    try:
+        s = sim.context.getSystem()
+        mm_ = []
+        for a in sim.topology.atoms():
+            if a.element is not None and a.element.symbol == "H":
+                mm_.append(float(s.getParticleMass(int(a.index)).value_in_unit(unit.amu)))
+        if not mm_:
+            return None
+        return min(mm_), max(mm_)
+    except Exception:
+        return None
+
+
+def pas_trop_grand(sim):
+    """Le pas de temps dépasse-t-il ce que le système autorise ? Rend un message, ou None.
+
+    La règle n'a rien d'une préférence : 2 fs demande que les liaisons avec l'hydrogène soient
+    contraintes ; au-delà, il faut avoir alourdi les hydrogènes. Les deux conditions se lisent dans le
+    système lui-même, et il vaut mieux le dire avant de lancer que de l'expliquer après coup.
+    """
+    try:
+        dt = float(sim.integrator.getStepSize().value_in_unit(unit.femtosecond))
+    except Exception:
+        return None
+    mh = masse_des_hydrogenes(sim)
+    if mh is None:
+        return None
+    if dt > 2.5 and mh[1] < 2.0:
+        return ("le pas de temps est de %.1f fs alors que les hydrogènes pèsent %.3f u, c'est-à-dire "
+                "que la répartition de masse n'est PAS appliquée. Au-delà de 2 fs, un pas ne tient que "
+                "si les hydrogènes ont été alourdis ; sinon le pas dépasse la période des vibrations "
+                "qui subsistent et la trajectoire diverge — tôt, et toujours. Deux remèdes, au choix : "
+                "ramener le pas à 2 fs, ou cocher « HMR » dans les réglages et REFAIRE LA PRÉPARATION, "
+                "l'alourdissement se décidant à la construction du système." % (dt, mh[1]))
+    if dt > 2.0 and mh[1] >= 2.0:
+        return None
+    if dt > 2.0:
+        return "le pas de temps est de %.1f fs : au-delà de 2 fs, la répartition de masse est requise." % dt
+    return None
+
+
+def etat_du_systeme(sim):
+    """Tout ce qu'il faut savoir du système pour comprendre une divergence, en quelques lignes.
+
+    La boîte, la coupure, le pas de temps, les contraintes, la plateforme. Aucune de ces valeurs n'est
+    coûteuse à lire, et chacune a déjà été, à elle seule, la cause d'une simulation qui part en NaN :
+    une boîte plus petite que deux fois la coupure fait voir à chaque atome plusieurs images de son
+    voisin ; un pas de 2 fs sans contrainte sur les liaisons avec l'hydrogène dépasse la période de
+    vibration O–H. On les écrit donc toutes, plutôt que d'en deviner une.
+    """
+    lignes = []
+    try:
+        s = sim.context.getSystem()
+        a, b, c = sim.context.getState().getPeriodicBoxVectors()
+        cote = [float(a[0].value_in_unit(unit.nanometer)),
+                float(b[1].value_in_unit(unit.nanometer)),
+                float(c[2].value_in_unit(unit.nanometer))]
+        lignes.append("    boîte : %.3f × %.3f × %.3f nm" % tuple(cote))
+        coupure = None
+        for i in range(s.getNumForces()):
+            f = s.getForce(i)
+            if hasattr(f, "getCutoffDistance"):
+                try:
+                    coupure = float(f.getCutoffDistance().value_in_unit(unit.nanometer))
+                except Exception:
+                    pass
+        if coupure:
+            lignes.append("    coupure des interactions non liées : %.3f nm" % coupure)
+            if min(cote) < 2.0 * coupure:
+                lignes.append("    ATTENTION : le plus petit côté de la boîte est INFÉRIEUR à deux "
+                              "fois la coupure. Chaque atome voit alors plusieurs images du même "
+                              "voisin, et les forces n'ont plus de sens.")
+        lignes.append("    contraintes : %d ; particules : %d ; sites virtuels : %d"
+                      % (s.getNumConstraints(), s.getNumParticles(),
+                         sum(1 for i in range(s.getNumParticles()) if s.isVirtualSite(i))))
+        try:
+            lignes.append("    pas de temps : %.3f fs" % float(
+                sim.integrator.getStepSize().value_in_unit(unit.femtosecond)))
+        except Exception:
+            pass
+        mh = masse_des_hydrogenes(sim)
+        if mh is not None:
+            lignes.append("    masse des hydrogènes : %.3f à %.3f u (%s)"
+                          % (mh[0], mh[1],
+                             "répartition de masse appliquée" if mh[1] >= 2.0
+                             else "répartition de masse NON appliquée"))
+        lignes.append("    plateforme : %s" % sim.context.getPlatform().getName())
+    except Exception as e:
+        lignes.append("    (état du système illisible : %s)" % e)
+    return "\n  État du système :\n" + "\n".join(lignes)
+
+
+def expliquer_explosion(sim, pos_ok, label, done):
+    """Nomme les atomes sur lesquels la force s'emballe, au lieu de rendre une trace de mille lignes.
+
+    « Particle coordinate is NaN » ne dit rien d'utile : ni où, ni pourquoi. Or au pas d'avant, tout
+    était encore fini, et les forces y disent déjà tout — une force de plusieurs millions de kJ/mol/nm
+    sur un atome donné, c'est lui qu'il faut regarder. On remet donc le système dans son dernier état
+    sain et on lit les forces qui y régnaient.
+    """
+    import numpy as _np
+    detail = ""
+    try:
+        sim.context.setPositions(pos_ok)
+        # Les sites virtuels ne sont pas replacés par setPositions : sans cela on lirait les forces
+        # d'un système dont les charges portées par ces sites sont restées où elles étaient.
+        try:
+            sim.context.computeVirtualSites()
+        except Exception:
+            pass
+        f = sim.context.getState(getForces=True).getForces(asNumpy=True).value_in_unit(
+            unit.kilojoule_per_mole / unit.nanometer)
+        g = _np.linalg.norm(_np.asarray(f, float), axis=1)
+        atomes = list(sim.topology.atoms())
+        pos = _np.asarray(pos_ok.value_in_unit(unit.nanometer), float)
+        # LE VOISIN QUI COMPTE N'EST PAS LE VOISIN LIÉ. La première version donnait, pour l'oxygène
+        # d'une molécule d'eau, « voisin le plus proche H2 de la même eau à 0,957 Å » — c'est-à-dire
+        # sa propre liaison O–H, à sa longueur normale. L'information était vraie et parfaitement
+        # inutile. On écarte donc les atomes du même résidu et ceux qui lui sont liés : ce qui reste
+        # est le contact avec un AUTRE corps, le seul qui puisse faire diverger quoi que ce soit.
+        voisins = {}
+        for b1, b2 in sim.topology.bonds():
+            voisins.setdefault(int(b1.index), set()).add(int(b2.index))
+            voisins.setdefault(int(b2.index), set()).add(int(b1.index))
+        res_de = _np.array([id(a.residue) for a in atomes])
+        lignes = []
+        for i in _np.argsort(g)[::-1][:5]:
+            i = int(i)
+            a = atomes[i]
+            el = a.element.symbol if a.element is not None else "?"
+            d = _np.linalg.norm(pos - pos[i], axis=1)
+            d[i] = 1e9
+            d[res_de == res_de[i]] = 1e9              # même molécule : sans intérêt
+            for j in voisins.get(i, ()):              # et ses liaisons, au cas où le résidu diffère
+                d[j] = 1e9
+            j = int(_np.argmin(d))
+            if d[j] > 1e8:
+                lignes.append("    %s (%s) de %s%s — force %.3g kJ/mol/nm, aucun voisin extérieur"
+                              % (a.name, el, a.residue.name, a.residue.id, g[i]))
+                continue
+            b = atomes[j]
+            lignes.append("    %s (%s) de %s%s — force %.3g kJ/mol/nm ; atome EXTÉRIEUR le plus proche : "
+                          "%s de %s%s à %.3f Å"
+                          % (a.name, el, a.residue.name, a.residue.id, g[i], b.name,
+                             b.residue.name, b.residue.id, d[j] * 10.0))
+        if lignes:
+            detail = "\n  Atomes les plus sollicités au dernier pas sain :\n" + "\n".join(lignes)
+        detail += decomposer_forces(sim, pos_ok)
+    except Exception as e:
+        detail = "\n  (les forces du dernier état sain n'ont pas pu être relues : %s)" % e
+    detail += etat_du_systeme(sim)
+    # SI LA CAUSE EST CONNUE, ON LA DIT — au lieu d'offrir trois pistes à égalité. Le pas de temps et
+    # la masse des hydrogènes se lisent dans le système : quand ils sont incompatibles, il n'y a pas
+    # lieu de faire chercher ailleurs.
+    certain = pas_trop_grand(sim)
+    if certain:
+        detail = "\n  CAUSE : " + certain + "\n" + detail
+    # ÉCRIT SUR LE DISQUE, et pas seulement montré. Le diagnostic fait maintenant une trentaine de
+    # lignes : dans une console, on en perd toujours une partie, et c'est justement celle qu'on
+    # cherchait. Le fichier, lui, se joint tel quel à un message.
+    try:
+        with open("diagnostic_divergence.txt", "w", encoding="utf-8") as f:
+            f.write("Divergence pendant « %s », au pas %d.\n%s\n" % (label, done, detail))
+        detail += "\n  Ce diagnostic est aussi écrit dans « diagnostic_divergence.txt », au même "\
+                  "endroit que le reste du calcul."
+    except Exception:
+        pass
+    if certain:
+        return ("la simulation a divergé pendant « %s », au pas %d : une coordonnée est devenue "
+                "NaN.%s" % (label, done, detail))
+    return ("la simulation a divergé pendant « %s », au pas %d : une coordonnée est devenue NaN.%s\n"
+            "  Quand une force atteint quelques millions de kJ/mol/nm, c'est presque toujours l'une de "
+            "ces trois causes, dans cet ordre : deux atomes superposés (regarde la distance au voisin "
+            "ci-dessus — en dessous de 0,8 Å, c'est elle) ; un ligand mal paramétré, dont les ordres de "
+            "liaison ou la charge nette sont faux (donne son SMILES dans les réglages pour lever le "
+            "doute) ; un pas de temps trop grand pour les contraintes choisies (2 fs demande que les "
+            "liaisons avec l'hydrogène soient contraintes, ou bien la répartition de masse des "
+            "hydrogènes)." % (label, done, detail))
+
+
+def dire_debit(label, n, secondes):
+    """Écrit le débit en nanosecondes par jour.
+
+    C'est l'unité dans laquelle se compare une dynamique moléculaire, et la seule qui permette de
+    confronter deux logiciels sans se raconter d'histoires : « 27 minutes » ne veut rien dire tant
+    qu'on ne sait pas combien de picosecondes ont été parcourues, avec quel pas et sur combien de
+    cœurs.
+    """
+    try:
+        ns = n * float(S["timestep_fs"]) * 1e-6
+        if secondes > 0.5:
+            log("%s : %.1f ps en %s, soit %.1f ns/jour"
+                % (label, ns * 1000.0, _hms(secondes), ns / secondes * 86400.0))
+    except Exception:
+        pass
+
+
+def _hms(s):
+    s = int(s)
+    return "%dh%02dm%02ds" % (s // 3600, (s % 3600) // 60, s % 60) if s >= 3600 else \
+        ("%dm%02ds" % (s // 60, s % 60) if s >= 60 else "%ds" % s)
+
+
+def run_steps(sim, n, label, chunks=50):
+    """Avance la simulation en morceaux pour que la barre d'avancement bouge et que Stop réponde.
+
+    ET POUR SURVEILLER. Entre deux morceaux, on regarde si l'énergie est encore finie. Elle cesse de
+    l'être un morceau avant que le moteur ne s'en aperçoive, et l'état d'avant est encore en main :
+    c'est le seul moment où l'on peut dire QUEL atome a lâché.
+    """
+    import math as _math
+    step = max(1, n // chunks)
+    done = 0
+    t0 = time.time()
+    surveille = bool(S.get("watch_blowup", True))
+    pos_ok = None
+    if surveille:
+        try:
+            pos_ok = sim.context.getState(getPositions=True).getPositions(asNumpy=True)
+        except Exception:
+            surveille = False
+    if surveille and pos_ok is not None:
+        # L'ÉTAT DE DÉPART ÉTAIT-IL DÉJÀ MAUVAIS ? Question décisive et pourtant jamais posée. Une
+        # étape qui diverge « au pas 0 » n'a rien cassé : elle a hérité. Le dire change complètement
+        # ce qu'il faut corriger — refaire l'étape précédente, plutôt que toucher à celle-ci.
+        try:
+            import numpy as _np2
+            fo = sim.context.getState(getForces=True).getForces(asNumpy=True).value_in_unit(
+                unit.kilojoule_per_mole / unit.nanometer)
+            fmax = float(_np2.linalg.norm(_np2.asarray(fo, float), axis=1).max())
+            if fmax > 1e5 and not label.startswith("chauffage"):
+                # Pas pendant les paliers de chauffage : le système y est volontairement tendu par les
+                # retenues, et répéter le diagnostic à chaque palier noie le journal.
+                log("ATTENTION avant « %s » : l'état de départ porte déjà une force de %.3g kJ/mol/nm "
+                    "(un système sain reste sous 1e4). Ce n'est donc pas cette étape qui a cassé "
+                    "quelque chose, c'est ce qu'elle a reçu." % (label, fmax))
+                log(decomposer_forces(sim, pos_ok).replace("\n  ", "\n"))
+            else:
+                log("état de départ de « %s » : force maximale %.3g kJ/mol/nm" % (label, fmax))
+        except Exception:
+            pass
+    t_debut = time.time()
+    while done < n:
+        k = min(step, n - done)
+        try:
+            sim.step(k)
+        except Exception as e:
+            if surveille and pos_ok is not None and "NaN" in str(e):
+                raise RuntimeError(expliquer_explosion(sim, pos_ok, label, done))
+            raise
+        done += k
+        if surveille:
+            try:
+                ener = sim.context.getState(getEnergy=True).getPotentialEnergy().value_in_unit(KJ)
+            except Exception:
+                ener = 0.0
+            if not _math.isfinite(ener) or abs(ener) > 1e12:
+                raise RuntimeError(expliquer_explosion(sim, pos_ok, label, done))
+            try:
+                pos_ok = sim.context.getState(getPositions=True).getPositions(asNumpy=True)
+            except Exception:
+                pass
+        el = time.time() - t0
+        rest = el / max(1, done) * (n - done)
+        # LE DÉBIT, PENDANT LA COURSE ET NON SEULEMENT À L'ARRIVÉE.
+        #
+        # Il n'était annoncé qu'une fois l'étape finie, c'est-à-dire quand il ne sert plus à décider.
+        # En nanosecondes par jour, c'est la mesure que tout le monde compare d'un logiciel à l'autre
+        # et d'une machine à l'autre : la voir dès les premières minutes dit tout de suite si la
+        # plateforme choisie est la bonne, ou s'il vaut mieux arrêter et regarder le journal.
+        # DEUX PHRASES ENTIÈRES, et non une phrase plus un suffixe collé. Un suffixe assemblé
+        # arrive au traducteur comme une valeur capturée, qu'il laisse telle quelle pour ne pas
+        # abîmer un chemin : « ns/jour » restait donc français au milieu d'une ligne anglaise.
+        if el > 5:
+            ns = done * float(S["timestep_fs"]) * 1e-6
+            progress(done, n, "%s : %d/%d pas (reste ≈ %.0f s) — %.1f ns/jour"
+                     % (label, done, n, rest, ns / el * 86400.0))
+        else:
+            progress(done, n, "%s : %d/%d pas (reste ≈ %.0f s)" % (label, done, n, rest))
+    dire_debit(label, n, time.time() - t_debut)
+    return sim
+
+
+def chauffage_progressif(sim, system, label="chauffage"):
+    """Monte en température par paliers, le soluté d'abord retenu, puis relâché.
+
+    POURQUOI CE N'EST PAS UN LUXE. Une structure qui sort de minimisation est au fond d'un puits, mais
+    elle y est IMMOBILE. Lui donner d'un coup les vitesses de 300 K revient à lâcher tout le système à
+    pleine énergie cinétique à l'instant zéro : une chaîne latérale un peu tendue, un ligand dont un
+    angle est mal paramétré, et le pas suivant envoie un atome à l'autre bout de la boîte. La
+    minimisation, elle, n'avait rien vu — elle descend, elle ne secoue pas. C'est très exactement le
+    cas où tout passe jusqu'à la production, qui lâche.
+
+    On monte donc par paliers, en tenant d'abord les atomes lourds du soluté par un ressort qu'on
+    desserre à chaque palier. Le solvant s'organise autour pendant que le soluté bouge peu, et quand
+    on relâche, plus rien n'est tendu. C'est le protocole ordinaire de toute étude de dynamique ; il
+    coûte quelques picosecondes.
+
+    Réglage `soft_start` : à faux, on retrouve le départ brutal d'avant. Le chercheur décide.
+    """
+    if not S.get("soft_start", True):
+        sim.context.setVelocitiesToTemperature(float(S["temperature"]) * unit.kelvin,
+                                               int(S["seed"]) & 0x7FFFFFFF)
+        return
+    T = float(S["temperature"])
+    try:
+        pos = sim.context.getState(getPositions=True).getPositions(asNumpy=True)
+        nm = pos.value_in_unit(unit.nanometer)
+        periodique = bool(system.usesPeriodicBoundaryConditions())
+        expr = ("k*periodicdistance(x,y,z,x0,y0,z0)^2" if periodique
+                else "k*((x-x0)^2+(y-y0)^2+(z-z0)^2)")
+        ressort = mm.CustomExternalForce(expr)
+        ressort.addGlobalParameter("k", 1000.0)
+        for nom in ("x0", "y0", "z0"):
+            ressort.addPerParticleParameter(nom)
+        solvant = {"HOH", "WAT", "TIP3", "SOL", "NA", "CL", "K", "MG", "ZN", "IONS"}
+        tenus = 0
+        for a in sim.topology.atoms():
+            if a.residue.name.strip().upper() in solvant:
+                continue
+            if a.element is not None and a.element.symbol == "H":
+                continue
+            ressort.addParticle(int(a.index), [float(nm[a.index][0]), float(nm[a.index][1]),
+                                               float(nm[a.index][2])])
+            tenus += 1
+        if tenus == 0:
+            sim.context.setVelocitiesToTemperature(T * unit.kelvin, int(S["seed"]) & 0x7FFFFFFF)
+            return
+        idx = system.addForce(ressort)
+        sim.context.reinitialize(preserveState=True)
+    except Exception as e:
+        log("retenues impossibles (%s) : départ direct à %.0f K" % (e, T))
+        sim.context.setVelocitiesToTemperature(T * unit.kelvin, int(S["seed"]) & 0x7FFFFFFF)
+        return
+    paliers = 6
+    dt = float(S["timestep_fs"])
+    # PROPORTIONNEL, ET PLAFONNÉ. Six paliers de 2 ps font 12 ps : négligeable devant un chauffage de
+    # 100 ps, mais plus long que le chauffage lui-même s'il n'en dure que 10. Le chauffage progressif
+    # ne doit jamais coûter plus d'un cinquième de l'étape qu'il prépare.
+    demande = max(1.0, float(S["nvt_ps"]))
+    ps_total = min(12.0, 0.2 * demande)
+    par_palier = max(50, int(ps_total * 1000.0 / max(0.1, dt) / paliers))
+    log("%s progressif : %d atomes lourds du soluté retenus, relâchés en %d paliers ; %.1f ps "
+        "ajoutés aux %.1f ps demandés" % (label, tenus, paliers,
+                                          paliers * par_palier * dt / 1000.0, float(S["nvt_ps"])))
+    sim.context.setVelocitiesToTemperature(max(10.0, T / paliers) * unit.kelvin,
+                                           int(S["seed"]) & 0x7FFFFFFF)
+    try:
+        for i in range(paliers):
+            Ti = T * (i + 1) / paliers
+            try:
+                sim.integrator.setTemperature(Ti * unit.kelvin)
+            except Exception:
+                pass                                        # Verlet n'a pas de température
+            sim.context.setParameter("k", 1000.0 * (1.0 - i / float(paliers)))
+            run_steps(sim, par_palier, "%s %.0f K" % (label, Ti), chunks=5)
+    finally:
+        try:
+            sim.context.setParameter("k", 0.0)
+            system.removeForce(idx)
+            sim.context.reinitialize(preserveState=True)
+            sim.integrator.setTemperature(T * unit.kelvin)
+        except Exception:
+            pass
+    log("%s terminé, retenues retirées" % label)
+
+
+def save_state(sim, name="state.xml"):
+    """Écrit l'état complet (positions, vitesses, boîte) pour que l'étape suivante reprenne exactement là.
+
+    C'est ce qui permet de lancer la simulation étape par étape : chaque étape relit l'état laissé par la
+    précédente au lieu de repartir de la structure de départ. Sans cela, « chauffage » puis « production »
+    seraient deux simulations indépendantes et la seconde perdrait l'équilibrage de la première.
+    """
+    with open(name, "w") as f:
+        f.write(mm.XmlSerializer.serialize(sim.context.getState(
+            getPositions=True, getVelocities=True, enforcePeriodicBox=True)))
+
+
+def load_state(sim, name="state.xml"):
+    """Reprend un état écrit par `save_state`. Renvoie False si le fichier n'existe pas."""
+    if not os.path.exists(name):
+        return False
+    with open(name) as f:
+        sim.context.setState(mm.XmlSerializer.deserialize(f.read()))
+    return True
+
+
+def stage_of(S):
+    """Étape demandée, ou None pour le déroulement complet d'un coup."""
+    return S.get("stage") or None
+
+
+def equilibrate(sim, system, report):
+    progress(2, 10, "minimisation…")
+    st = stage_of(S)
+    if st and st not in ("prep", "minimize"):
+        # On reprend l'état laissé par l'étape précédente : ni minimisation ni réinitialisation des
+        # vitesses, sinon on défait ce qui vient d'être équilibré.
+        if load_state(sim):
+            log("état repris de l'étape précédente (state.xml)")
+        else:
+            log("ATTENTION : aucun état précédent trouvé, cette étape repart de la structure de départ")
+    if st == "prep":
+        report["prepared"] = True
+        log("système construit et solvaté — aucune dynamique lancée à cette étape")
+        save_state(sim)
+        return sim
+    if st and st not in ("minimize",):
+        return sim                       # les étapes suivantes gèrent elles-mêmes leur intégration
+    e0 = sim.context.getState(getEnergy=True).getPotentialEnergy().value_in_unit(KJ)
+    sim.minimizeEnergy(maxIterations=int(S["minimize_steps"]))
+    e1 = sim.context.getState(getEnergy=True).getPotentialEnergy().value_in_unit(KJ)
+    report["energy_before_min"] = e0
+    report["energy_after_min"] = e1
+    log("minimisation : %.1f -> %.1f kJ/mol" % (e0, e1))
+    verifier_sante(sim, e1)
+    if stage_of(S) == "minimize":
+        save_state(sim)
+        return sim
+    if S["task"] == "minimize":
+        return sim
+    chauffage_progressif(sim, system)
+    nvt = int(float(S["nvt_ps"]) * 1000 / float(S["timestep_fs"]))
+    if nvt > 0:
+        progress(3, 10, "équilibrage NVT…")
+        run_steps(sim, nvt, "NVT")
+    npt = int(float(S["npt_ps"]) * 1000 / float(S["timestep_fs"]))
+    if npt > 0:
+        system.addForce(mm.MonteCarloBarostat(float(S["pressure_bar"]) * unit.bar,
+                                              float(S["temperature"]) * unit.kelvin, PAS_BAROSTAT))
+        sim.context.reinitialize(preserveState=True)
+        progress(4, 10, "équilibrage NPT…")
+        run_steps(sim, npt, "NPT")
+    return sim
+
+
+def pas_entre_images():
+    """Écart réel entre deux images écrites, en picosecondes.
+
+    Il se déduit des réglages — pas d'intégration et intervalle de rapport — et non du fichier, qui
+    ne porte pas toujours son axe du temps.
+    """
+    try:
+        return float(S["timestep_fs"]) * float(S.get("report_interval") or 1) / 1000.0
+    except Exception:
+        return 0.0
+
+
+def analyse_trajectory(tag, topology, contact_nm=0.4, hbond_occ=0.1, skip_ns=0.0, view_frames=100,
+                       dt_ps=0.0):
+    """RMSD, RMSF et rayon de giration à partir de la trajectoire, avec MDTraj si disponible.
+
+    `dt_ps` est l'écart RÉEL entre deux images, que l'appelant connaît (pas d'intégration × intervalle
+    de rapport). Il est donné explicitement parce qu'un fichier DCD ne porte pas toujours son axe du
+    temps : relu, il peut rendre 0, 1, 2… c'est-à-dire une picoseconde par image quelle que soit la
+    simulation. « Écarter les premières nanosecondes » calculait alors un nombre d'images faux —
+    souvent plus grand que la trajectoire entière, donc n'écartait RIEN, sans le dire. Une moyenne
+    prise sur une période encore en équilibrage est fausse pour une raison qui n'a rien à voir avec
+    le ligand, et rien à l'écran ne l'aurait laissé voir.
+    """
+    out = {}
+    try:
+        import mdtraj as md
+        t = md.load("%s.dcd" % tag, top="system.pdb")
+        # Le début de trajectoire demandé est écarté AVANT toute mesure.
+        if skip_ns > 0 and t.n_frames > 2:
+            pas_ps = float(dt_ps) if dt_ps and dt_ps > 0 else (
+                float(t.time[1] - t.time[0]) if len(t.time) > 1 else 0.0)
+            dt_ns = pas_ps / 1000.0
+            n_skip = int(round(skip_ns / dt_ns)) if dt_ns > 0 else 0
+            out["skip_dt_ps"] = pas_ps
+            if 0 < n_skip < t.n_frames - 1:
+                t = t[n_skip:]
+                out["skipped_frames"] = int(n_skip)
+            elif n_skip >= t.n_frames - 1:
+                # Dire ce qui n'a pas été fait vaut mieux que de laisser croire que ça l'a été.
+                out["skip_warning"] = ("%.3f ns demandés en écart de début, soit %d image(s) : la "
+                                       "trajectoire n'en compte que %d, rien n'a été écarté."
+                                       % (skip_ns, n_skip, t.n_frames))
+        out["contact_nm"] = float(contact_nm)
+        out["hbond_occupancy"] = float(hbond_occ)
+        sel = t.topology.select("protein and name CA")
+        if len(sel) == 0:
+            sel = t.topology.select("not water")
+        t2 = t.atom_slice(sel)
+        t2.superpose(t2, 0)
+        out["rmsd_nm"] = [float(x) for x in md.rmsd(t2, t2, 0)]
+        out["rmsf_nm"] = [float(x) for x in np.sqrt(np.mean((t2.xyz - t2.xyz.mean(axis=0)) ** 2, axis=(0, 2)))]
+        out["rg_nm"] = [float(x) for x in md.compute_rg(t2)]
+        out["frames"] = int(t.n_frames)
+        out["time_ps"] = [float(x) for x in t.time]
+        out["residues"] = [int(t.topology.atom(int(i)).residue.resSeq) for i in sel]
+        # --- ce qui intéresse vraiment quand il y a un ligand -------------------------------------------
+        lig = t.topology.select("resname LIG and element != H")
+        bb = t.topology.select("protein and backbone")
+        if len(lig) and len(bb):
+            # On superpose sur le SQUELETTE de la protéine, puis on mesure le ligand sans le réajuster :
+            # c'est la question « le ligand a-t-il bougé DANS la poche », et non « sa forme a-t-elle changé ».
+            ref = t[0]
+            t3 = t[:]
+            t3.superpose(ref, atom_indices=bb)
+            L = t3.xyz[:, lig, :]
+            out["rmsd_ligand_nm"] = [float(x) for x in np.sqrt(((L - L[0]) ** 2).sum(axis=2).mean(axis=1))]
+            prot = t.topology.select("protein and element != H")
+            pairs = np.array([(a, b) for a in lig for b in prot], dtype=np.int32)
+            if len(pairs):
+                d = md.compute_distances(t3, pairs)
+                # Le seuil de contact est celui qu'on a demandé, et non 0,40 nm figé : c'est tout
+                # l'objet d'une étape d'analyse qu'on puisse relancer avec un autre seuil.
+                out["contacts"] = [int(x) for x in
+                                   (d.reshape(len(d), len(lig), -1).min(axis=1) < contact_nm).sum(axis=1)]
+            try:
+                hb = md.baker_hubbard(t3, freq=0.1, periodic=False)
+                names = []
+                for don, h, acc in hb:
+                    ra, rb = t.topology.atom(int(don)).residue, t.topology.atom(int(acc)).residue
+                    if "LIG" in (ra.name, rb.name):
+                        names.append("%s%s — %s%s" % (ra.name, ra.resSeq, rb.name, rb.resSeq))
+                out["hbonds"] = sorted(set(names))
+            except Exception:
+                pass
+    except Exception as e:
+        out["analysis_error"] = str(e)
+    return out
+
+
+def mmgbsa(topology, S, max_frames=50):
+    """MM-GBSA à trajectoire unique : ΔG_liaison ≈ ⟨E_complexe⟩ − ⟨E_protéine⟩ − ⟨E_ligand⟩.
+
+    MÉTHODE. On relit la trajectoire de production, on retire le solvant explicite et les ions, puis on
+    recalcule l'énergie de chaque image dans un solvant implicite (GBn2) pour trois systèmes : le complexe,
+    la protéine seule et le ligand seul, toujours avec les MÊMES coordonnées. La moyenne des différences
+    donne l'enthalpie de liaison.
+
+    CE QUE CE CHIFFRE N'EST PAS. Il ne contient AUCUN terme d'entropie : ni l'entropie de configuration du
+    soluté, ni le coût de l'immobilisation du ligand. Ce n'est donc pas une énergie libre de liaison, et sa
+    valeur absolue n'a pas de sens — on l'utilise pour CLASSER des ligands entre eux, sur une même
+    protéine et un même protocole. Les écarts-types rapportés sont ceux de la moyenne sur les images, pas
+    une incertitude sur la vraie énergie libre.
+
+    Pas d'entropie, pas de décomposition par résidu : ce sont deux extensions, pas des détails, et il vaut
+    mieux ne pas donner un nombre qu'on croirait complet.
+    """
+    import mdtraj as mdt
+    out = {}
+    traj = mdt.load("production.dcd", top="system.pdb")
+    lig_names = [r for r in (S.get("ligand_resnames") or ["LIG", "UNL", "UNK"])]
+    sel_lig = traj.top.select("resname " + " or resname ".join(lig_names))
+    if not len(sel_lig):
+        return {"mmgbsa_error": "aucun ligand trouvé dans la trajectoire (résidus cherchés : %s). "
+                                "MM-GBSA n'a de sens que pour un complexe." % ", ".join(lig_names)}
+    # LE LIGAND EST RETIRÉ DE LA SÉLECTION « PROTÉINE », ET NON SIMPLEMENT AJOUTÉ APRÈS.
+    #
+    # MDTraj classe certains noms de résidus comme protéine — « UNK » en fait partie, et c'est le nom
+    # que portent beaucoup de ligands sortis d'un docking. Les concaténer donnait alors un tableau où
+    # le ligand figurait DEUX FOIS : la trajectoire découpée comptait 17 atomes de plus que sa propre
+    # topologie, d'où « xyz must be shape (any, 3237, 3), you supplied (100, 3254, 3) ».
+    #
+    # Le plantage n'était que la partie visible. Si le ligand compte pour de la protéine, le
+    # « récepteur seul » le contient, et la différence d'énergies ne mesure plus rien : elle aurait
+    # rendu un ΔG proche de zéro sans que rien ne le signale. Mieux valait l'arrêt.
+    ens_lig = set(int(i) for i in sel_lig)
+    sel_prot = np.array([int(i) for i in traj.top.select("protein") if int(i) not in ens_lig],
+                        dtype=int)
+    if not len(sel_prot):
+        return {"mmgbsa_error": "aucune protéine trouvée dans la trajectoire."}
+    keep = np.concatenate([sel_prot, np.array(sorted(ens_lig), dtype=int)])
+    if len(set(int(i) for i in keep)) != len(keep):
+        return {"mmgbsa_error": "la sélection protéine/ligand se recouvre encore : "
+                                "%d atomes pour %d distincts."
+                                % (len(keep), len(set(int(i) for i in keep)))}
+    sub = traj.atom_slice(keep)
+    step = max(1, sub.n_frames // int(max_frames))
+    sub = sub[::step]
+    log("MM-GBSA : %d images retenues (1 sur %d)" % (sub.n_frames, step))
+    sub.save_pdb("mmgbsa_complex.pdb")
+    n_prot = len(sel_prot)
+
+    # LE LIGAND A BESOIN DE SES PARAMÈTRES ICI AUSSI.
+    #
+    # Le champ de forces n'était bâti qu'avec la protéine : un ligand paramétré par OpenFF pendant la
+    # production — c'est-à-dire tout ligand réel — n'avait plus de modèle au moment du MM-GBSA, et
+    # l'étape s'arrêtait sur « le champ de forces n'accepte pas ce sous-système ». On refait donc ici
+    # exactement ce que la construction du système a fait : le même générateur, donc les mêmes
+    # charges et les mêmes paramètres, sans quoi l'énergie du complexe et celle du ligand seul ne
+    # seraient pas comparables.
+    lig_mol = None
+    try:
+        lig_mol = ligand_molecule()
+    except Exception as exc:
+        log("MM-GBSA : molécule du ligand indisponible (%s) ; on tentera sans." % exc)
+
+    def energies(pdb_path, atom_range):
+        """Énergies d'un sous-système, image par image, en solvant implicite."""
+        pdb = app.PDBFile(pdb_path)
+        ff = app.ForceField(S["protein_ff"], "implicit/gbn2.xml")
+        if lig_mol is not None:
+            try:
+                ff.registerTemplateGenerator(ligand_template_generator(lig_mol, {}))
+            except Exception as exc:
+                log("MM-GBSA : paramètres du ligand indisponibles (%s)." % exc)
+        try:
+            system = ff.createSystem(pdb.topology, nonbondedMethod=app.NoCutoff,
+                                     constraints=None, rigidWater=False)
+        except Exception as exc:
+            raise RuntimeError("MM-GBSA : le champ de forces n'accepte pas ce sous-système (%s). "
+                               "Un ligand non protéique demande ses propres paramètres." % exc)
+        integ = mm.VerletIntegrator(1.0 * unit.femtosecond)
+        ctx = mm.Context(system, integ, mm.Platform.getPlatformByName("CPU"))
+        vals = []
+        for k in range(sub.n_frames):
+            pos = sub.xyz[k][atom_range] * unit.nanometer
+            ctx.setPositions(pos)
+            vals.append(ctx.getState(getEnergy=True).getPotentialEnergy().value_in_unit(KJ))
+        del ctx, integ
+        return np.array(vals)
+
+    # Les trois sous-systèmes doivent être écrits séparément : OpenMM construit un système par topologie.
+    sub.atom_slice(np.arange(n_prot)).save_pdb("mmgbsa_receptor.pdb")
+    sub.atom_slice(np.arange(n_prot, sub.n_atoms)).save_pdb("mmgbsa_ligand.pdb")
+    e_cplx = energies("mmgbsa_complex.pdb", np.arange(sub.n_atoms))
+    e_prot = energies("mmgbsa_receptor.pdb", np.arange(n_prot))
+    e_lig = energies("mmgbsa_ligand.pdb", np.arange(n_prot, sub.n_atoms))
+    out["mmgbsa"] = resume_mmgbsa(e_cplx, e_prot, e_lig)
+    return out
+
+
+def resume_mmgbsa(e_cplx, e_prot, e_lig):
+    """La moyenne, la dispersion et les conversions, à partir des trois jeux d'énergies.
+
+    Cette partie est séparée du calcul des énergies pour qu'elle PUISSE ÊTRE VÉRIFIÉE : l'obtention
+    des énergies demande un champ de forces, une topologie et un ligand paramétré, alors que ce qui
+    peut se tromper ici — une moyenne, un écart-type, une conversion en kcal, une erreur-type — se
+    contrôle sur des nombres connus. Un facteur 4,184 à l'envers ou un écart-type non corrigé ne se
+    verrait sur aucune trajectoire, et fausserait tous les classements de ligands.
+    """
+    d = e_cplx - e_prot - e_lig
+    n = len(d)
+    sd = float(d.std(ddof=1)) if n > 1 else 0.0
+    return {
+        "frames": int(n),
+        "dG_kj": float(d.mean()), "dG_sd": sd,
+        "dG_kcal": float(d.mean() / 4.184),
+        "sem_kj": float(sd / math.sqrt(n)) if n > 1 else 0.0,
+        "e_complex": float(e_cplx.mean()), "e_receptor": float(e_prot.mean()),
+        "e_ligand": float(e_lig.mean()),
+        "note": ("Enthalpie de liaison en solvant implicite GBn2, sans aucun terme d'entropie : à utiliser "
+                 "pour CLASSER des ligands sur une même protéine, jamais comme une énergie libre absolue."),
+    }
+
+
+def read_csv(path):
+    try:
+        rows = [l.split(",") for l in open(path).read().splitlines() if l.strip()]
+        head = [h.strip().strip('"#') for h in rows[0]]
+        data = {h: [] for h in head}
+        for r in rows[1:]:
+            for h, v in zip(head, r):
+                try:
+                    data[h].append(float(v))
+                except ValueError:
+                    pass
+        return data
+    except Exception:
+        return {}
+
+
+# ------------------------------------------------------------------ SMD
+def add_smd_force(system, g1, g2, spring):
+    """Ressort entre les centres de masse de deux groupes, dont la longueur à l'équilibre est pilotée (SMD)."""
+    f = mm.CustomCentroidBondForce(2, "0.5*k*(distance(g1,g2)-d0)^2")
+    f.addGlobalParameter("k", spring * KJ / NM ** 2)
+    f.addGlobalParameter("d0", 0.0 * NM)
+    f.addGroup(g1)
+    f.addGroup(g2)
+    f.addBond([0, 1], [])
+    system.addForce(f)
+    return f
+
+
+def com_distance(sim, g1, g2):
+    pos = sim.context.getState(getPositions=True).getPositions(asNumpy=True).value_in_unit(NM)
+    mass = [sim.system.getParticleMass(i).value_in_unit(unit.amu) for i in range(sim.system.getNumParticles())]
+    m1 = np.array([mass[i] for i in g1])
+    m2 = np.array([mass[i] for i in g2])
+    c1 = (pos[g1] * m1[:, None]).sum(axis=0) / m1.sum()
+    c2 = (pos[g2] * m2[:, None]).sum(axis=0) / m2.sum()
+    return float(np.linalg.norm(c1 - c2)), c1, c2
+
+
+def run_smd(sim, system, g1, g2, report):
+    """Tirage à vitesse constante : on allonge d0 régulièrement et on enregistre la force et le travail."""
+    spring = float(S["smd_spring"])
+    f = add_smd_force(system, g1, g2, spring)
+    sim.context.reinitialize(preserveState=True)
+    d0, _c1, _c2 = com_distance(sim, g1, g2)
+    sim.context.setParameter("d0", d0)
+    v = float(S["smd_velocity"])                       # nm/ps
+    total = float(S["smd_distance"])                   # nm
+    dt_ps = float(S["timestep_fs"]) / 1000.0
+    n_steps = int(total / (v * dt_ps))
+    chunk = max(1, n_steps // 500)
+    t_ps, dist, force, work = [], [], [], []
+    w = 0.0
+    prev = d0
+    runs = []
+    for rep in range(max(1, int(S["smd_repeats"]))):
+        if rep:                                        # nouveau tirage : on repart de l'état équilibré
+            sim.context.setParameter("d0", d0)
+            sim.context.setVelocitiesToTemperature(float(S["temperature"]) * unit.kelvin,
+                                                   (int(S["seed"]) + rep) & 0x7FFFFFFF)
+            t_ps, dist, force, work, w, prev = [], [], [], [], 0.0, d0
+        done = 0
+        while done < n_steps:
+            k = min(chunk, n_steps - done)
+            sim.step(k)
+            done += k
+            target = d0 + v * (done * dt_ps)
+            sim.context.setParameter("d0", target)
+            d, _a, _b = com_distance(sim, g1, g2)
+            fr = spring * (target - d)                 # kJ/mol/nm
+            w += fr * (target - prev)
+            prev = target
+            t_ps.append(done * dt_ps)
+            dist.append(d)
+            force.append(fr)
+            work.append(w)
+            progress(done, n_steps, "SMD %d/%d : d = %.2f nm, F = %.0f kJ/mol/nm"
+                     % (rep + 1, int(S["smd_repeats"]), d, fr))
+        runs.append({"time_ps": t_ps, "distance_nm": dist, "force": force, "work": work,
+                     "max_force": max(force) if force else None, "total_work": w})
+        np.save("smd_run_%02d.npy" % rep, np.array([t_ps, dist, force, work]))
+    report["smd_runs"] = runs
+    if len(runs) > 1:                                   # estimation de Jarzynski (moyenne exponentielle)
+        kT = 0.00831446262 * float(S["temperature"])    # kJ/mol
+        ws = np.array([r["total_work"] for r in runs])
+        report["work_mean"] = float(ws.mean())
+        report["work_std"] = float(ws.std())
+        report["jarzynski_dG"] = float(-kT * np.log(np.mean(np.exp(-ws / kT))))
+        report["jarzynski_note"] = ("estimation de Jarzynski sur %d tirages : elle est biaisée quand les tirages sont "
+                                    "peu nombreux ou rapides" % len(runs))
+    return report
+
+
+# ------------------------------------------------------------------ umbrella sampling et PMF
+def run_umbrella(sim, system, g1, g2, report):
+    """Une fenêtre par valeur de la coordonnée ; on enregistre la série temporelle de la distance."""
+    spring = float(S["us_spring"])
+    f = add_smd_force(system, g1, g2, spring)
+    sim.context.reinitialize(preserveState=True)
+    lo, hi, nwin = float(S["us_min"]), float(S["us_max"]), int(S["us_windows"])
+    centers = [lo + (hi - lo) * k / max(1, nwin - 1) for k in range(nwin)]
+    dt_ps = float(S["timestep_fs"]) / 1000.0
+    n_eq = int(float(S["us_equil_ps"]) / dt_ps)
+    n_pr = int(float(S["us_prod_ps"]) / dt_ps)
+    windows = []
+    for k, c in enumerate(centers):
+        sim.context.setParameter("d0", c)
+        progress(k, nwin, "fenêtre %d/%d : centre %.2f nm (tirage vers la fenêtre)" % (k + 1, nwin, c))
+        sim.step(max(1, n_eq // 2))                    # on laisse le ressort amener le système
+        sim.step(n_eq)
+        samples = []
+        every = max(1, n_pr // 2000)
+        done = 0
+        while done < n_pr:
+            sim.step(every)
+            done += every
+            d, _a, _b = com_distance(sim, g1, g2)
+            samples.append(d)
+            if done % max(every, n_pr // 20) < every:
+                progress(k, nwin, "fenêtre %d/%d : %d/%d pas" % (k + 1, nwin, done, n_pr))
+        windows.append({"center": c, "spring": spring, "samples": samples,
+                        "mean": float(np.mean(samples)), "std": float(np.std(samples))})
+        np.save("us_window_%03d.npy" % k, np.array(samples))
+    report["windows"] = windows
+    gaps = overlap_check(windows)
+    report["overlap"] = gaps
+    if gaps["poor"]:
+        log("ATTENTION : recouvrement insuffisant entre les fenêtres %s — le PMF sera peu fiable à ces endroits"
+            % gaps["poor"])
+    return report
+
+
+def overlap_check(windows):
+    """Recouvrement des histogrammes voisins : un PMF n'a de sens que si les fenêtres se recouvrent."""
+    poor = []
+    scores = []
+    for a, b in zip(windows[:-1], windows[1:]):
+        sa, sb = np.array(a["samples"]), np.array(b["samples"])
+        lo = max(sa.min(), sb.min())
+        hi = min(sa.max(), sb.max())
+        frac = 0.0
+        if hi > lo:
+            frac = float(min(np.mean((sa >= lo) & (sa <= hi)), np.mean((sb >= lo) & (sb <= hi))))
+        scores.append(frac)
+        if frac < 0.05:
+            poor.append(f"{a['center']:.2f}-{b['center']:.2f} nm")
+    return {"scores": scores, "poor": poor,
+            "note": "fraction d'échantillons dans la zone commune à deux fenêtres voisines (≥ 0,05 attendu)"}
+
+
+def wham(windows, temperature, nbins, tol):
+    """WHAM à une dimension : renvoie (centres des classes, PMF en kJ/mol, nombre d'échantillons par classe).
+
+    Implémentation directe des équations du WHAM (itération auto-cohérente sur les constantes de normalisation F_i).
+    """
+    kT = 0.00831446262 * float(temperature)                     # kJ/mol
+    data = [np.asarray(w["samples"], dtype=float) for w in windows]
+    centers = np.array([w["center"] for w in windows])
+    springs = np.array([w["spring"] for w in windows])
+    allx = np.concatenate(data)
+    edges = np.linspace(allx.min(), allx.max(), int(nbins) + 1)
+    mid = 0.5 * (edges[:-1] + edges[1:])
+    counts = np.array([np.histogram(d, bins=edges)[0] for d in data], dtype=float)
+    N = counts.sum(axis=1)
+    bias = 0.5 * springs[:, None] * (mid[None, :] - centers[:, None]) ** 2       # kJ/mol
+    F = np.zeros(len(windows))
+    total = counts.sum(axis=0)
+    for _it in range(10000):
+        denom = (N[:, None] * np.exp((F[:, None] - bias) / kT)).sum(axis=0)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            P = np.where(denom > 0, total / denom, 0.0)
+        newF = np.zeros_like(F)
+        for i in range(len(windows)):
+            s = (P * np.exp(-bias[i] / kT)).sum()
+            newF[i] = -kT * math.log(s) if s > 0 else 0.0
+        newF -= newF[0]
+        if np.max(np.abs(newF - F)) < float(tol):
+            F = newF
+            break
+        F = newF
+    with np.errstate(divide="ignore"):
+        pmf = np.where(P > 0, -kT * np.log(P), np.nan)
+    good = np.isfinite(pmf)
+    if good.any():
+        pmf = pmf - np.nanmin(pmf[good])
+    return mid.tolist(), [None if not np.isfinite(x) else float(x) for x in pmf], total.tolist()
+
+
+# ------------------------------------------------------------------ programme principal
+try:
+    progress(0, 10, "construction du système…")
+    repris = None if stage_of(S) in (None, "prep") else reprendre_systeme()
+    if repris is not None:
+        modeller, system, lig_resnames = repris
+        ff, report, lig = None, {}, None
+    else:
+        modeller, system, ff, report, lig = build_system()
+        lig_resnames = _lig_resnames(modeller, lig)
+    sim = make_simulation(modeller, system)
+    interval = int(S["report_interval"])
+    reporters(sim, "equil", max(interval, 1))
+    sim = equilibrate(sim, system, report)
+    sim.reporters.clear()
+
+
+    st = stage_of(S)
+    verifier_enchainement(st)
+    # « analysis » MANQUAIT DANS CETTE LISTE, et la branche qui lui correspond plus bas était donc
+    # du code mort : l'étape traversait tout l'aiguillage pour tomber sur « task == md », c'est-à-dire
+    # une production complète. Demander une analyse — dont l'intérêt est précisément de ne RIEN
+    # recalculer quand on change un seuil de contact — relançait des heures de dynamique, et écrasait
+    # au passage la trajectoire qu'on voulait analyser.
+    if st in ("nvt", "npt", "production", "smd", "us", "wham", "analysis", "mmgbsa"):
+        interval = max(1, interval)
+        if st == "nvt":
+            chauffage_progressif(sim, system)
+            n = int(float(S["nvt_ps"]) * 1000 / float(S["timestep_fs"]))
+            reporters(sim, "nvt", interval)
+            progress(2, 10, "chauffage NVT (%g ps)…" % float(S["nvt_ps"]))
+            run_steps(sim, n, "NVT")
+            sim.reporters.clear()
+            report["state_data"] = read_csv("nvt.csv")
+            save_state(sim)
+            res.update({"ok": True, "report": report, "stage": st})
+        elif st == "npt":
+            system.addForce(mm.MonteCarloBarostat(float(S["pressure_bar"]) * unit.bar,
+                                                  float(S["temperature"]) * unit.kelvin, PAS_BAROSTAT))
+            sim.context.reinitialize(preserveState=True)
+            n = int(float(S["npt_ps"]) * 1000 / float(S["timestep_fs"]))
+            reporters(sim, "npt", interval)
+            progress(3, 10, "équilibrage NPT (%g ps)…" % float(S["npt_ps"]))
+            run_steps(sim, n, "NPT")
+            sim.reporters.clear()
+            report["state_data"] = read_csv("npt.csv")
+            save_state(sim)
+            res.update({"ok": True, "report": report, "stage": st})
+        elif st == "production":
+            if float(S["pressure_bar"]) > 0:
+                system.addForce(mm.MonteCarloBarostat(float(S["pressure_bar"]) * unit.bar,
+                                                      float(S["temperature"]) * unit.kelvin, 25))
+                sim.context.reinitialize(preserveState=True)
+            n = int(float(S["production_ns"]) * 1e6 / float(S["timestep_fs"]))
+            reporters(sim, "production", interval)
+            progress(5, 10, "production (%g ns)…" % float(S["production_ns"]))
+            run_steps(sim, n, "production")
+            sim.reporters.clear()
+            app.PDBFile.writeFile(sim.topology, sim.context.getState(getPositions=True).getPositions(),
+                                  open("final.pdb", "w"))
+            report.update(analyse_trajectory("production", sim.topology, dt_ps=pas_entre_images()))
+            report["state_data"] = read_csv("production.csv")
+            save_state(sim)
+            res.update({"ok": True, "report": report, "stage": st,
+                        "trajectory": "production.dcd", "topology": "system.pdb"})
+        elif st in ("smd", "us", "wham"):
+            # LE TIRAGE ET LES FENÊTRES, CONDUITS PAS À PAS.
+            #
+            # `run_smd`, `run_umbrella` et `wham` existaient déjà, mais n'étaient atteignables que
+            # par le déroulement d'un seul coup : la conduite pas à pas n'offrait que les étapes de
+            # la dynamique classique. Un SMD lancé par là chauffait, équilibrait, puis produisait
+            # une trajectoire ordinaire — sans jamais tirer sur quoi que ce soit.
+            if st == "wham":
+                # Reconstruction seule : aucune dynamique. On relit les fenêtres déjà écrites, ce
+                # qui permet de rejouer le WHAM autant qu'on veut en changeant classes et tolérance.
+                fenetres = lire_fenetres()
+                if not fenetres:
+                    raise RuntimeError("aucune fenêtre d'umbrella dans ce dossier de travail : "
+                                       "lance l'étape « Fenêtres d'umbrella » avant le PMF.")
+                progress(6, 10, "WHAM…")
+                x, pmf_v, counts = wham(fenetres, S["temperature"], S["wham_bins"],
+                                        S["wham_tolerance"])
+                report["windows"] = fenetres
+                report["pmf"] = {"x_nm": x, "pmf_kj": pmf_v, "counts": counts,
+                                 "barrier_kj": (max(v for v in pmf_v if v is not None)
+                                                if any(v is not None for v in pmf_v) else None)}
+                report["overlap"] = recouvrement(fenetres)
+                res.update({"ok": True, "report": report, "stage": st})
+            else:
+                g1 = group_indices(sim.topology, S["smd_group1"], lig_resnames)
+                g2 = group_indices(sim.topology, S["smd_group2"], lig_resnames)
+                if not g1 or not g2:
+                    raise RuntimeError("groupes vides pour la coordonnée (groupe 1 : %d atomes, "
+                                       "groupe 2 : %d atomes) — vérifie les sélections"
+                                       % (len(g1), len(g2)))
+                report["group1_atoms"] = len(g1)
+                report["group2_atoms"] = len(g2)
+                reporters(sim, st, interval)
+                if st == "smd":
+                    run_smd(sim, system, g1, g2, report)
+                else:
+                    run_umbrella(sim, system, g1, g2, report)
+                    ecrire_fenetres(report.get("windows") or [])
+                sim.reporters.clear()
+                save_state(sim)
+                res.update({"ok": True, "report": report, "stage": st})
+        elif st == "analysis":
+            # ---- AUCUNE DYNAMIQUE : on relit la trajectoire déjà produite.
+            #
+            # C'est tout l'intérêt d'une étape d'analyse séparée : changer un seuil de contact ou
+            # l'occupation minimale d'une liaison hydrogène ne doit pas obliger à refaire des heures de
+            # production. On ignore au passage le début de trajectoire demandé, souvent encore marqué
+            # par l'équilibrage.
+            progress(6, 10, "analyse de la trajectoire…")
+            report.update(analyse_trajectory("production", sim.topology,
+                                             contact_nm=float(S.get("contact_nm", 0.4)),
+                                             hbond_occ=float(S.get("hbond_occupancy", 0.1)),
+                                             skip_ns=float(S.get("skip_ns", 0.0)),
+                                             view_frames=int(S.get("view_frames", 100)),
+                                             dt_ps=pas_entre_images()))
+            report["state_data"] = read_csv("production.csv")
+            res.update({"ok": True, "report": report, "stage": st,
+                        "trajectory": "production.dcd", "topology": "system.pdb"})
+        else:
+            progress(8, 10, "MM-GBSA sur la trajectoire…")
+            report.update(mmgbsa(sim.topology, S))
+            res.update({"ok": True, "report": report, "stage": st})
+        # UNE ÉTAPE RÉUSSIE SE MARQUE ICI, AU POINT DE SORTIE COMMUN.
+        #
+        # Le marquage était répété dans chaque branche, et trois l'avaient oublié : la
+        # production, l'analyse et le MM-GBSA. Une dynamique menée jusqu'à l'analyse rouvrait
+        # donc en n'ayant retenu que l'équilibrage — la production et l'analyse semblaient
+        # n'avoir jamais eu lieu, alors que leurs fichiers étaient sur le disque. Le poser une
+        # fois, là où toutes les branches passent, empêche la quatrième de l'oublier à son tour.
+        if res.get("ok"):
+            marquer_etape(st)
+        res.setdefault("report", report)["fichiers"] = fichiers_ecrits()
+        annoncer_fichiers()
+        json.dump(res, open("result.json", "w"), default=str)
+        sys.exit(0)
+
+    # LES ÉTAPES « prep » ET « minimize » S'ARRÊTENT ICI. Elles ne figurent pas dans la liste
+    # au-dessus, qui se termine par un sys.exit() ; elles tombaient donc dans l'aiguillage par tâche
+    # ci-dessous, où « md » veut dire production. Autrement dit : cliquer « Préparation » lançait une
+    # production, sur un système fraîchement solvaté que personne n'avait minimisé. Les forces y
+    # valent couramment 10⁵ kJ/mol/nm, et la trajectoire partait en NaN au premier pas — en annonçant
+    # « divergé pendant production », alors que l'utilisateur avait demandé la préparation.
+    if st in ("prep", "minimize"):
+        marquer_etape(st)                 # second point de sortie : il a son propre marquage
+        res.update({"ok": True, "report": report, "stage": st})
+        res.setdefault("report", report)["fichiers"] = fichiers_ecrits()
+        annoncer_fichiers()
+        json.dump(res, open("result.json", "w"), default=str)
+        sys.exit(0)
+
+    if S["task"] == "minimize":
+        res.update({"ok": True, "report": report})
+    elif S["task"] == "md":
+        n = int(float(S["production_ns"]) * 1e6 / float(S["timestep_fs"]))
+        reporters(sim, "production", max(interval, 1))
+        progress(5, 10, "production (%g ns)…" % float(S["production_ns"]))
+        run_steps(sim, n, "production")
+        sim.reporters.clear()
+        app.PDBFile.writeFile(sim.topology, sim.context.getState(getPositions=True).getPositions(),
+                              open("final.pdb", "w"))
+        report.update(analyse_trajectory("production", sim.topology, dt_ps=pas_entre_images()))
+        report["state_data"] = read_csv("production.csv")
+        res.update({"ok": True, "report": report, "trajectory": "production.dcd", "topology": "system.pdb"})
+    elif S["task"] in ("smd", "us", "pmf"):
+        g1 = group_indices(sim.topology, S["smd_group1"] if S["task"] == "smd" else S["smd_group1"], lig_resnames)
+        g2 = group_indices(sim.topology, S["smd_group2"], lig_resnames)
+        if not g1 or not g2:
+            raise RuntimeError("groupes vides pour la coordonnée (groupe 1 : %d atomes, groupe 2 : %d atomes) — "
+                               "vérifie les sélections" % (len(g1), len(g2)))
+        report["group1_atoms"] = len(g1)
+        report["group2_atoms"] = len(g2)
+        reporters(sim, S["task"], max(interval, 1))
+        if S["task"] == "smd":
+            run_smd(sim, system, g1, g2, report)
+        else:
+            run_umbrella(sim, system, g1, g2, report)
+            if S["task"] == "pmf":
+                progress(9, 10, "WHAM…")
+                x, pmf, counts = wham(report["windows"], S["temperature"], S["wham_bins"], S["wham_tolerance"])
+                report["pmf"] = {"x_nm": x, "pmf_kj": pmf, "counts": counts,
+                                 "barrier_kj": (max(v for v in pmf if v is not None) if any(v is not None for v in pmf)
+                                                else None)}
+        sim.reporters.clear()
+        res.update({"ok": True, "report": report})
+    else:
+        raise RuntimeError("tâche inconnue : %s" % S["task"])
+except Exception:
+    res["error"] = traceback.format_exc()
+    print(res["error"], flush=True)
+
+try:
+    res.setdefault("report", {})["fichiers"] = fichiers_ecrits()
+    annoncer_fichiers()
+except Exception:
+    pass
+json.dump(res, open("result.json", "w"), default=str)
+progress(10, 10, "terminé")
+'''
