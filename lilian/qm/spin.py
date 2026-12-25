@@ -100,9 +100,17 @@ def guess(elements: Sequence[str], charge: int = 0, radicals: int = 0,
     if radicals > 0:
         m = radicals + 1
         if (m - 1) % 2 == ne % 2:                    # cohérent avec la parité des électrons
-            return Spin(m, f"{radicals} électron(s) célibataire(s) dessiné(s) : multiplicité {m}", True)
-        return Spin(parity_mult, f"{radicals} électron(s) célibataire(s) dessiné(s), mais incompatible avec "
-                                 f"{ne} électrons : multiplicité {parity_mult} retenue", False)
+            # GABARIT TRADUIT PUIS FORMATÉ, et non l'inverse.
+            #
+            # Une f-string est assemblée avant toute traduction : la phrase qui en sort est unique
+            # (le nombre change) et ne figure dans aucune table, si bien qu'elle traversait en
+            # français jusque dans l'interface anglaise. On traduit le gabarit, puis on y met les
+            # valeurs.
+            return Spin(m, _tr("%d électron(s) célibataire(s) dessiné(s) : multiplicité %d")
+                        % (radicals, m), True)
+        return Spin(parity_mult,
+                    _tr("%d électron(s) célibataire(s) dessiné(s), mais incompatible avec %d "
+                        "électrons : multiplicité %d retenue") % (radicals, ne, parity_mult), False)
 
     key = _formula_key(elements)
     if key in SPECIAL:
@@ -116,14 +124,17 @@ def guess(elements: Sequence[str], charge: int = 0, radicals: int = 0,
         if ox is not None and (met, ox) in D_CONFIG:
             nd, m = D_CONFIG[(met, ox)]
             if (m - 1) % 2 == ne % 2:
-                return Spin(m, f"{met}({'I' * 0}{ox}+) : configuration d{nd}, état haut spin usuel -> multiplicité {m}. "
-                               f"À vérifier : champ des ligands et état de spin réel", False)
-        return Spin(parity_mult, f"métal de transition ({', '.join(metals)}) : multiplicité {parity_mult} par parité des "
-                                 f"électrons, mais l'état de spin dépend des ligands — vérifie-la dans Extras", False)
+                return Spin(m, _tr("%s(%d+) : configuration d%d, état haut spin usuel -> "
+                                   "multiplicité %d. À vérifier : champ des ligands et état de "
+                                   "spin réel") % (met, ox, nd, m), False)
+        return Spin(parity_mult,
+                    _tr("métal de transition (%s) : multiplicité %d par parité des électrons, mais "
+                        "l'état de spin dépend des ligands — vérifie-la dans Extras")
+                    % (", ".join(metals), parity_mult), False)
 
     if ne % 2 == 0:
-        return Spin(1, f"{ne} électrons (nombre pair), aucun radical : singulet", True)
-    return Spin(2, f"{ne} électrons (nombre impair) : doublet", True)
+        return Spin(1, _tr("%d électrons (nombre pair), aucun radical : singulet") % ne, True)
+    return Spin(2, _tr("%d électrons (nombre impair) : doublet") % ne, True)
 
 
 def fragments(m) -> List[List[int]]:

@@ -17,6 +17,11 @@ score Vina standard du même complexe, pour qu'on voie ce que le terme a changé
 """
 from typing import Dict, List, Optional
 
+def _tr(s):
+    """Traduit un gabarit AVANT que les valeurs n'y entrent."""
+    from lilian.traduction import tr_texte
+    return tr_texte(s) if s else s
+
 # Poids imprimés par smina pour sa fonction « vina » (AutoDock Vina 1.1)
 VINA_TERMS: List[str] = [
     "-0.035579 gauss(o=0,_w=0.5,_c=8)",
@@ -91,10 +96,10 @@ def describe(base: str, metal: Optional[Dict]) -> str:
     """Phrase affichée dans l'interface et reprise dans le Mat & Meth."""
     name = "Vinardo" if base == "vinardo" else "Vina"
     if not metal:
-        return f"fonction de score {name} standard (telle que smina la fournit)"
+        return _tr("fonction de score %s standard (telle que smina la fournit)") % name
     o = dict(DEFAULT_METAL)
     o.update({k: v for k, v in metal.items() if v is not None})
-    return (f"fonction {name} + terme de coordination métallique de Lilian "
-            f"({o['weight']:g} kcal/mol par contact idéal, maximum à "
-            f"{2.9 + float(o['offset']):.2f} Å entre le métal et un donneur N/O/S, largeur {o['width']:g} Å). "
-            f"Ce poids est un choix de Lilian, pas un paramètre publié : le score Vina standard est donné à côté.")
+    return _tr("fonction %s + terme de coordination métallique de Lilian (%g kcal/mol par contact "
+               "idéal, maximum à %.2f Å entre le métal et un donneur N/O/S, largeur %g Å). Ce poids "
+               "est un choix de Lilian, pas un paramètre publié : le score Vina standard est donné "
+               "à côté.") % (name, o["weight"], 2.9 + float(o["offset"]), o["width"])

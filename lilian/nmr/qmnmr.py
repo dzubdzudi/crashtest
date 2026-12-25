@@ -290,7 +290,7 @@ def run_nmr(m, workdir: Path, s: NmrSettings, log: Callable[[str], None] = lambd
             frac = min(0.95, 0.1 + 0.8 * min(1.0, _stage["step"] / 25.0))
             progress(_base + _span * frac, "conformère %d/%d : %s" % (_k + 1, len(geoms), _stage["txt"]))
 
-        progress(base, f"conformère {k + 1}/{len(geoms)} : démarrage…")
+        progress(base, _tr("conformère %d/%d : démarrage…") % (k + 1, len(geoms)))
         task = "nmr_opt" if s.optimize else "nmr"
         r = _run(workdir / f"conf_{k:02d}", els, g.tolist(), s, task, relay, cancel, holder)
         if not r.get("ok") and _looks_like_memory(r.get("error")):

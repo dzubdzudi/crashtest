@@ -9,6 +9,11 @@ import numpy as np
 from lilian.dock.worker_src import WORKER
 from lilian.engines import manager
 
+def _tr(s):
+    """Traduit un gabarit AVANT que les valeurs n'y entrent."""
+    from lilian.traduction import tr_texte
+    return tr_texte(s) if s else s
+
 DEFAULTS = {"exhaustiveness": 8, "n_poses": 9, "box": 20.0, "ph": 7.4, "keep_water": False, "metals": ["ALL"], "chains": [],
             "ligand_resn": "", "scoring": "vina", "energy_range": 3, "center": None, "seed": 0, "cpu": 4,
             # « dock poussé » : ce qu'on garde de la structure d'origine
@@ -76,7 +81,8 @@ def run(workdir: Path, job: Dict, log: Callable[[str], None], cancel: Optional[C
     env = manager.child_env({"OMP_NUM_THREADS": str(job["options"]["cpu"])})
     code = manager.run_stream([str(py), "worker.py"], log, cwd=str(workdir), env=env, cancel=cancel, holder=holder)
     if not rf.exists():
-        return {"ok": False, "error": f"Le docking n'a rien produit (code {code}). Voir le journal."}
+        return {"ok": False,
+                "error": _tr("Le docking n'a rien produit (code %s). Voir le journal.") % code}
     out = json.loads(rf.read_text(encoding="utf-8"))
     # Empreinte du ligand réellement docké, remontée au niveau du résultat : c'est elle que porte le code de
     # reproductibilité, et elle atteste qu'un calcul relancé part bien de la même molécule.

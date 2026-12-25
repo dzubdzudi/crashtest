@@ -316,6 +316,44 @@ INSPIRED: List[Tuple[str, str]] = [
 # ----------------------------------------------------------------------------- journal des versions
 CHANGELOG: List[Release] = [
     Release(
+        "0.60.0", "2026-12-25",
+        "Rouvrir un calcul après enregistrement, un nom de résultat qui tient, et l'anglais "
+        "jusque dans les messages construits pendant le calcul",
+        fixed=[
+            "<b>Rouvrir un calcul après enregistrement ne marchait plus du tout.</b> Le dossier "
+            "d'un résultat est noté en relatif — « runs/… » — et seul le projet sait à quoi : au "
+            "dossier « &lt;projet&gt;.lilian.files/ ». La relecture le résolvait avec un simple "
+            "chemin, c'est-à-dire relativement au répertoire courant du programme : il n'existait "
+            "donc jamais, et la réponse était invariablement « le dossier de ce calcul est "
+            "introuvable », alors qu'il était là, à côté du projet. La question passe désormais par "
+            "le projet — ce qui rend aussi utiles, enfin, les fichiers rangés dans le .lilian : "
+            "c'est lui qui reconstitue le dossier quand il manque.",
+            "<b>Un résultat renommé reprenait le nom du moteur.</b> Chaque étape qui se termine "
+            "réinscrit son résultat sur le même dossier, et le titre suivait la dernière étape : "
+            "« ESP du cation » redevenait « xtb2 OPTFREQ » à l'étape suivante, sans un mot. Le "
+            "reste — paramètres, résumé, code, dossier — continue d'être mis à jour : c'est le "
+            "propre d'une étape suivante. Seul le nom appartient à celui qui l'a écrit.",
+            "<b>L'anglais, jusque dans les messages construits pendant le calcul.</b> L'enrobage à "
+            "la source empêche de POSER un texte français — mais seulement s'il figure dans une "
+            "table, au caractère près. Un gabarit formaté avant d'être traduit n'y figure jamais : "
+            "« environ 50 s restantes » est unique à chaque seconde. C'est ce qui laissait du "
+            "français dans le dock QTAIM/MM, le journal des moteurs et le diagnostic des surfaces. "
+            "Cent seize gabarits ont été traduits ou réécrits, les vingt-sept libellés français de "
+            "la barre de menus corrigés, et le rapport HTML de dynamique passé en anglais.",
+            "<b>MM-GBSA échouait après des heures, sans dire quoi fournir.</b> Le message — en "
+            "français — disait qu'« un ligand non protéique demande ses propres paramètres », sans "
+            "nommer le résidu ni la marche à suivre. Il est maintenant en anglais, nomme ce qui "
+            "manque et indique de fournir le ligand en SDF ; et l'avertissement tombe dès la "
+            "préparation, pendant qu'il est encore temps.",
+        ],
+        changed=[
+            "<b>Le diagnostic du rendu des surfaces est passé dans les réglages.</b> Il était rangé "
+            "dans les outils de la vue 3D, où l'on vient pour dessiner et mesurer. On l'ouvre "
+            "pourtant quand on se demande pourquoi l'affichage rame : c'est une question de "
+            "configuration de la machine.",
+        ],
+    ),
+    Release(
         "0.59.1", "2026-12-25",
         "Trois défauts que seule une compilation Windows pouvait révéler, et une trajectoire qui "
         "ne disparaît plus en silence",

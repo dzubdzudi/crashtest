@@ -45,7 +45,7 @@ function chart(box,cfg){
   '<span style="color:'+C[i%3]+'">■</span> '+s.name).join(' &nbsp; ')+'</div>';
  const W=Math.max(320,box.clientWidth-20),H=230,m={l:52,r:10,t:8,b:32};
  let xs=[],ys=[];cfg.series.forEach(s=>{xs=xs.concat(s.x);ys=ys.concat(s.y)});
- if(!xs.length){box.innerHTML+='<div class="note">Pas de données.</div>';return;}
+ if(!xs.length){box.innerHTML+='<div class="note">No data.</div>';return;}
  const x0=Math.min(...xs),x1=Math.max(...xs)||x0+1;
  let y0=Math.min(...ys),y1=Math.max(...ys);if(y1===y0)y1=y0+1;const pad=(y1-y0)*0.08;y0-=pad;y1+=pad;
  const sx=v=>m.l+(v-x0)/((x1-x0)||1)*(W-m.l-m.r),sy=v=>H-m.b-(v-y0)/((y1-y0)||1)*(H-m.t-m.b);
@@ -121,74 +121,74 @@ def build(res: Dict, params: Dict, out_path) -> str:
     cards = []
     if sl:
         cards.append(_card("Écart quadratique du ligand", "%.2f ± %.2f Å" % (sl["mean"], sl["sd"]),
-                           "maximum %.2f Å · seconde moitié %.2f Å" % (sl["max"], sl["second_half"])))
+                           "maximum %.2f A \u00b7 second half %.2f A" % (sl["max"], sl["second_half"])))
     if sp:
-        cards.append(_card("Écart quadratique de la protéine", "%.2f ± %.2f Å" % (sp["mean"], sp["sd"]),
+        cards.append(_card("Protein RMSD", "%.2f ± %.2f Å" % (sp["mean"], sp["sd"]),
                            "maximum %.2f Å" % sp["max"]))
     if sc:
-        cards.append(_card("Contacts ligand–protéine", "%.1f ± %.1f" % (sc["mean"], sc["sd"]),
-                           "atomes lourds à moins de 4,0 Å"))
-    cards.append(_card("Durée analysée", "%.3f ns" % (t_ns[-1] if t_ns else 0.0),
-                       "%d images enregistrées" % len(t_ns)))
+        cards.append(_card("Ligand-protein contacts", "%.1f ± %.1f" % (sc["mean"], sc["sd"]),
+                           "heavy atoms within 4.0 A"))
+    cards.append(_card("Analysed duration", "%.3f ns" % (t_ns[-1] if t_ns else 0.0),
+                       "%d frames saved" % len(t_ns)))
 
     charts = []
     if t_ns and (prot or lig):
         series = []
         if prot:
-            series.append({"name": "Protéine (squelette)", "x": t_ns, "y": prot})
+            series.append({"name": "Protein (backbone)", "x": t_ns, "y": prot})
         if lig:
-            series.append({"name": "Ligand (ajusté sur la protéine)", "x": t_ns, "y": lig})
+            series.append({"name": "Ligand (fitted on the protein)", "x": t_ns, "y": lig})
         charts.append({"title": "Écart quadratique au cours du temps", "xlabel": "Temps (ns)",
                        "ylabel": "Écart (Å)", "xname": "t =", "unit": " Å", "series": series})
     if t_ns and contacts:
-        charts.append({"title": "Contacts ligand–protéine", "xlabel": "Temps (ns)",
+        charts.append({"title": "Ligand-protein contacts", "xlabel": "Temps (ns)",
                        "ylabel": "Nombre d'atomes", "xname": "t =", "yd": 0,
                        "series": [{"name": "Contacts", "x": t_ns, "y": [float(x) for x in contacts]}]})
     if rmsf:
-        charts.append({"title": "Fluctuation par résidu (RMSF)", "xlabel": "Résidu", "ylabel": "RMSF (Å)",
-                       "xname": "résidu", "xd": 0, "unit": " Å",
+        charts.append({"title": "Per-residue fluctuation (RMSF)", "xlabel": "Residue", "ylabel": "RMSF (Å)",
+                       "xname": "residue", "xd": 0, "unit": " Å",
                        "series": [{"name": "Cα", "x": [float(x) for x in resid], "y": rmsf}]})
     if t_ns and rg:
         charts.append({"title": "Rayon de giration", "xlabel": "Temps (ns)", "ylabel": "Rg (Å)",
                        "xname": "t =", "unit": " Å", "series": [{"name": "Rg", "x": t_ns, "y": rg}]})
 
     hb = res.get("hbonds") or []
-    hb_txt = ("Liaisons hydrogène ligand–protéine présentes dans au moins 10 % des images : " + " ; ".join(hb)
-              if hb else "Aucune liaison hydrogène ligand–protéine au-dessus du seuil d'occupation.")
+    hb_txt = ("Ligand-protein hydrogen bonds present in at least 10 % of the frames: " + " ; ".join(hb)
+              if hb else "No ligand-protein hydrogen bond above the occupancy threshold.")
 
-    rows = [("Durée de production", "%g ns" % params.get("production_ns", 0)),
-            ("Pas d'intégration", "%g fs" % params.get("timestep_fs", 0)),
-            ("Température", "%g K" % params.get("temperature", 0)),
+    rows = [("Production duration", "%g ns" % params.get("production_ns", 0)),
+            ("Integration time step", "%g fs" % params.get("timestep_fs", 0)),
+            ("Temperature", "%g K" % params.get("temperature", 0)),
             ("Champ de forces", str(params.get("protein_ff", ""))),
-            ("Modèle d'eau", str(params.get("water_model", ""))),
+            ("Water model", str(params.get("water_model", ""))),
             ("Champ de forces du ligand", str(params.get("ligand_ff", "")) or "—"),
-            ("Forme de la boîte", str(params.get("box_shape", ""))),
+            ("Box shape", str(params.get("box_shape", ""))),
             ("Marge de solvatation", "%g nm" % params.get("box_padding", 0)),
             ("Force ionique", "%g mol/L" % params.get("ion_concentration", 0)),
-            ("Graine aléatoire", str(params.get("seed", "")))]
+            ("Random seed", str(params.get("seed", "")))]
     table = "".join("<tr><td>%s</td><td>%s</td></tr>" % (_html.escape(a), _html.escape(b)) for a, b in rows)
 
     method = (
-        "Écart quadratique : chaque image est superposée sur la première en ajustant le squelette de la "
-        "protéine. Le ligand n'est PAS réajusté ensuite : la valeur indiquée répond donc à « le ligand "
-        "a-t-il bougé dans la poche », et non à « sa forme a-t-elle changé ». Contacts : atomes lourds de la "
-        "protéine à moins de 4,0 Å d'un atome lourd du ligand. RMSF : fluctuation de chaque Cα autour de sa "
-        "position moyenne, sur toute la production. Les liaisons hydrogène sont détectées par le critère de "
+        "RMSD: each frame is superposed on the first one by fitting the protein backbone. The ligand is "
+        "NOT fitted again afterwards, so the reported value answers \u201chas the ligand moved inside "
+        "the pocket\u201d, not \u201chas its shape changed\u201d. Contacts: protein heavy atoms within "
+        "4.0 A of a ligand heavy atom. RMSF: fluctuation of each C-alpha around its mean position, "
+        "over the whole production. Hydrogen bonds are detected with the criterion of "
         "Baker–Hubbard, avec un seuil d'occupation de 10 % des images.")
 
     data = json.dumps({"charts": charts}, ensure_ascii=False)
     sub = ("%s · %s / %s · %s" % (res.get("system_note", ""), params.get("protein_ff", ""),
                                   params.get("water_model", ""), res.get("generated", "")))
     doc = (
-        "<!DOCTYPE html><html lang='fr'><head><meta charset='utf-8'>"
+        "<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'>"
         "<meta name='viewport' content='width=device-width, initial-scale=1'>"
-        "<title>Rapport de dynamique moléculaire</title><style>%s</style></head><body>"
-        "<h1>Rapport de dynamique moléculaire</h1><div class='sub'>%s</div>"
+        "<title>Molecular dynamics report</title><style>%s</style></head><body>"
+        "<h1>Molecular dynamics report</h1><div class='sub'>%s</div>"
         "<div class='cards'>%s</div><div class='note'>%s</div>"
-        "<h2>Courbes <span class='note'>(survoler pour lire les valeurs image par image)</span></h2>"
+        "<h2>Courbes <span class='note'>(hover to read the values frame by frame)</span></h2>"
         "<div class='grid' id='charts'></div>"
-        "<h2>Réglages</h2><table>%s</table>"
-        "<h2>Méthode</h2><div class='note'>%s</div>"
+        "<h2>Settings</h2><table>%s</table>"
+        "<h2>Method</h2><div class='note'>%s</div>"
         "<script id='data' type='application/json'>%s</script><script>%s</script></body></html>"
         % (CSS, _html.escape(sub), "".join(cards), _html.escape(hb_txt), table, _html.escape(method), data, JS))
     Path(out_path).write_text(doc, encoding="utf-8")

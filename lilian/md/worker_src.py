@@ -365,6 +365,17 @@ def build_system():
             + ", ".join(sorted(set(d["nom"] for d in detail))[:20]))
         report["unmatched_residues"] = sorted(set(d["nom"] for d in detail))
         report["residus_sans_modele"] = detail
+        # LE DIRE MAINTENANT, PAS APRÈS LA SIMULATION.
+        #
+        # MM-GBSA découpe le système en trois sous-systèmes et les reconstruit un par un ; un
+        # résidu non paramétré y fait échouer la construction. L'échec survenait donc à la toute
+        # dernière étape, après des heures de dynamique déjà calculées — alors que tout était
+        # connu dès la préparation. On avertit ici, pendant qu'il est encore temps de fournir le
+        # fichier du ligand.
+        if not (S.get("ligand_sdf") or ""):
+            log("attention : sans fichier de ligand, l'étape MM-GBSA échouera sur ces résidus — "
+                "fournissez le ligand en SDF dans la préparation si vous comptez la lancer")
+            report["mmgbsa_impossible"] = sorted(set(d["nom"] for d in detail))
     progress(4, 10, "solvatation (boîte + ions)… c'est l'étape la plus longue de la préparation")
     kw = dict(model=S["water_model"] if S["water_model"] in ("tip3p", "tip4pew", "spce") else "tip3p",
               padding=float(S["box_padding"]) * NM,
@@ -1442,12 +1453,24 @@ def mmgbsa(topology, S, max_frames=50):
                 ff.registerTemplateGenerator(ligand_template_generator(lig_mol, {}))
             except Exception as exc:
                 log("MM-GBSA : paramètres du ligand indisponibles (%s)." % exc)
+        elif S.get("task") == "md":
+            log("MM-GBSA : aucun fichier de ligand fourni pour ce calcul.")
         try:
             system = ff.createSystem(pdb.topology, nonbondedMethod=app.NoCutoff,
                                      constraints=None, rigidWater=False)
         except Exception as exc:
-            raise RuntimeError("MM-GBSA : le champ de forces n'accepte pas ce sous-système (%s). "
-                               "Un ligand non protéique demande ses propres paramètres." % exc)
+            # MESSAGE EN ANGLAIS ET ACTIONNABLE.
+            #
+            # Le texte d'une exception traverse le journal tel quel : Python l'imprime lui-même, il
+            # n'emprunte pas l'entonnoir traduit. Écrit en français, il restait français au milieu
+            # d'une interface anglaise. Et il disait seulement qu'un ligand « demande ses propres
+            # paramètres », sans dire lequel ni comment les fournir.
+            manque = "" if lig_mol is not None else (
+                " No ligand structure file was supplied for this run, so the force field has no "
+                "parameters for the non-protein residue: provide the ligand as an SDF file in the "
+                "MD setup (Ligand (SDF)) and run the MM-GBSA stage again.")
+            raise RuntimeError(
+                "MM-GBSA: the force field cannot build this subsystem (%s).%s" % (exc, manque))
         integ = mm.VerletIntegrator(1.0 * unit.femtosecond)
         ctx = mm.Context(system, integ, mm.Platform.getPlatformByName("CPU"))
         vals = []

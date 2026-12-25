@@ -16,6 +16,7 @@ CREATE TABLE IF NOT EXISTS sessions(id INTEGER PRIMARY KEY AUTOINCREMENT, name T
 CREATE TABLE IF NOT EXISTS molecules(id INTEGER PRIMARY KEY AUTOINCREMENT, session_id INTEGER, name TEXT, fmt TEXT, data TEXT, created TEXT);
 CREATE TABLE IF NOT EXISTS results(id INTEGER PRIMARY KEY AUTOINCREMENT, session_id INTEGER, kind TEXT, title TEXT, created TEXT,
                                    params TEXT, summary TEXT, code TEXT, folder TEXT);
+CREATE TABLE IF NOT EXISTS titres_choisis(result_id INTEGER PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS fichiers(id INTEGER PRIMARY KEY AUTOINCREMENT, result_id INTEGER, chemin TEXT,
                                     octets BLOB, brut INTEGER);
 CREATE INDEX IF NOT EXISTS i_fichiers_result ON fichiers(result_id);
@@ -401,10 +402,26 @@ class LilianProject:
     def maj_result(self, rid: int, title: str, params: Dict, summary: Dict, code: str = "",
                    folder: str = "") -> int:
         """Met à jour un résultat déjà inscrit, au lieu d'en ajouter un second."""
-        self.db.execute(
-            "UPDATE results SET title=?, params=?, summary=?, code=?, folder=? WHERE id=?",
-            (title, json.dumps(params or {}, default=str), json.dumps(summary or {}, default=str),
-             code or "", self.chemin_relatif(folder) if folder else "", int(rid)))
+        # UN NOM CHOISI PAR LE CHERCHEUR N'EST PAS REPRIS PAR LE MOTEUR.
+        #
+        # Chaque étape qui se termine réinscrit son résultat sur le même dossier, et le titre
+        # suivait la dernière étape : un résultat renommé « ESP du cation » redevenait
+        # « xtb2 OPTFREQ » à l'étape d'après, sans que rien ne le signale. Le reste — paramètres,
+        # résumé, code, dossier — continue d'être mis à jour : c'est le propre d'une étape
+        # suivante. Seul le nom appartient à celui qui l'a écrit.
+        choisi = self.db.execute("SELECT 1 FROM titres_choisis WHERE result_id=?",
+                                 (int(rid),)).fetchone() is not None
+        if choisi:
+            self.db.execute(
+                "UPDATE results SET params=?, summary=?, code=?, folder=? WHERE id=?",
+                (json.dumps(params or {}, default=str), json.dumps(summary or {}, default=str),
+                 code or "", self.chemin_relatif(folder) if folder else "", int(rid)))
+        else:
+            self.db.execute(
+                "UPDATE results SET title=?, params=?, summary=?, code=?, folder=? WHERE id=?",
+                (title, json.dumps(params or {}, default=str),
+                 json.dumps(summary or {}, default=str),
+                 code or "", self.chemin_relatif(folder) if folder else "", int(rid)))
         self._archiver_apres(int(rid), folder)
         self._valider()
         return int(rid)
@@ -654,6 +671,8 @@ class LilianProject:
         if not titre:
             return
         self.db.execute("UPDATE results SET title=? WHERE id=?", (titre, rid))
+        # On retient que CE nom-là a été choisi, pour qu'une étape suivante ne le reprenne pas.
+        self.db.execute("INSERT OR IGNORE INTO titres_choisis(result_id) VALUES(?)", (int(rid),))
         self._valider()
 
     def delete_result(self, rid: int):

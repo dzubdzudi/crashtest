@@ -27,6 +27,13 @@ STR = {
     "settings": ("Paramètres", "Settings"),
     "language": ("Langue", "Language"),
     "bg3d": ("Couleur du fond 3D…", "3D background colour…"),
+    "surface_rendering": ("Rendu des surfaces…", "Surface rendering…"),
+    "surface_rendering_tip": (
+        "Indique si les surfaces (orbitales, Fukui, ESP, densités) sont dessinées par la carte "
+        "graphique ou par le processeur, et mesure le temps d'une image.",
+        "Shows whether surfaces (orbitals, Fukui functions, ESP maps, densities) are drawn by the "
+        "graphics card or by the processor, and measures the time per frame."),
+    "no3d": ("La vue 3D n'est pas ouverte.", "The 3D view is not open."),
     "info": ("Info", "Info"),
     "project": ("Projet", "Project"),
     "molecules": ("Molécules", "Molecules"),
