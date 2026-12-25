@@ -184,7 +184,14 @@ def decode_nmr(t: List[str]) -> Dict:
 #: qu'une absence de code : il donne l'assurance d'une reproductibilité qu'il ne garantit pas.
 #: `tests/test_lot53.py` dérive la liste des champs de `MdSettings` moins `SANS_EFFET` et vérifie
 #: qu'aucun ne manque, de sorte qu'un réglage ajouté plus tard et oublié ici fait échouer la suite.
-MD_KEYS = [("task", "TASK", str), ("pdb", "PDB", str), ("ligand_sdf", "LIG", str),
+# L'ÉTAPE FAIT PARTIE DU CODE.
+#
+# Elle n'y figurait pas : une dynamique conduite pas à pas inscrit un résultat par étape, et les
+# codes de deux étapes d'un même calcul ne différaient par rien — même tâche, mêmes réglages. On ne
+# pouvait donc pas dire, d'un code trouvé dans un cahier ou un article, s'il décrivait la production
+# ou la minimisation, alors que c'est la première chose à savoir pour le refaire.
+MD_KEYS = [("task", "TASK", str), ("stage", "STAGE", str), ("pdb", "PDB", str),
+           ("ligand_sdf", "LIG", str),
            ("ligand_from_editor", "LED", bool), ("ph", "PH", float),
            ("keep_water", "KWAT", bool), ("keep_cofactors", "KCOF", bool),
            ("protein_ff", "FF", str), ("water_model", "WAT", str), ("ligand_ff", "LFF", str),
@@ -289,7 +296,10 @@ def decode_md(t: List[str]) -> Dict:
                 o[key] = typ(v)
             except (TypeError, ValueError):
                 pass                   # valeur abîmée : on garde le défaut plutôt que de planter
-    return {"engine": "MD", "task": str(o.get("task", t[2].lower())).lower(), "level": t[2], "md_options": o,
+    # L'étape est remontée au premier niveau, à côté de la tâche : c'est ce qu'on lit en premier
+    # d'un code de dynamique, et la laisser enfouie dans les options reviendrait à ne pas l'avoir.
+    return {"engine": "MD", "task": str(o.get("task", t[2].lower())).lower(), "level": t[2],
+            "stage": str(o.get("stage", "")).lower(), "md_options": o,
             "solvent": ["", o.get("water_model", "")], "xyz": ""}
 
 

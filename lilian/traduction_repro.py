@@ -6,6 +6,11 @@ d'un article. La laisser en français la rendait inutile pour ses lecteurs.
 """
 
 REPRO = {
+    'étape conduite':
+        'stage run',
+    'prep, minimize, nvt, npt, production, smd, us, wham, analysis ou mmgbsa. Une dynamique se mène étape par étape et inscrit un résultat par étape : sans ce champ, deux codes du même calcul ne se distinguaient par rien.':
+        'prep, minimize, nvt, npt, production, smd, us, wham, analysis or mmgbsa. A dynamics run is conducted one stage at a time and records one result per stage: without this field, two codes from the same run were told apart by nothing.',
+
     'tâche':
         'task',
     'réglage ':

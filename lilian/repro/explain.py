@@ -157,6 +157,10 @@ FIELDS: Dict[str, Tuple[str, str]] = {
     # ---- tags qui n'avaient jamais eu d'explication. Un code qu'on ne sait pas lire ne sert à
     # rien : c'est tout l'objet de cette page.
     "TASK": ("tâche de dynamique", "md, smd, umbrella ou pmf."),
+    "STAGE": ("étape conduite", "prep, minimize, nvt, npt, production, smd, us, wham, analysis ou "
+                                "mmgbsa. Une dynamique se mène étape par étape et inscrit un "
+                                "résultat par étape : sans ce champ, deux codes du même calcul ne "
+                                "se distinguaient par rien."),
     "PDB": ("structure de départ", "Nom du fichier .pdb. Le chemin complet n'y figure pas : il ne "
                                    "regarde personne et changerait d'une machine à l'autre."),
     "CSV": ("fichier de molécules", "Nom du CSV lu, sans son chemin."),

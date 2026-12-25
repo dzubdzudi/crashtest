@@ -316,6 +316,44 @@ INSPIRED: List[Tuple[str, str]] = [
 # ----------------------------------------------------------------------------- journal des versions
 CHANGELOG: List[Release] = [
     Release(
+        "0.57.0", "2026-12-25",
+        "Les résultats de dynamique portent leur étape, partagent une graine, et l'analyse écarte "
+        "vraiment le début de trajectoire qu'on lui demande",
+        fixed=[
+            "<b>Un code de dynamique ne disait pas quelle étape il décrivait.</b> Une dynamique "
+            "conduite pas à pas inscrit un résultat par étape, et les codes de deux étapes du même "
+            "calcul ne différaient par rien — même tâche, mêmes réglages. D'un code trouvé dans un "
+            "cahier ou un article, on ne pouvait pas dire s'il décrivait la production ou la "
+            "minimisation, alors que c'est la première chose à savoir pour le refaire. Le champ "
+            "STAGE a été ajouté, relu et expliqué dans le glossaire.",
+            "<b>Une graine automatique était retirée au hasard à chaque étape.</b> Avec « graine = 0 », "
+            "chaque étape en recevait une différente : les étapes d'un même calcul ne se suivaient "
+            "plus, et aucun des codes inscrits ne décrivait l'ensemble — ce à quoi un code sert "
+            "pourtant. Elle est désormais tirée une fois et gardée dans le dossier de travail, où "
+            "la suite du calcul la retrouve même après avoir quitté le logiciel.",
+            "<b>« Écarter les premières nanosecondes » ne faisait rien, en silence.</b> Le nombre "
+            "d'images à écarter était déduit de l'axe du temps du fichier DCD — or un DCD relu "
+            "annonce souvent une picoseconde par image, quelle que soit la simulation. Le calcul "
+            "donnait donc un nombre d'images souvent plus grand que la trajectoire entière, et "
+            "n'écartait rien. Une moyenne prise sur une période encore en équilibrage est fausse "
+            "pour une raison étrangère au ligand, et rien à l'écran ne le laissait voir. L'écart "
+            "réel entre images est maintenant calculé depuis les réglages, et un écart plus long "
+            "que la trajectoire est dit au lieu d'être tu.",
+        ],
+        added=[
+            "<b>L'arithmétique de MM-GBSA est séparée du calcul des énergies</b>, donc vérifiable : "
+            "moyenne, écart-type corrigé, erreur-type et conversion en kcal se contrôlent "
+            "désormais sur des nombres connus. Un facteur 4,184 à l'envers ou un écart-type non "
+            "corrigé ne se verrait sur aucune trajectoire, et fausserait tous les classements de "
+            "ligands.",
+            "<b>Quarante-trois tests de dynamique</b>, dont l'analyse et MM-GBSA exécutés pour de "
+            "bon : écart quadratique nul après superposition d'une translation d'ensemble, "
+            "déplacement du ligand retrouvé au millième de nanomètre, seuil de contact respecté, "
+            "et vérification qu'une dynamique comme un docking QTAIM/MM inscrivent un résultat "
+            "rouvrable muni de son code.",
+        ],
+    ),
+    Release(
         "0.56.0", "2026-12-24",
         "Un résultat rouvert montre ses résultats, un code de docking dessine sa molécule, et les "
         "dérivés de la dynamique se mènent pas à pas",

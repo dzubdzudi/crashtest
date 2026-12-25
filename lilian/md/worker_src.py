@@ -1251,20 +1251,49 @@ def equilibrate(sim, system, report):
     return sim
 
 
-def analyse_trajectory(tag, topology, contact_nm=0.4, hbond_occ=0.1, skip_ns=0.0, view_frames=100):
-    """RMSD, RMSF et rayon de giration à partir de la trajectoire, avec MDTraj si disponible."""
+def pas_entre_images():
+    """Écart réel entre deux images écrites, en picosecondes.
+
+    Il se déduit des réglages — pas d'intégration et intervalle de rapport — et non du fichier, qui
+    ne porte pas toujours son axe du temps.
+    """
+    try:
+        return float(S["timestep_fs"]) * float(S.get("report_interval") or 1) / 1000.0
+    except Exception:
+        return 0.0
+
+
+def analyse_trajectory(tag, topology, contact_nm=0.4, hbond_occ=0.1, skip_ns=0.0, view_frames=100,
+                       dt_ps=0.0):
+    """RMSD, RMSF et rayon de giration à partir de la trajectoire, avec MDTraj si disponible.
+
+    `dt_ps` est l'écart RÉEL entre deux images, que l'appelant connaît (pas d'intégration × intervalle
+    de rapport). Il est donné explicitement parce qu'un fichier DCD ne porte pas toujours son axe du
+    temps : relu, il peut rendre 0, 1, 2… c'est-à-dire une picoseconde par image quelle que soit la
+    simulation. « Écarter les premières nanosecondes » calculait alors un nombre d'images faux —
+    souvent plus grand que la trajectoire entière, donc n'écartait RIEN, sans le dire. Une moyenne
+    prise sur une période encore en équilibrage est fausse pour une raison qui n'a rien à voir avec
+    le ligand, et rien à l'écran ne l'aurait laissé voir.
+    """
     out = {}
     try:
         import mdtraj as md
         t = md.load("%s.dcd" % tag, top="system.pdb")
-        # Le début de trajectoire demandé est écarté AVANT toute mesure : un RMSD calculé sur une période
-        # encore en train de s'équilibrer monte pour une raison qui n'a rien à voir avec le ligand.
-        if skip_ns > 0 and t.n_frames > 2 and len(t.time) > 1:
-            dt_ns = float(t.time[1] - t.time[0]) / 1000.0
+        # Le début de trajectoire demandé est écarté AVANT toute mesure.
+        if skip_ns > 0 and t.n_frames > 2:
+            pas_ps = float(dt_ps) if dt_ps and dt_ps > 0 else (
+                float(t.time[1] - t.time[0]) if len(t.time) > 1 else 0.0)
+            dt_ns = pas_ps / 1000.0
             n_skip = int(round(skip_ns / dt_ns)) if dt_ns > 0 else 0
+            out["skip_dt_ps"] = pas_ps
             if 0 < n_skip < t.n_frames - 1:
                 t = t[n_skip:]
                 out["skipped_frames"] = int(n_skip)
+            elif n_skip >= t.n_frames - 1:
+                # Dire ce qui n'a pas été fait vaut mieux que de laisser croire que ça l'a été.
+                out["skip_warning"] = ("%.3f ns demandés en écart de début, soit %d image(s) : la "
+                                       "trajectoire n'en compte que %d, rien n'a été écarté."
+                                       % (skip_ns, n_skip, t.n_frames))
         out["contact_nm"] = float(contact_nm)
         out["hbond_occupancy"] = float(hbond_occ)
         sel = t.topology.select("protein and name CA")
@@ -1374,18 +1403,32 @@ def mmgbsa(topology, S, max_frames=50):
     e_cplx = energies("mmgbsa_complex.pdb", np.arange(sub.n_atoms))
     e_prot = energies("mmgbsa_receptor.pdb", np.arange(n_prot))
     e_lig = energies("mmgbsa_ligand.pdb", np.arange(n_prot, sub.n_atoms))
+    out["mmgbsa"] = resume_mmgbsa(e_cplx, e_prot, e_lig)
+    return out
+
+
+def resume_mmgbsa(e_cplx, e_prot, e_lig):
+    """La moyenne, la dispersion et les conversions, à partir des trois jeux d'énergies.
+
+    Cette partie est séparée du calcul des énergies pour qu'elle PUISSE ÊTRE VÉRIFIÉE : l'obtention
+    des énergies demande un champ de forces, une topologie et un ligand paramétré, alors que ce qui
+    peut se tromper ici — une moyenne, un écart-type, une conversion en kcal, une erreur-type — se
+    contrôle sur des nombres connus. Un facteur 4,184 à l'envers ou un écart-type non corrigé ne se
+    verrait sur aucune trajectoire, et fausserait tous les classements de ligands.
+    """
     d = e_cplx - e_prot - e_lig
-    out["mmgbsa"] = {
-        "frames": int(sub.n_frames),
-        "dG_kj": float(d.mean()), "dG_sd": float(d.std(ddof=1)) if len(d) > 1 else 0.0,
+    n = len(d)
+    sd = float(d.std(ddof=1)) if n > 1 else 0.0
+    return {
+        "frames": int(n),
+        "dG_kj": float(d.mean()), "dG_sd": sd,
         "dG_kcal": float(d.mean() / 4.184),
-        "sem_kj": float(d.std(ddof=1) / math.sqrt(len(d))) if len(d) > 1 else 0.0,
+        "sem_kj": float(sd / math.sqrt(n)) if n > 1 else 0.0,
         "e_complex": float(e_cplx.mean()), "e_receptor": float(e_prot.mean()),
         "e_ligand": float(e_lig.mean()),
         "note": ("Enthalpie de liaison en solvant implicite GBn2, sans aucun terme d'entropie : à utiliser "
                  "pour CLASSER des ligands sur une même protéine, jamais comme une énergie libre absolue."),
     }
-    return out
 
 
 def read_csv(path):
@@ -1638,7 +1681,7 @@ try:
             sim.reporters.clear()
             app.PDBFile.writeFile(sim.topology, sim.context.getState(getPositions=True).getPositions(),
                                   open("final.pdb", "w"))
-            report.update(analyse_trajectory("production", sim.topology))
+            report.update(analyse_trajectory("production", sim.topology, dt_ps=pas_entre_images()))
             report["state_data"] = read_csv("production.csv")
             save_state(sim)
             res.update({"ok": True, "report": report, "stage": st,
@@ -1698,7 +1741,8 @@ try:
                                              contact_nm=float(S.get("contact_nm", 0.4)),
                                              hbond_occ=float(S.get("hbond_occupancy", 0.1)),
                                              skip_ns=float(S.get("skip_ns", 0.0)),
-                                             view_frames=int(S.get("view_frames", 100))))
+                                             view_frames=int(S.get("view_frames", 100)),
+                                             dt_ps=pas_entre_images()))
             report["state_data"] = read_csv("production.csv")
             res.update({"ok": True, "report": report, "stage": st,
                         "trajectory": "production.dcd", "topology": "system.pdb"})
@@ -1735,7 +1779,7 @@ try:
         sim.reporters.clear()
         app.PDBFile.writeFile(sim.topology, sim.context.getState(getPositions=True).getPositions(),
                               open("final.pdb", "w"))
-        report.update(analyse_trajectory("production", sim.topology))
+        report.update(analyse_trajectory("production", sim.topology, dt_ps=pas_entre_images()))
         report["state_data"] = read_csv("production.csv")
         res.update({"ok": True, "report": report, "trajectory": "production.dcd", "topology": "system.pdb"})
     elif S["task"] in ("smd", "us", "pmf"):
