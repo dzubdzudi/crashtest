@@ -16,6 +16,9 @@ CREATE TABLE IF NOT EXISTS sessions(id INTEGER PRIMARY KEY AUTOINCREMENT, name T
 CREATE TABLE IF NOT EXISTS molecules(id INTEGER PRIMARY KEY AUTOINCREMENT, session_id INTEGER, name TEXT, fmt TEXT, data TEXT, created TEXT);
 CREATE TABLE IF NOT EXISTS results(id INTEGER PRIMARY KEY AUTOINCREMENT, session_id INTEGER, kind TEXT, title TEXT, created TEXT,
                                    params TEXT, summary TEXT, code TEXT, folder TEXT);
+CREATE TABLE IF NOT EXISTS fichiers(id INTEGER PRIMARY KEY AUTOINCREMENT, result_id INTEGER, chemin TEXT,
+                                    octets BLOB, brut INTEGER);
+CREATE INDEX IF NOT EXISTS i_fichiers_result ON fichiers(result_id);
 """
 KINDS = {"dft": ("DFT", (40, 110, 230)), "dock": ("Dock", (60, 180, 75)), "md": ("MD", (20, 110, 50)),
          "screen": ("Screening", (240, 150, 30))}
@@ -229,9 +232,57 @@ class LilianProject:
             return []
         return sorted(str(d) for d in racine.iterdir() if d.is_dir() and d.name not in gardes)
 
-    def close(self):
-        self.db.commit()
-        self.db.close()
+    # UN PROJET SE FERME TOUJOURS, MÊME QUAND QUELQUE CHOSE A ÉCHOUÉ.
+    #
+    # SQLite garde le fichier ouvert tant qu'on ne le ferme pas. Sous Linux cela ne se voit pas :
+    # on peut effacer un fichier ouvert. Sous Windows, non — « The process cannot access the file
+    # because it is being used by another process ». Un oubli de `close()` y devient donc une
+    # erreur bruyante, et, pire, elle masque l'erreur qui l'a précédée : l'échec qu'on cherchait à
+    # lire disparaît derrière un WinError 32.
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        try:
+            self.close()
+        except Exception:
+            pass
+        return False
+
+    def close(self, propre: bool = True):
+        """Ferme le projet, et EFFACE LA COPIE DE TRAVAIL si la fermeture est normale.
+
+        Rien ne l'effaçait. Or sa seule raison d'être est de signaler un arrêt brutal : laissée en
+        place après une fermeture normale, elle se retrouve plus récente que le fichier — il suffit
+        d'avoir changé d'onglet, ce qui s'y note — et Lilian annonçait donc « une séance ne s'est pas
+        terminée normalement » À CHAQUE OUVERTURE. Un avertissement qui se déclenche toujours
+        n'avertit plus de rien : on apprend à répondre sans lire, et le jour où il y a vraiment eu
+        un plantage, on écarte la récupération du même geste.
+
+        `propre=False` la garde : c'est le cas d'un arrêt qu'on veut pouvoir reprendre.
+        """
+        # FERMER DEUX FOIS NE DOIT PAS ÊTRE UNE ERREUR.
+        #
+        # Dès qu'un `with` ou un filet de sécurité garantit la fermeture, le second appel arrive
+        # fatalement — et « Cannot operate on a closed database » remplacerait alors l'erreur
+        # d'origine, qui est celle qu'on voulait lire.
+        if getattr(self, "_ferme", False):
+            return
+        self._ferme = True
+        try:
+            self.db.commit()
+        except Exception:
+            pass
+        finally:
+            try:
+                self.db.close()
+            except Exception:
+                pass
+        if propre and self.travail is not None:
+            try:
+                Path(self.travail).unlink()
+            except OSError:
+                pass
 
     # ------------------------------------------------------------ méta
     def set_meta(self, key: str, value: str):
@@ -354,8 +405,26 @@ class LilianProject:
             "UPDATE results SET title=?, params=?, summary=?, code=?, folder=? WHERE id=?",
             (title, json.dumps(params or {}, default=str), json.dumps(summary or {}, default=str),
              code or "", self.chemin_relatif(folder) if folder else "", int(rid)))
+        self._archiver_apres(int(rid), folder)
         self._valider()
         return int(rid)
+
+    def _archiver_apres(self, rid: int, folder: str):
+        """Range les fichiers du calcul dans le projet, juste après avoir écrit sa ligne.
+
+        C'est fait ici plutôt qu'à l'enregistrement explicite pour que l'invariant tienne tout le
+        temps : si le projet contient la ligne d'un résultat, il en contient aussi les octets. Un
+        archivage reporté à la sauvegarde laisserait une fenêtre pendant laquelle le fichier
+        annonce un calcul dont il n'a pas le contenu.
+        """
+        if not folder:
+            return
+        try:
+            self.archiver_resultat(rid, self.result_folder({"folder": folder}, extraire=False))
+        except Exception:
+            # Un archivage qui échoue ne doit jamais faire perdre le calcul lui-même : le dossier
+            # de travail est toujours là, et le résultat reste consultable sur cette machine.
+            pass
 
     def add_result(self, sid: int, kind: str, title: str, params: Dict, summary: Dict, code: str = "", folder: str = "") -> int:
         folder = self.chemin_relatif(folder) if folder else ""
@@ -369,6 +438,7 @@ class LilianProject:
             "INSERT INTO results(session_id, kind, title, created, params, summary, code, folder) VALUES(?,?,?,?,?,?,?,?)",
             (sid, kind, title, time.strftime("%Y-%m-%d %H:%M:%S"), json.dumps(params, default=str, ensure_ascii=False),
              json.dumps(summary, default=str, ensure_ascii=False), code, rel))
+        self._archiver_apres(int(cur.lastrowid), folder)
         self._valider()
         return cur.lastrowid
 
@@ -381,7 +451,162 @@ class LilianProject:
             out.append(d)
         return out
 
-    def result_folder(self, row: Dict) -> Optional[Path]:
+    # ------------------------------------------------- fichiers rangés DANS le projet
+    #
+    # UN .lilian DOIT POUVOIR PARTIR SEUL. Les fichiers d'un calcul — géométries, trajectoires,
+    # journaux, figures — étaient écrits dans le dossier voisin « <projet>.lilian.files/ », et le
+    # projet n'en gardait que le chemin relatif. Envoyer « ethanol.lilian » par courriel envoyait
+    # donc un fichier qui, à l'ouverture, prétendait contenir des résultats et renvoyait vers un
+    # dossier absent : le destinataire voyait la liste des calculs et rien dedans.
+    #
+    # Les octets sont maintenant rangés dans le projet lui-même, compressés. Le dossier voisin reste
+    # utilisé comme espace de travail — on n'écrit pas une trajectoire dans une base pendant qu'elle
+    # se remplit — mais il n'est plus la seule copie : s'il manque, on le reconstitue depuis le
+    # projet, et le calcul se rouvre à l'identique.
+
+    #: Au-delà de cette taille, un fichier est rangé tel quel : zlib ne gagne rien sur un PNG ou une
+    #: trajectoire déjà compacte, et la compression coûterait des minutes sur plusieurs gigaoctets.
+    SANS_COMPRESSION = {".png", ".jpg", ".jpeg", ".gz", ".zip", ".xz", ".dcd"}
+
+    #: Taille au-delà de laquelle un fichier n'est PAS rangé dans le projet.
+    #:
+    #: SQLite refuse les valeurs de plus d'un gigaoctet, et il faudrait de toute façon charger le
+    #: fichier entier en mémoire pour l'y mettre. Une trajectoire de dynamique dépasse couramment
+    #: ces tailles. Le fichier reste donc dans le dossier de travail — mais le projet GARDE SA
+    #: TRACE : un .lilian qui aurait perdu une trajectoire en silence serait pire que celui d'avant,
+    #: puisqu'il se présenterait comme complet.
+    TAILLE_MAX = 256 * 1024 * 1024
+
+    def archiver_resultat(self, rid: int, dossier: Optional[Path] = None) -> int:
+        """Range dans le projet tous les fichiers du dossier d'un résultat. Rend le nombre rangés."""
+        import zlib
+        if dossier is None:
+            r = self.db.execute("SELECT folder FROM results WHERE id=?", (rid,)).fetchone()
+            if not r or not r["folder"]:
+                return 0
+            dossier = self.result_folder({"folder": r["folder"]}, extraire=False)
+        if dossier is None or not Path(dossier).is_dir():
+            return 0
+        racine = Path(dossier)
+        self.db.execute("DELETE FROM fichiers WHERE result_id=?", (rid,))
+        n = 0
+        for f in sorted(racine.rglob("*")):
+            if not f.is_file():
+                continue
+            rel = f.relative_to(racine).as_posix()
+            try:
+                taille = f.stat().st_size
+            except OSError:
+                continue
+            if taille > self.TAILLE_MAX:
+                # TROP GROS POUR ÊTRE EMBARQUÉ : on inscrit une ligne SANS octets. Le projet sait
+                # alors que ce fichier existait, comment il s'appelait et ce qu'il pesait, et peut
+                # le dire à l'ouverture au lieu de laisser croire qu'il n'a jamais existé.
+                self.db.execute(
+                    "INSERT INTO fichiers(result_id, chemin, octets, brut) VALUES(?,?,?,?)",
+                    (rid, rel, None, int(taille)))
+                continue
+            try:
+                brut = f.read_bytes()
+            except OSError:
+                # Fichier encore ouvert par le calcul en cours, typiquement sous Windows.
+                continue
+            if f.suffix.lower() in self.SANS_COMPRESSION:
+                paquet = brut
+            else:
+                paquet = zlib.compress(brut, 6)
+                if len(paquet) >= len(brut):          # texte déjà court : inutile de compresser
+                    paquet = brut
+            try:
+                self.db.execute(
+                    "INSERT INTO fichiers(result_id, chemin, octets, brut) VALUES(?,?,?,?)",
+                    (rid, rel, sqlite3.Binary(paquet), len(brut)))
+            except sqlite3.Error:
+                # Un seul fichier récalcitrant ne doit pas faire perdre tous les autres : avant,
+                # l'exception remontait et le reste du dossier n'était jamais rangé.
+                self.db.execute("DELETE FROM fichiers WHERE result_id=? AND chemin=?", (rid, rel))
+                self.db.execute(
+                    "INSERT INTO fichiers(result_id, chemin, octets, brut) VALUES(?,?,?,?)",
+                    (rid, rel, None, int(taille)))
+                continue
+            n += 1
+        self._valider()
+        return n
+
+    def fichiers_absents(self, rid: int):
+        """Fichiers que le projet n'a pas pu embarquer : [(chemin, taille en octets), …].
+
+        Ils restent dans le dossier de travail de la machine qui a fait le calcul. C'est ce que
+        l'on doit pouvoir dire au destinataire d'un projet, plutôt que de lui laisser découvrir un
+        dossier incomplet.
+        """
+        return [(str(r["chemin"]), int(r["brut"] or 0)) for r in self.db.execute(
+            "SELECT chemin, brut FROM fichiers WHERE result_id=? AND octets IS NULL ORDER BY id",
+            (rid,)).fetchall()]
+
+    def extraire_resultat(self, rid: int, dest: Path) -> int:
+        """Réécrit sur le disque les fichiers rangés dans le projet. Rend le nombre réécrits."""
+        import zlib
+        lignes = self.db.execute(
+            "SELECT chemin, octets, brut FROM fichiers WHERE result_id=? ORDER BY id", (rid,)).fetchall()
+        if not lignes:
+            return 0
+        dest = Path(dest)
+        dest.mkdir(parents=True, exist_ok=True)
+        n = 0
+        for l in lignes:
+            # Un chemin enregistré ne doit jamais sortir du dossier d'accueil : un projet reçu par
+            # courriel est un fichier d'origine inconnue, et « ../../ » y écrirait n'importe où.
+            rel = Path(str(l["chemin"]))
+            if rel.is_absolute() or ".." in rel.parts:
+                continue
+            cible = dest / rel
+            cible.parent.mkdir(parents=True, exist_ok=True)
+            if l["octets"] is None:
+                continue                   # fichier trop gros pour être embarqué : rien à réécrire
+            paquet = bytes(l["octets"] or b"")
+            try:
+                octets = zlib.decompress(paquet) if len(paquet) != int(l["brut"] or 0) else paquet
+            except zlib.error:
+                octets = paquet
+            try:
+                cible.write_bytes(octets)
+            except OSError:
+                continue
+            n += 1
+        # CE QUI MANQUE EST ÉCRIT SUR PLACE, en clair.
+        #
+        # Savoir qu'un fichier n'a pas pu être embarqué ne sert à rien si personne ne le lit. Le
+        # destinataire d'un projet ouvre le dossier du calcul : il doit y trouver la liste de ce
+        # qui n'y est pas, plutôt que de supposer que le calcul n'avait rien produit d'autre.
+        absents = self.fichiers_absents(rid)
+        if absents:
+            lignes = ["Files that could not be embedded in the .lilian project",
+                      "=" * 56,
+                      "",
+                      "These files were too large to store inside the project file. They are still",
+                      "in the working folder on the machine that ran the calculation; ask its owner",
+                      "for them if you need them.",
+                      ""]
+            for chemin, taille in absents:
+                lignes.append("  %-48s %8.1f MB" % (chemin, taille / 1024.0 / 1024.0))
+            try:
+                (dest / "FICHIERS_ABSENTS.txt").write_text("\n".join(lignes) + "\n",
+                                                          encoding="utf-8")
+            except OSError:
+                pass
+        return n
+
+    def poids_archive(self, rid: Optional[int] = None) -> int:
+        """Place occupée dans le projet par les fichiers rangés, en octets."""
+        if rid is None:
+            r = self.db.execute("SELECT COALESCE(SUM(LENGTH(octets)), 0) s FROM fichiers").fetchone()
+        else:
+            r = self.db.execute(
+                "SELECT COALESCE(SUM(LENGTH(octets)), 0) s FROM fichiers WHERE result_id=?", (rid,)).fetchone()
+        return int(r["s"] or 0)
+
+    def result_folder(self, row: Dict, extraire: bool = True) -> Optional[Path]:
         """Dossier d'un résultat, résolu RELATIVEMENT AU DOSSIER DES FICHIERS.
 
         Il était résolu par rapport au dossier du projet, alors que les chemins sont enregistrés
@@ -392,7 +617,30 @@ class LilianProject:
         if not row.get("folder"):
             return None
         p = Path(row["folder"])
-        return p if p.is_absolute() else (self.files_dir / p)
+        p = p if p.is_absolute() else (self.files_dir / p)
+        # LE CHEMIN EST NORMALISÉ, sans quoi le même dossier porte deux noms.
+        #
+        # Sous Windows, un même dossier d'utilisateur porte deux écritures selon qui le nomme :
+        # la forme courte 8.3 (un nom tronqué suivi d'un tilde) et la forme longue
+        # désignent le même endroit et ne se comparent pas égales. Un lien symbolique produit le
+        # même écart ailleurs. Deux moitiés du programme calculant ce dossier par des chemins
+        # différents ne se reconnaissaient donc pas, et un résultat parfaitement présent pouvait
+        # être déclaré ailleurs. On rend toujours la forme canonique.
+        try:
+            p = p.resolve()
+        except OSError:
+            pass
+        # SI LE DOSSIER MANQUE, ON LE RECONSTITUE DEPUIS LE PROJET.
+        #
+        # C'est le cas du projet reçu par courriel : les octets sont dans le fichier, le dossier
+        # voisin n'a jamais existé sur cette machine. On le réécrit au premier accès, et le calcul
+        # s'ouvre comme chez l'expéditeur.
+        if extraire and row.get("id") and not p.is_dir():
+            try:
+                self.extraire_resultat(int(row["id"]), p)
+            except Exception:
+                pass
+        return p
 
     def rename_result(self, rid: int, titre: str):
         """Change le nom d'un résultat, sans toucher à ce qu'il contient.

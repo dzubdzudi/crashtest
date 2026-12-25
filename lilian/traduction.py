@@ -976,6 +976,12 @@ FR_EN.update({
         "Delete removes it.\nTo place one: File → Import an image…",
     "Importer une image PNG ou JPEG et la poser sur la page.":
         "Import a PNG or JPEG image and place it on the page.",
+    "Importer une image (PNG, JPEG) et la poser sur la page.\n"
+    "Une fois posée : la déplacer, la redimensionner par les coins et les milieux de bord "
+    "(Maj garde les proportions), Suppr l'efface.":
+        "Import an image (PNG, JPEG) and place it on the page.\n"
+        "Once placed: move it, resize it from the corners and edge midpoints (Shift keeps the "
+        "aspect ratio), Delete removes it.",
     "Pose une image derrière le dessin : on décalque une figure d'article ou "
     "une photo de cahier, puis on la retire.":
         "Places an image behind the drawing: trace over a paper figure or a photo of your notebook, "

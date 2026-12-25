@@ -75,6 +75,13 @@ REPRO = {
         'integration step',
     'tolérance de WHAM':
         'WHAM tolerance',
+    'résidus retirés':
+        'residues removed',
+    "Résidus sans modèle dans le champ de force que le chercheur a décidé de retirer du système, "
+    "notés « chaîne.nom.numéro ». Ils changent le système simulé, donc ils font partie du code.":
+        'Residues with no force-field template that the researcher chose to remove from the '
+        'system, written as "chain.name.number". They change the system being simulated, so they '
+        'are part of the code.',
     'vitesse de tirage':
         'pulling speed',
     'élagage des poses':

@@ -7,6 +7,49 @@ aux deux instants où l'on regarde la fenêtre.
 """
 
 MD = {
+    "Résidus sans modèle…": "Residues with no template…",
+    "Montre les résidus que le champ de force ne sait pas décrire, et permet de choisir\n"
+    "lesquels retirer.":
+        "Show the residues the force field cannot describe, and choose which to remove.",
+    "\n%d résidu(s) n'ont pas de modèle dans le champ de force. "
+    "Utilisez « Résidus sans modèle… » pour les voir et décider.":
+        "\n%d residue(s) have no force-field template. "
+        "Use \u201cResidues with no template…\u201d to see them and decide.",
+    "Aucun résidu retiré : la construction s'arrêtera de nouveau sur eux.":
+        "No residue removed: the build will stop on them again.",
+    "%d résidu(s) seront retirés du système au prochain lancement.":
+        "%d residue(s) will be removed from the system on the next run.",
+
+    # ---- résidus sans modèle dans le champ de force (lot 67) ----
+    "Résidus sans modèle dans le champ de force":
+        "Residues with no force-field template",
+    "Le champ de force n'a pas de modèle pour les résidus ci-dessous : le système ne peut pas "
+    "être construit tel quel. Décidez pour chacun : le garder demande des paramètres que le "
+    "champ de force ne fournit pas, le retirer l'efface du système simulé.\n\n"
+    "Il n'y a pas de bonne réponse générale : un cofacteur dans le site actif doit être "
+    "gardé et paramétré, un cryoprotecteur posé en surface se retire sans dommage.":
+        "The force field has no template for the residues below, so the system cannot be built as "
+        "it stands. Decide for each one: keeping it requires parameters the force field does not "
+        "provide, removing it deletes it from the simulated system.\n\n"
+        "There is no general right answer: a cofactor in the active site must be kept and "
+        "parametrised, a cryoprotectant left on the surface can be removed without harm.",
+    "Retirer": "Remove",
+    "Résidu": "Residue",
+    "Chaîne": "Chain",
+    "Numéro": "Number",
+    "Atomes": "Atoms",
+    "Coché : ce résidu est effacé du système avant la solvatation.":
+        "Checked: this residue is deleted from the system before solvation.",
+    "Appliquer et reconstruire": "Apply and rebuild",
+    "Rien n'est retiré : la construction s'arrêtera de nouveau sur ces résidus, sauf si "
+    "le champ de force ou un jeu de paramètres supplémentaire les couvre.":
+        "Nothing removed: the build will stop again on these residues unless the force field or an "
+        "extra parameter set covers them.",
+    "%d résidu(s) seront effacés du système, %d gardés. Retirer un résidu change le "
+    "système simulé : dites-le en rapportant les résultats.":
+        "%d residue(s) will be deleted from the system, %d kept. Removing a residue changes the "
+        "system being simulated: say so when you report the results.",
+
     # ---- avertissements d'enchaînement
     "Choisis d'abord un complexe .pdb en haut de la fenêtre.":
         "Choose a .pdb complex at the top of the window first.",

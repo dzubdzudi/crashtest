@@ -116,6 +116,10 @@ class MdSettings:
     # système
     pdb: str = ""                           # récepteur / structure principale (.pdb) — peut être seul
     ligand_sdf: str = ""                    # ligand éventuel (vide = pas de ligand)
+    #: Résidus que le chercheur a décidé de retirer du système, faute de modèle dans le champ de
+    #: force. Déclaré ici plutôt que posé au vol pour que le champ existe toujours : un réglage qui
+    #: n'apparaît que parfois finit par manquer à l'endroit qui ne l'attendait pas.
+    residus_retires: list = field(default_factory=list)
     ligand_from_editor: bool = True         # prendre le ligand dessiné dans Lilian
     keep_water: bool = False                # eau cristallographique
     keep_cofactors: bool = False

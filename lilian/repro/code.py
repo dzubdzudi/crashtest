@@ -214,7 +214,10 @@ MD_KEYS = [("task", "TASK", str), ("stage", "STAGE", str), ("pdb", "PDB", str),
            # Les contraintes supplémentaires sont une LISTE de quadruplets (i, j, k, d₀) : elles ont
            # leur propre encodage, « RES:i-j=k@d;i-j=k@d ». Sans elles, deux calculs portant le même
            # code pouvaient tirer sur des atomes différents.
-           ("extra_restraints", "RES", "restraints")]
+           ("extra_restraints", "RES", "restraints"),
+           # LES RÉSIDUS RETIRÉS CHANGENT LE SYSTÈME SIMULÉ : les omettre rendrait le code menteur.
+           # Deux calculs de même code doivent décrire le même système, cofacteur retiré compris.
+           ("residus_retires", "DEL", "residus")]
 
 
 def _enc_restraints(v) -> str:
@@ -257,6 +260,14 @@ def encode_md(o: Dict) -> str:
             if s:                                  # une liste vide n'encombre pas le code
                 parts.append(f"{tag}:{s}")
             continue
+        if typ == "residus":
+            # Les clés sont « chaîne:nom:numéro ». Le double-point sépare déjà le tag de sa valeur
+            # et la virgule sépare les champs du code : on remplace donc l'un par un point, et on
+            # sépare les résidus par un point-virgule, comme le fait déjà la liste des contraintes.
+            s = ";".join(str(x).replace(":", ".") for x in (v or []) if str(x).strip())
+            if s:
+                parts.append(f"{tag}:{s}")
+            continue
         # LES BOOLÉENS SONT ÉCRITS MÊME QUAND ILS SONT FAUX. Les sauter — ce que faisait le test
         # `in ("", None)` étendu aux valeurs fausses — rendait « eau non conservée » et « réglage
         # absent du code » indistinguables, donc le code ne disait plus ce qui avait été fait.
@@ -287,6 +298,8 @@ def decode_md(t: List[str]) -> Dict:
         key, typ = by_tag[k.upper()]
         if typ == "restraints":
             o[key] = _dec_restraints(v)
+        elif typ == "residus":
+            o[key] = [m.replace(".", ":") for m in v.split(";") if m.strip()]
         elif typ is bool:
             o[key] = v == "1"
         elif typ is str:

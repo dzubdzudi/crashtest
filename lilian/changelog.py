@@ -316,6 +316,82 @@ INSPIRED: List[Tuple[str, str]] = [
 # ----------------------------------------------------------------------------- journal des versions
 CHANGELOG: List[Release] = [
     Release(
+        "0.59.1", "2026-12-25",
+        "Trois défauts que seule une compilation Windows pouvait révéler, et une trajectoire qui "
+        "ne disparaît plus en silence",
+        fixed=[
+            "<b>Le même dossier portait deux noms.</b> Un dossier de résultat était rendu tel "
+            "qu'il avait été écrit, sans normalisation. Sous Windows, un même dossier porte "
+            "deux noms — la forme courte 8.3 et la forme longue — selon qui le nomme : le même "
+            "endroit, deux écritures, et une comparaison qui échoue. Deux "
+            "moitiés du programme calculant ce dossier différemment ne se reconnaissaient pas. Il "
+            "est désormais rendu sous sa forme canonique.",
+            "<b>Un projet non refermé bloquait l'effacement de son dossier.</b> SQLite garde son "
+            "fichier ouvert tant qu'on ne le ferme pas. Sous Linux on efface un fichier ouvert "
+            "sans broncher ; sous Windows, « The process cannot access the file because it is "
+            "being used by another process » — et cet échec masquait l'erreur qui l'avait "
+            "précédé. Un projet se ferme maintenant par bloc <code>with</code>, et le fermer deux "
+            "fois ne lève plus rien.",
+            "<b>Un contrôle qui ne vérifiait plus rien passait pour réussi.</b> "
+            "<code>stereo_labels</code> a gagné une troisième valeur de retour ; le contrôle "
+            "« PAINS + R/S + E/Z » a commencé à lever une erreur au dépaquetage, et le mécanisme "
+            "d'indulgence l'a transformée en avertissement noyé dans le journal de compilation. "
+            "Ce contrôle n'a donc rien vérifié pendant plusieurs versions. Les erreurs de "
+            "programmation font désormais échouer le test ; seules les différences "
+            "d'environnement restent des avertissements.",
+            "<b>Une trajectoire trop lourde disparaissait sans un mot.</b> Les fichiers d'un "
+            "calcul sont rangés dans le projet depuis la version précédente — mais SQLite refuse "
+            "les valeurs de plus d'un gigaoctet, et une trajectoire de dynamique dépasse "
+            "couramment cette taille. L'erreur était avalée : le projet se présentait comme "
+            "complet en ayant perdu le calcul. Au-delà de 256 Mo, un fichier reste dans le "
+            "dossier de travail et le projet garde sa trace — nom et taille — qu'il écrit en "
+            "clair dans le dossier reconstitué.",
+        ],
+    ),
+    Release(
+        "0.59.0", "2026-12-25",
+        "Un fichier .lilian se suffit désormais à lui-même : envoyé seul, il rouvre à l'identique, "
+        "images et tracés compris",
+        fixed=[
+            "<b>Un .lilian envoyé seul arrivait vide.</b> Les fichiers d'un calcul — géométries, "
+            "trajectoires, journaux, figures — étaient écrits dans le dossier voisin "
+            "« &lt;projet&gt;.lilian.files/ », dont le projet ne gardait que le chemin relatif. "
+            "Envoyer « ethanol.lilian » par courriel envoyait donc un fichier qui annonçait des "
+            "résultats dont il n'avait pas le contenu : le destinataire voyait la liste des calculs "
+            "et rien dedans. Les octets sont maintenant rangés dans le projet lui-même, compressés, "
+            "et le dossier de travail est reconstitué au premier accès s'il manque.",
+            "<b>Le SDF perdait tout ce qui n'était pas de la chimie.</b> Les molécules étaient "
+            "enregistrées en SDF, ou en XYZ sans RDKit. Ces formats décrivent une structure et rien "
+            "d'autre : les flèches, les textes, les traits au pinceau, les images importées, les "
+            "couleurs et les notes posées sur les atomes disparaissaient à l'enregistrement — sans "
+            "message, puisque du point de vue du SDF rien n'était perdu. Un mécanisme réactionnel "
+            "revenait sans ses flèches. Un format natif garde tout, images comprises, écrites DANS "
+            "le projet plutôt que référencées par un chemin qui n'existe pas chez le destinataire.",
+            "<b>Un résidu sans modèle arrêtait la dynamique sans dire lequel.</b> « No template "
+            "found » laissait le chercheur devant un calcul mort. Le moteur donne maintenant le "
+            "nom, la chaîne, le numéro et la taille de chaque résidu en cause, et une fenêtre "
+            "permet de décider lesquels retirer du système — un cofacteur du site actif se garde, "
+            "un cryoprotecteur de surface se retire. Les résidus retirés entrent dans le code de "
+            "reproductibilité, puisqu'ils changent le système simulé.",
+            "<b>La fenêtre de dynamique débordait sous la barre des tâches.</b> Elle s'ouvrait en "
+            "1500 × 950 : sur un écran courant, le bas — c'est-à-dire les dernières lignes du "
+            "journal, les seules qu'on regarde pendant un calcul — passait derrière la barre. Elle "
+            "tient maintenant dans la zone que le système déclare utilisable, et la part laissée au "
+            "journal ne dérive plus quand la fenêtre change de taille.",
+        ],
+        added=[
+            "<b>Basculer une configuration d'un double-clic.</b> Quand le dessin donnait "
+            "l'énantiomère qu'on ne voulait pas, il fallait effacer la liaison en coin et la "
+            "redessiner dans l'autre sens. Un double-clic sur le « R », le « S », le « E » ou le "
+            "« Z » affiché bascule la configuration, et la vue 3D suit puisque ce sont les "
+            "coordonnées qui changent.",
+            "<b>Un seul bouton d'image, « +PIC ».</b> « IMG » et « +IMG » voisinaient, aux noms "
+            "presque identiques, et le premier ne servait à rien tant qu'aucune image n'était "
+            "posée — c'est pourtant celui qu'on essayait d'abord. « +PIC » importe l'image et passe "
+            "à l'outil qui permet de la bouger.",
+        ],
+    ),
+    Release(
         "0.58.0", "2026-12-25",
         "MM-GBSA réparé, une dynamique ne laisse plus qu'un résultat, les figures suivent la langue, "
         "et un rapport final en anglais clôt le calcul",

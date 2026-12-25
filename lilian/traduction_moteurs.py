@@ -36,6 +36,8 @@ MOTEURS = {
     "couvre) :":
         "residues with no template in the force field (they will make the build fail if nothing "
         "covers them):",
+    "résidus retirés du système à votre demande : %d":
+        "residues removed from the system at your request: %d",
     "boîte de solvatation : %s": "solvation box: %s",
     "boîte de solvatation : cubique (cette version d'OpenMM ne propose pas d'autre forme)":
         "solvation box: cubic (this version of OpenMM offers no other shape)",

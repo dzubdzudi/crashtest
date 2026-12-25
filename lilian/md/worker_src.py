@@ -333,12 +333,38 @@ def build_system():
     if report.get("ligand_ff_note"):
         log(report["ligand_ff_note"])
 
-    unmatched = [r.name for r in modeller.topology.residues()
-                 if r.name not in ("HOH", "NA", "CL") and r.name not in ff._templates]
-    if unmatched:
+    # RÉSIDUS SANS MODÈLE : on dit LESQUELS, et où ils sont.
+    #
+    # On ne donnait que la liste des noms. Or devant « UNK, HEM », le chercheur ne sait pas s'il
+    # s'agit d'un cofacteur qu'il faut garder, d'un sucre de cristallisation sans intérêt ou d'un
+    # résidu modifié au cœur du site actif. Il lui faut la chaîne, le numéro et la taille pour le
+    # retrouver dans sa structure et décider — c'est lui qui décide, le logiciel suit.
+    detail = []
+    for r in modeller.topology.residues():
+        if r.name in ("HOH", "NA", "CL") or r.name in ff._templates:
+            continue
+        detail.append({"nom": r.name,
+                       "numero": str(getattr(r, "id", "") or ""),
+                       "chaine": str(getattr(getattr(r, "chain", None), "id", "") or ""),
+                       "atomes": len(list(r.atoms())),
+                       "cle": "%s:%s:%s" % (str(getattr(getattr(r, "chain", None), "id", "") or ""),
+                                            r.name, str(getattr(r, "id", "") or ""))})
+    # Ceux que le chercheur a demandé de retirer sont enlevés du système, pas seulement signalés.
+    a_retirer = set(str(c) for c in (S.get("residus_retires") or []))
+    if a_retirer:
+        cibles = [r for r in modeller.topology.residues()
+                  if "%s:%s:%s" % (str(getattr(getattr(r, "chain", None), "id", "") or ""), r.name,
+                                   str(getattr(r, "id", "") or "")) in a_retirer]
+        if cibles:
+            modeller.delete(cibles)
+            log("résidus retirés du système à votre demande : %d" % len(cibles))
+            report["residus_retires"] = [str(c) for c in sorted(a_retirer)]
+            detail = [d for d in detail if d["cle"] not in a_retirer]
+    if detail:
         log("résidus sans modèle dans le champ de force (ils feront échouer la construction si rien ne les couvre) : "
-            + ", ".join(sorted(set(unmatched))[:20]))
-        report["unmatched_residues"] = sorted(set(unmatched))
+            + ", ".join(sorted(set(d["nom"] for d in detail))[:20]))
+        report["unmatched_residues"] = sorted(set(d["nom"] for d in detail))
+        report["residus_sans_modele"] = detail
     progress(4, 10, "solvatation (boîte + ions)… c'est l'étape la plus longue de la préparation")
     kw = dict(model=S["water_model"] if S["water_model"] in ("tip3p", "tip4pew", "spce") else "tip3p",
               padding=float(S["box_padding"]) * NM,

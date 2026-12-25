@@ -154,6 +154,10 @@ FIELDS: Dict[str, Tuple[str, str]] = {
     "USSMD": ("fenêtres prises sur le tirage", "1 = les points de départ de l'umbrella sampling "
                                                "viennent de la trajectoire SMD."),
     "WTOL": ("tolérance de WHAM", "Critère d'arrêt de l'itération auto-cohérente."),
+    "DEL": ("résidus retirés",
+            "Résidus sans modèle dans le champ de force que le chercheur a décidé de retirer du "
+            "système, notés « chaîne.nom.numéro ». Ils changent le système simulé, donc ils font "
+            "partie du code."),
     # ---- tags qui n'avaient jamais eu d'explication. Un code qu'on ne sait pas lire ne sert à
     # rien : c'est tout l'objet de cette page.
     "TASK": ("tâche de dynamique", "md, smd, umbrella ou pmf."),

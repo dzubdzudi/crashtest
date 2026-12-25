@@ -691,6 +691,89 @@ def pains(m: Molecule) -> List[tuple]:
     return out
 
 
+def basculer_centre(m: Molecule, idx: int) -> bool:
+    """Bascule la configuration du centre `idx` : R devient S, et inversement.
+
+    Un dessin à plat ne fixe pas la configuration, et quand une liaison en coin la fixe, c'est
+    souvent l'autre énantiomère que l'on voulait. Le seul recours était d'effacer la liaison et de
+    la redessiner dans l'autre sens, en espérant que la 3D suive.
+
+    MÉTHODE. On ne retourne pas les coordonnées à la main : échanger deux voisins donne des
+    longueurs de liaison fausses, et refléter la molécule entière basculerait TOUS les centres. On
+    inverse l'étiquette chirale du seul atome visé, puis on redemande une géométrie cohérente avec
+    ce nouveau choix. Le reste de la molécule n'est pas touché autrement que par cette cohérence.
+    """
+    if not HAS_RDKIT or not (0 <= idx < len(m.atoms)):
+        return False
+    try:
+        from rdkit.Chem import AllChem
+        mol = to_rdkit(m)
+        Chem.AssignStereochemistryFrom3D(mol)
+        rw = Chem.RWMol(mol)
+        a = rw.GetAtomWithIdx(int(idx))
+        tag = a.GetChiralTag()
+        if tag == Chem.ChiralType.CHI_TETRAHEDRAL_CW:
+            a.SetChiralTag(Chem.ChiralType.CHI_TETRAHEDRAL_CCW)
+        elif tag == Chem.ChiralType.CHI_TETRAHEDRAL_CCW:
+            a.SetChiralTag(Chem.ChiralType.CHI_TETRAHEDRAL_CW)
+        else:
+            return False                 # pas un centre dont la configuration soit fixée
+        neuf = rw.GetMol()
+        Chem.SanitizeMol(neuf)
+        if AllChem.EmbedMolecule(neuf, randomSeed=1) != 0:
+            return False
+        try:
+            AllChem.MMFFOptimizeMolecule(neuf)
+        except Exception:
+            pass
+        conf = neuf.GetConformer()
+        if conf.GetNumAtoms() != len(m.atoms):
+            return False
+    except Exception:
+        return False
+    # Les coordonnées sont posées seulement maintenant : si quoi que ce soit a échoué plus haut, la
+    # molécule du chercheur est restée intacte.
+    for i in range(len(m.atoms)):
+        pos = conf.GetAtomPosition(i)
+        m.atoms[i].x, m.atoms[i].y, m.atoms[i].z = float(pos.x), float(pos.y), float(pos.z)
+    return True
+
+
+def basculer_double_liaison(m: Molecule, a: int, b: int) -> bool:
+    """Bascule une double liaison : E devient Z, et inversement."""
+    if not HAS_RDKIT:
+        return False
+    try:
+        from rdkit.Chem import AllChem
+        mol = to_rdkit(m)
+        Chem.AssignStereochemistryFrom3D(mol)
+        rw = Chem.RWMol(mol)
+        liaison = rw.GetBondBetweenAtoms(int(a), int(b))
+        if liaison is None or liaison.GetStereo() not in (Chem.BondStereo.STEREOE,
+                                                          Chem.BondStereo.STEREOZ):
+            return False
+        liaison.SetStereo(Chem.BondStereo.STEREOZ
+                          if liaison.GetStereo() == Chem.BondStereo.STEREOE
+                          else Chem.BondStereo.STEREOE)
+        neuf = rw.GetMol()
+        Chem.SanitizeMol(neuf)
+        if AllChem.EmbedMolecule(neuf, randomSeed=1) != 0:
+            return False
+        try:
+            AllChem.MMFFOptimizeMolecule(neuf)
+        except Exception:
+            pass
+        conf = neuf.GetConformer()
+        if conf.GetNumAtoms() != len(m.atoms):
+            return False
+    except Exception:
+        return False
+    for i in range(len(m.atoms)):
+        pos = conf.GetAtomPosition(i)
+        m.atoms[i].x, m.atoms[i].y, m.atoms[i].z = float(pos.x), float(pos.y), float(pos.z)
+    return True
+
+
 def stereo_labels(m: Molecule):
     """Configurations déduites de la 3D : ({atome: 'R'|'S'}, {(a, b): 'E'|'Z'}, {atomes non définis}).
 
