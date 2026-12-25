@@ -721,6 +721,22 @@ class MdPanel(QWidget):
         except Exception:
             return []
 
+    def _graine_du_dossier(self) -> int:
+        """La graine de ce dossier de travail : relue si elle existe, tirée et gardée sinon."""
+        import random
+        chemin = Path(self._staged_dir) / "graine.txt"
+        try:
+            return int(chemin.read_text(encoding="utf-8").strip())
+        except Exception:
+            pass
+        graine = random.randint(1, 2_000_000_000)
+        try:
+            chemin.parent.mkdir(parents=True, exist_ok=True)
+            chemin.write_text(str(graine), encoding="utf-8")
+        except Exception:
+            pass                       # sans écriture, on reste au moins cohérent dans la session
+        return graine
+
     def _accorder_fenetre(self, voulue: str):
         """Jette la fenêtre pas à pas si elle ne correspond plus à la tâche demandée.
 
@@ -801,6 +817,15 @@ class MdPanel(QWidget):
         on_log(_tr("Dossier de travail : %s") % self._staged_dir)
         lig = self._ligand_path(self._staged_dir) if settings.ligand_from_editor else settings.ligand_sdf
         settings.ligand_sdf = lig or ""
+        # UNE GRAINE AUTOMATIQUE EST TIRÉE UNE FOIS POUR TOUT LE CALCUL, PAS À CHAQUE ÉTAPE.
+        #
+        # Avec « graine = 0 », `build_job` en tire une au hasard. Conduite pas à pas, chaque étape en
+        # recevait donc une différente : les étapes d'un même calcul ne se suivaient plus, et aucun
+        # des codes inscrits ne décrivait l'ensemble — alors que c'est précisément ce à quoi un code
+        # sert. Elle est donc tirée à la première étape et gardée dans le dossier de travail, où la
+        # suite du calcul la retrouve, même après avoir quitté le logiciel.
+        if not getattr(settings, "seed", 0):
+            settings.seed = self._graine_du_dossier()
         job = mdrun.build_job(settings)
         code = repro.encode_md(job["settings"])
         on_log("Code de calcul : " + code)
