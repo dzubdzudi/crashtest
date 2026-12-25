@@ -46,6 +46,22 @@ def run_payload(path: str) -> int:
     """Lit le dossier de travail décrit par `path`, écrit les figures, puis le compte rendu. 0 si tout va bien."""
     with open(path, "rb") as f:
         job = pickle.load(f)
+
+    # LA LANGUE VOYAGE AVEC LE TRAVAIL.
+    #
+    # Les figures sont dessinées ICI, dans un sous-processus, qui démarrait toujours dans la langue
+    # par défaut. Les titres et les légendes PEINTS SUR les images restaient donc en français quelle
+    # que soit la langue de l'interface — et une figure se télécharge pour être publiée, c'est-à-dire
+    # que le français s'y retrouvait dans un article en anglais. Les dialogues, eux, étaient traduits
+    # depuis longtemps : rien ne laissait deviner que les images suivaient un autre chemin.
+    try:
+        from lilian import i18n
+        langue = str(job.get("lang") or "fr")
+        if langue:
+            i18n.set_lang(langue)
+    except Exception:
+        pass
+
     sortie = {"figures": {}, "echecs": []}
 
     def rendre_compte():

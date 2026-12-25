@@ -316,6 +316,56 @@ INSPIRED: List[Tuple[str, str]] = [
 # ----------------------------------------------------------------------------- journal des versions
 CHANGELOG: List[Release] = [
     Release(
+        "0.58.0", "2026-12-25",
+        "MM-GBSA réparé, une dynamique ne laisse plus qu'un résultat, les figures suivent la langue, "
+        "et un rapport final en anglais clôt le calcul",
+        fixed=[
+            "<b>MM-GBSA comptait le ligand deux fois.</b> MDTraj classe certains noms de résidus "
+            "comme protéine — « UNK » en fait partie, et c'est le nom que portent beaucoup de "
+            "ligands sortis d'un docking. La trajectoire découpée comptait alors 17 atomes de plus "
+            "que sa propre topologie : « xyz must be shape (any, 3237, 3), you supplied "
+            "(100, 3254, 3) ». Le plantage n'était que la partie visible : si le ligand compte pour "
+            "de la protéine, le « récepteur seul » le contient et la différence d'énergies ne "
+            "mesure plus rien — elle aurait rendu un ΔG proche de zéro sans que rien ne le signale.",
+            "<b>MM-GBSA ne donnait pas ses paramètres au ligand.</b> Le champ de forces n'y était "
+            "bâti qu'avec la protéine : un ligand paramétré par OpenFF pendant la production — "
+            "c'est-à-dire tout ligand réel — n'avait plus de modèle, et l'étape s'arrêtait.",
+            "<b>La production et l'analyse ne se marquaient pas comme faites.</b> Le marquage était "
+            "répété dans chaque branche, et trois l'avaient oublié. Une dynamique menée jusqu'à "
+            "l'analyse rouvrait donc en n'ayant retenu que l'équilibrage : la production et "
+            "l'analyse semblaient n'avoir jamais eu lieu, alors que leurs fichiers étaient là.",
+            "<b>Rouvrir un dossier affichait les réglages par défaut.</b> Une dynamique menée avec "
+            "redistribution des masses d'hydrogène et un pas de 4 fs se rouvrait en 2 fs sans "
+            "redistribution, et toutes les étapes franchies passaient en « à refaire » avec un "
+            "point d'exclamation — le logiciel accusait l'utilisateur d'avoir changé d'avis alors "
+            "que c'est lui qui avait oublié.",
+            "<b>Les figures étaient toujours dessinées en français.</b> Elles le sont dans un "
+            "sous-processus, qui démarrait dans la langue par défaut : les titres peints sur les "
+            "images restaient français quelle que soit l'interface — et une figure se télécharge "
+            "pour être publiée. La langue voyage désormais avec le travail.",
+            "<b>L'onglet « 6 · Images » s'appelle « Figures »</b>, et les 134 textes encore français "
+            "du docking QTAIM/MM — vue 3D, figures 2D, dialogues « Personnaliser cette figure » et "
+            "leurs titres — sont traduits.",
+        ],
+        added=[
+            "<b>Une dynamique ne laisse plus qu'un seul résultat</b>, et un docking QTAIM/MM aussi. "
+            "Chaque étape inscrivait le sien : sept entrées pour un seul travail, un seul dossier, "
+            "et plus moyen de savoir lequel rouvrir. L'entrée existante est maintenant mise à jour, "
+            "son titre suit l'avancement et son résumé s'enrichit.",
+            "<b>Un rapport final en HTML, entièrement en anglais</b>, écrit dès l'analyse et "
+            "complété par le MM-GBSA. La page est autonome — ni Internet, ni bibliothèque, ni "
+            "Lilian — et s'ouvre dans n'importe quel navigateur, hors ligne. Elle est en anglais "
+            "même quand Lilian est en français : c'est un document qui circule.",
+            "<b>Une fenêtre de résultats en grand à la fin du calcul</b>, avec un « ? » qui dit "
+            "comment chaque chiffre est calculé et un bouton qui enregistre la figure en PNG "
+            "600 dpi. C'est la même peinture à l'écran et dans le fichier : ce qu'on publie est ce "
+            "qu'on a regardé.",
+            "<b>Une seule pose par conformère par défaut</b> dans le docking QTAIM/MM. Neuf poses "
+            "par conformère faisaient des dizaines de régions quantiques à calculer pour des "
+            "placements qui ne diffèrent souvent que de quelques dixièmes d'ångström.",
+        ],
+    ),
+    Release(
         "0.57.0", "2026-12-25",
         "Les résultats de dynamique portent leur étape, partagent une graine, et l'analyse écarte "
         "vraiment le début de trajectoire qu'on lui demande",

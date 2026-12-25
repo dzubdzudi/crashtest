@@ -100,6 +100,13 @@ MOTEURS = {
     "fenêtres non enregistrées (%s) : le PMF devra être relancé avec elles":
         "windows not saved (%s): the PMF will have to be rerun together with them",
 
+    "MM-GBSA : molécule du ligand indisponible (%s) ; on tentera sans.":
+        "MM-GBSA: ligand molecule unavailable (%s); we will try without it.",
+    "MM-GBSA : paramètres du ligand indisponibles (%s).":
+        "MM-GBSA: ligand parameters unavailable (%s).",
+    "la sélection protéine/ligand se recouvre encore : %d atomes pour %d distincts.":
+        "the protein/ligand selection still overlaps: %d atoms for %d distinct ones.",
+
     # ---- traces laissées sur le disque
     "point de reprise indisponible (%s) : la trajectoire reste écrite au fil de l'eau":
         "no checkpoint available (%s): the trajectory is still written as it goes",

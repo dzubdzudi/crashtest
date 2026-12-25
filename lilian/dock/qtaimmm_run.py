@@ -650,6 +650,13 @@ class Campaign:
             payload = sub / ("figures_job_%s.pkl" % nom_groupe)
             job = dict(base)
             job["want"] = want
+            # La langue part AVEC le travail : le sous-processus qui dessine n'a aucun autre moyen
+            # de la connaître, et les titres sont peints sur les images.
+            try:
+                from lilian import i18n
+                job["lang"] = i18n.lang()
+            except Exception:
+                job["lang"] = "fr"
             try:
                 with open(payload, "wb") as f:
                     pickle.dump(job, f, protocol=4)

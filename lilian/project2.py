@@ -333,6 +333,30 @@ class LilianProject:
         self._valider()
 
     # ------------------------------------------------------------ résultats
+    def result_du_dossier(self, sid: int, kind: str, folder: str):
+        """Le résultat déjà inscrit pour ce dossier de travail, s'il y en a un.
+
+        Un calcul conduit par étapes est UN calcul : il doit laisser une entrée, pas sept. Le
+        dossier de travail est ce qui les relie — c'est lui qu'on rouvrira.
+        """
+        if not folder:
+            return None
+        rel = self.chemin_relatif(folder)
+        for r in self.results(sid):
+            if r["kind"] == kind and r["folder"] in (rel, str(folder)):
+                return r
+        return None
+
+    def maj_result(self, rid: int, title: str, params: Dict, summary: Dict, code: str = "",
+                   folder: str = "") -> int:
+        """Met à jour un résultat déjà inscrit, au lieu d'en ajouter un second."""
+        self.db.execute(
+            "UPDATE results SET title=?, params=?, summary=?, code=?, folder=? WHERE id=?",
+            (title, json.dumps(params or {}, default=str), json.dumps(summary or {}, default=str),
+             code or "", self.chemin_relatif(folder) if folder else "", int(rid)))
+        self._valider()
+        return int(rid)
+
     def add_result(self, sid: int, kind: str, title: str, params: Dict, summary: Dict, code: str = "", folder: str = "") -> int:
         folder = self.chemin_relatif(folder) if folder else ""
         rel = ""

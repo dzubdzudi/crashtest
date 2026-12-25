@@ -2279,8 +2279,9 @@ from lilian.traduction_lot59 import LOT59  # noqa: E402
 from lilian.traduction_repro import REPRO  # noqa: E402
 from lilian.traduction_moteurs import MOTEURS  # noqa: E402
 from lilian.traduction_md import MD  # noqa: E402
+from lilian.traduction_qtaim import QTAIM  # noqa: E402
 
 TOUS = [DESSIN_2D, QUANTIQUE, DOCKING, DYNAMIQUE, CRIBLAGE, DIVERS, FICHIERS,
         REGLAGES_FIGURES, QTAIMMM, DERNIERS, PEINTS, JOURNAUX, LOT57,
         CRIBLAGE_DONNEES, CRIBLAGE_AIDES,
-        RAPPORT, LOT59, REPRO, MOTEURS, MD]
+        RAPPORT, LOT59, REPRO, MOTEURS, MD, QTAIM]

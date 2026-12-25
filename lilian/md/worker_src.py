@@ -1366,10 +1366,26 @@ def mmgbsa(topology, S, max_frames=50):
     if not len(sel_lig):
         return {"mmgbsa_error": "aucun ligand trouvé dans la trajectoire (résidus cherchés : %s). "
                                 "MM-GBSA n'a de sens que pour un complexe." % ", ".join(lig_names)}
-    sel_prot = traj.top.select("protein")
+    # LE LIGAND EST RETIRÉ DE LA SÉLECTION « PROTÉINE », ET NON SIMPLEMENT AJOUTÉ APRÈS.
+    #
+    # MDTraj classe certains noms de résidus comme protéine — « UNK » en fait partie, et c'est le nom
+    # que portent beaucoup de ligands sortis d'un docking. Les concaténer donnait alors un tableau où
+    # le ligand figurait DEUX FOIS : la trajectoire découpée comptait 17 atomes de plus que sa propre
+    # topologie, d'où « xyz must be shape (any, 3237, 3), you supplied (100, 3254, 3) ».
+    #
+    # Le plantage n'était que la partie visible. Si le ligand compte pour de la protéine, le
+    # « récepteur seul » le contient, et la différence d'énergies ne mesure plus rien : elle aurait
+    # rendu un ΔG proche de zéro sans que rien ne le signale. Mieux valait l'arrêt.
+    ens_lig = set(int(i) for i in sel_lig)
+    sel_prot = np.array([int(i) for i in traj.top.select("protein") if int(i) not in ens_lig],
+                        dtype=int)
     if not len(sel_prot):
         return {"mmgbsa_error": "aucune protéine trouvée dans la trajectoire."}
-    keep = np.concatenate([sel_prot, sel_lig])
+    keep = np.concatenate([sel_prot, np.array(sorted(ens_lig), dtype=int)])
+    if len(set(int(i) for i in keep)) != len(keep):
+        return {"mmgbsa_error": "la sélection protéine/ligand se recouvre encore : "
+                                "%d atomes pour %d distincts."
+                                % (len(keep), len(set(int(i) for i in keep)))}
     sub = traj.atom_slice(keep)
     step = max(1, sub.n_frames // int(max_frames))
     sub = sub[::step]
@@ -1377,10 +1393,29 @@ def mmgbsa(topology, S, max_frames=50):
     sub.save_pdb("mmgbsa_complex.pdb")
     n_prot = len(sel_prot)
 
+    # LE LIGAND A BESOIN DE SES PARAMÈTRES ICI AUSSI.
+    #
+    # Le champ de forces n'était bâti qu'avec la protéine : un ligand paramétré par OpenFF pendant la
+    # production — c'est-à-dire tout ligand réel — n'avait plus de modèle au moment du MM-GBSA, et
+    # l'étape s'arrêtait sur « le champ de forces n'accepte pas ce sous-système ». On refait donc ici
+    # exactement ce que la construction du système a fait : le même générateur, donc les mêmes
+    # charges et les mêmes paramètres, sans quoi l'énergie du complexe et celle du ligand seul ne
+    # seraient pas comparables.
+    lig_mol = None
+    try:
+        lig_mol = ligand_molecule()
+    except Exception as exc:
+        log("MM-GBSA : molécule du ligand indisponible (%s) ; on tentera sans." % exc)
+
     def energies(pdb_path, atom_range):
         """Énergies d'un sous-système, image par image, en solvant implicite."""
         pdb = app.PDBFile(pdb_path)
         ff = app.ForceField(S["protein_ff"], "implicit/gbn2.xml")
+        if lig_mol is not None:
+            try:
+                ff.registerTemplateGenerator(ligand_template_generator(lig_mol, {}))
+            except Exception as exc:
+                log("MM-GBSA : paramètres du ligand indisponibles (%s)." % exc)
         try:
             system = ff.createSystem(pdb.topology, nonbondedMethod=app.NoCutoff,
                                      constraints=None, rigidWater=False)
@@ -1654,7 +1689,6 @@ try:
             sim.reporters.clear()
             report["state_data"] = read_csv("nvt.csv")
             save_state(sim)
-            marquer_etape(st)
             res.update({"ok": True, "report": report, "stage": st})
         elif st == "npt":
             system.addForce(mm.MonteCarloBarostat(float(S["pressure_bar"]) * unit.bar,
@@ -1667,7 +1701,6 @@ try:
             sim.reporters.clear()
             report["state_data"] = read_csv("npt.csv")
             save_state(sim)
-            marquer_etape(st)
             res.update({"ok": True, "report": report, "stage": st})
         elif st == "production":
             if float(S["pressure_bar"]) > 0:
@@ -1708,7 +1741,6 @@ try:
                                  "barrier_kj": (max(v for v in pmf_v if v is not None)
                                                 if any(v is not None for v in pmf_v) else None)}
                 report["overlap"] = recouvrement(fenetres)
-                marquer_etape(st)
                 res.update({"ok": True, "report": report, "stage": st})
             else:
                 g1 = group_indices(sim.topology, S["smd_group1"], lig_resnames)
@@ -1727,7 +1759,6 @@ try:
                     ecrire_fenetres(report.get("windows") or [])
                 sim.reporters.clear()
                 save_state(sim)
-                marquer_etape(st)
                 res.update({"ok": True, "report": report, "stage": st})
         elif st == "analysis":
             # ---- AUCUNE DYNAMIQUE : on relit la trajectoire déjà produite.
@@ -1750,6 +1781,15 @@ try:
             progress(8, 10, "MM-GBSA sur la trajectoire…")
             report.update(mmgbsa(sim.topology, S))
             res.update({"ok": True, "report": report, "stage": st})
+        # UNE ÉTAPE RÉUSSIE SE MARQUE ICI, AU POINT DE SORTIE COMMUN.
+        #
+        # Le marquage était répété dans chaque branche, et trois l'avaient oublié : la
+        # production, l'analyse et le MM-GBSA. Une dynamique menée jusqu'à l'analyse rouvrait
+        # donc en n'ayant retenu que l'équilibrage — la production et l'analyse semblaient
+        # n'avoir jamais eu lieu, alors que leurs fichiers étaient sur le disque. Le poser une
+        # fois, là où toutes les branches passent, empêche la quatrième de l'oublier à son tour.
+        if res.get("ok"):
+            marquer_etape(st)
         res.setdefault("report", report)["fichiers"] = fichiers_ecrits()
         annoncer_fichiers()
         json.dump(res, open("result.json", "w"), default=str)
@@ -1762,7 +1802,7 @@ try:
     # valent couramment 10⁵ kJ/mol/nm, et la trajectoire partait en NaN au premier pas — en annonçant
     # « divergé pendant production », alors que l'utilisateur avait demandé la préparation.
     if st in ("prep", "minimize"):
-        marquer_etape(st)
+        marquer_etape(st)                 # second point de sortie : il a son propre marquage
         res.update({"ok": True, "report": report, "stage": st})
         res.setdefault("report", report)["fichiers"] = fichiers_ecrits()
         annoncer_fichiers()

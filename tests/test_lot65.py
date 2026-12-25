@@ -99,7 +99,13 @@ class LaDynamiqueInscritUnResultatRouvrable(unittest.TestCase):
                 self.assertEqual(avant + 1, len(self.notes), "étape %s non inscrite" % stage)
                 genre, titre, _reglages, _resume, code, dossier = self.notes[-1]
                 self.assertEqual("md", genre)
-                self.assertIn(stage, titre)
+                # Le titre nomme le calcul et l'étape atteinte, dans la langue de l'interface ;
+                # c'est le CODE qui porte l'étape sous une forme stable, et c'est lui qu'on contrôle.
+                self.assertTrue(titre.strip(), "un résultat sans titre ne se choisit pas")
+                from lilian.md.run import DESCRIPTIONS
+                from lilian.traduction import tr_texte
+                self.assertIn(tr_texte(DESCRIPTIONS[stage][0]), titre,
+                              "le titre doit dire jusqu'où le calcul est allé : %r" % titre)
                 self.assertTrue(code, "l'étape %s doit porter un code de calcul" % stage)
                 self.assertTrue(code.startswith("LIL1,MD,"), "code inattendu : %r" % code)
                 self.assertIn("STAGE:%s" % stage, code,
