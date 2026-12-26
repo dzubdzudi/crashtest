@@ -11,7 +11,13 @@ from lilian.chem import rdkit_bridge as rb
 from lilian.chem.molecule import Molecule
 from lilian.ui.main_window import MainWindow
 
-app = QApplication([])
+# UNE SEULE APPLICATION QT PAR PROCESSUS.
+#
+# Ce fichier s'exécute aussi tout seul (`python tests/test_gui_smoke.py`), d'où l'application créée
+# ici. Mais quand pytest l'importe APRÈS un autre fichier qui en a déjà créé une, Qt refuse la
+# seconde : « Please destroy the QApplication singleton before creating a new one », et la collecte
+# s'arrête — un échec qui ne dépend que de l'ordre des fichiers.
+app = QApplication.instance() or QApplication([])
 w = MainWindow()
 w.resize(1300, 800)
 w.show()

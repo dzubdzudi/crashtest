@@ -159,7 +159,12 @@ class Multiplicity(unittest.TestCase):
     def test_drawn_radicals_win(self):
         s = spin.guess(["C", "H", "H", "H"], radicals=1)
         self.assertEqual(s.mult, 2)
-        self.assertIn("célibataire", s.reason)
+        # LE MOTIF EST TRADUIT DEPUIS LE LOT 70 : il traversait en français dans une interface
+        # anglaise. Le test regarde donc ce qu'il DIT, dans la langue où il le dit, et non un mot
+        # français — sinon il tombe selon l'ordre d'exécution des fichiers de test.
+        from lilian import i18n
+        attendu = "célibataire" if i18n.lang() != "en" else "unpaired"
+        self.assertIn(attendu, s.reason)
 
     def test_dioxygen_is_triplet(self):
         self.assertEqual(spin.guess(["O", "O"]).mult, 3)
