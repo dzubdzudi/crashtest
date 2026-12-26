@@ -31,10 +31,22 @@ def _solvent_sentence(p: Dict, eng: str, c: _Cites) -> str:
     if isinstance(s, (list, tuple)):
         model, solv = (list(s) + ["", ""])[:2]
     else:
-        model, solv = "", str(s)
+        # LE SOLVANT ÉCRIT EN UNE SEULE CHAÎNE EST DÉCOUPÉ.
+        #
+        # Un code de reproductibilité porte « ALPB:water », ou « PCM:CPCM:Water » quand le modèle
+        # continu est nommé. La chaîne entière atterrissait dans `solv` en laissant `model` vide,
+        # et la phrase qui suit déclarait alors le calcul « in the gas phase » — pour un calcul
+        # bel et bien solvaté. Dans un article, c'est une méthode fausse, pas une imprécision.
+        morceaux = [x for x in str(s).split(":") if x]
+        if len(morceaux) >= 3:               # PCM:CPCM:Water — le modèle précis est au milieu
+            model, solv = morceaux[1], morceaux[2]
+        elif len(morceaux) == 2:             # ALPB:water
+            model, solv = morceaux[0], morceaux[1]
+        else:
+            model, solv = "", str(s)
     if not model:
         return "Calculations were performed in the gas phase. "
-    if eng == "xtb":
+    if eng.lower() == "xtb" or model.upper() == "ALPB":
         return (f"Solvent effects ({solv}) were included with the analytical linearised Poisson–Boltzmann (ALPB) implicit "
                 f"solvation model {c('ALPB')}. ")
     eps, english = pyscfrun.SOLVENTS.get(solv, (None, solv))
@@ -48,8 +60,14 @@ def _solvent_sentence(p: Dict, eng: str, c: _Cites) -> str:
 
 def _dft(r: Dict, c: _Cites) -> str:
     p, s = r["params"], r["summary"]
-    eng = p.get("engine", "xtb")
-    task = p.get("task", "opt")
+    # LE NOM DU MOTEUR EST COMPARÉ SANS TENIR COMPTE DE LA CASSE.
+    #
+    # Les réglages d'une session portent « xtb », un code de reproductibilité porte « XTB » : la
+    # comparaison stricte envoyait tout code relu dans la branche PySCF, et le paragraphe annonçait
+    # « performed with PySCF » pour un calcul semi-empirique. Une méthode fausse dans un article
+    # est pire qu'une méthode absente.
+    eng = str(p.get("engine", "xtb") or "").lower()
+    task = str(p.get("task", "opt") or "").lower()
     t = ""
     if eng == "xtb":
         lv = str(p.get("level", "--gfn 2")).replace("--gfnff", "GFNFF").replace("--gfn 2", "GFN2").replace("--gfn 1", "GFN1")

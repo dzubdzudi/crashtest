@@ -316,6 +316,104 @@ INSPIRED: List[Tuple[str, str]] = [
 # ----------------------------------------------------------------------------- journal des versions
 CHANGELOG: List[Release] = [
     Release(
+        "0.64.0", "2026-12-26",
+        "Le rapport d'une dynamique dit enfin ce qui s'est passé : la bonne durée, le ligand, le "
+        "MM-GBSA, et une figure à la fois",
+        added=[
+            "<b>Chaque figure a son aide et son enregistrement.</b> Un « ? » qui explique CETTE "
+            "figure — comment la lire, ce qu'un plateau ou une dispersion veut dire — et un bouton "
+            "qui l'enregistre seule en 600 dpi, puisque ce qu'on met dans un article est une "
+            "figure et non la planche entière.",
+            "<b>Un trait de lecture suit la souris</b> dans le rapport du logiciel, comme il le "
+            "faisait déjà dans la page HTML : la valeur exacte de chaque courbe à l'abscisse "
+            "survolée, au lieu de viser une graduation à l'œil. Il ne part pas dans le PNG.",
+            "<b>Le rapport se met en plein écran d'un bouton</b>, et en revient.",
+            "<b>Deux figures de plus.</b> Le RMSD de la protéine a désormais la sienne, à son "
+            "échelle : tracée avec celle du ligand, elle s'écrasait contre l'axe. Et le MM-GBSA a "
+            "la sienne, image par image — c'est la DISPERSION qui dit si la moyenne vaut quelque "
+            "chose.",
+        ],
+        fixed=[
+            "<b>Une nanoseconde s'affichait de 0 à 0,1 ns.</b> L'axe du temps était repris brut du "
+            "fichier de trajectoire, que mdtraj remplit de 0, 1, 2… quand le DCD ne porte pas son "
+            "pas — soit une picoseconde par image quelle que soit la simulation. Il est "
+            "reconstruit à partir des réglages, et décalé du début écarté.",
+            "<b>Un ligand nommé UNK n'existait pas pour l'analyse.</b> Elle ne cherchait que "
+            "« LIG », là où le MM-GBSA connaissait déjà UNK et UNL. Le rapport sortait donc sans "
+            "écart quadratique du ligand, sans contacts et sans liaisons hydrogène — sans rien "
+            "dire, comme s'il n'y avait pas de ligand.",
+            "<b>Le MM-GBSA ne figurait nulle part dans le rapport.</b> Le calcul tournait et "
+            "rendait sa moyenne, mais ni carte ni figure n'en portaient trace.",
+            "<b>« ns skipped for RMSD » était sans effet.</b> Le réglage — comme le seuil de "
+            "contact et l'occupation des liaisons hydrogène — n'était lu que par un appel sur "
+            "quatre : après une production ordinaire ou une étape dérivée, les valeurs par défaut "
+            "reprenaient la main en silence. La case portait d'ailleurs un nom français.",
+            "<b>Le code de calcul de la MD était coupé.</b> Il s'affichait dans une boîte de "
+            "message, qui ne replie qu'aux espaces : un code n'en contient aucun. Il a maintenant "
+            "sa fenêtre, repliable, sélectionnable, avec un bouton pour le copier.",
+            "<b>L'indication GPU / CPU a quitté la barre du 3D</b>, comme demandé ; le diagnostic "
+            "complet reste dans Réglages.",
+            "<b>Anglais.</b> Le rapport de dynamique en entier — titres de figures, axes, "
+            "réglages, méthode —, la fenêtre de rapport, le configurateur de structures "
+            "biologiques et la fenêtre QTAIM/MM.",
+        ],
+    ),
+    Release(
+        "0.63.0", "2026-12-26",
+        "Les chemins de réaction tournent sous Windows, la carte ESP est à la bonne taille, et le "
+        "logiciel n'empêche plus de dessiner ce qu'on veut",
+        added=[
+            "<b>« Build Mat & Meth from a code ».</b> Dans l'onglet Reproducibility, un code de "
+            "calcul suffit désormais à rédiger le paragraphe « Materials and Methods » "
+            "correspondant, références comprises, prêt à coller dans un manuscrit. Ce qu'un code "
+            "ne porte pas — le nom du système, la durée simulée, la version exacte d'un "
+            "programme — est listé à part plutôt qu'inventé.",
+            "<b>La bande élastique a sa fenêtre.</b> Elle s'ouvre depuis le menu DFT, au centre de "
+            "l'écran, avec les deux structures en grand côte à côte. Dans un onglet du panneau de "
+            "calcul, les deux vues tombaient sous deux cents pixels : on n'y distinguait rien.",
+            "<b>Le repère de valence se coupe</b> depuis Réglages, et son cercle est devenu un "
+            "halo discret au lieu d'un trait orange en pointillé qui se lisait comme une faute.",
+        ],
+        fixed=[
+            "<b>OptTS, IRC et NEB échouaient sous Windows.</b> Le sous-processus était lancé sans "
+            "les trois précautions qu'exige Windows : une fenêtre de console noire s'ouvrait hors "
+            "du logiciel, la sortie était décodée avec l'encodage de la console — « 'charmap' "
+            "codec can't decode byte 0x81 » — et le fil de lecture mourait en laissant le journal "
+            "vide et un code de retour qui ne disait rien. L'appel à xtb, répété une fois par "
+            "gradient, ouvrait autant de fenêtres.",
+            "<b>Dessiner un azote à cinq liaisons plantait le relâchement de la souris.</b> "
+            "L'indice de l'atome de départ, retenu à l'appui, pouvait désigner un autre atome — "
+            "ou plus rien — au relâchement, parce que poser une liaison réajuste les hydrogènes. "
+            "D'où « Atom(el='H', …) is not in list », le dessin perdu, et le geste qui semblait "
+            "refusé. La valence inhabituelle est signalée, jamais empêchée.",
+            "<b>La carte ESP sortait 1,89 fois trop grande et décalée.</b> Son origine et son pas "
+            "partaient à l'affichage en bohr, alors que la vue 3D place les atomes en ångströms. "
+            "La molécule se retrouvait minuscule dans un coin d'une bulle énorme — et, sortant de "
+            "la boîte ainsi dilatée, la surface n'y était pas fermée : c'était le trou.",
+            "<b>La carte ESP ne s'affichait qu'après avoir rouvert le résultat.</b> Les grilles "
+            "vivent en fichiers à côté du résultat ; seule la relecture d'un résultat enregistré "
+            "les rechargeait. Le logiciel répondait « lance d'abord un calcul Carte ESP » alors "
+            "que le calcul venait d'aboutir. Au passage, l'ESP n'est plus annoncée indisponible "
+            "en GFN2 — elle y est calculable depuis deux versions.",
+            "<b>Un Materials and Methods pouvait être FAUX.</b> Le solvant écrit en une seule "
+            "chaîne n'était jamais découpé : un calcul dans l'eau était déclaré « in the gas "
+            "phase ». Et le nom du moteur était comparé en tenant compte de la casse, de sorte "
+            "qu'un calcul semi-empirique était annoncé « performed with PySCF ».",
+            "<b>La fenêtre du scan avait disparu.</b> Après un scan, les réglages se replient pour "
+            "laisser la place à la courbe, et seul « Modifier la configuration » les ramenait : "
+            "demander les deux atomes depuis le menu DFT menait à une page vide. Déplier les "
+            "réglages remonte désormais en haut de la page.",
+            "<b>Le choix du genre de calcul ajouté en 0.62 a été retiré</b>, et la bande "
+            "élastique a rejoint la liste du menu DFT, auprès du scan et de la RMN.",
+            "<b>Anglais.</b> L'infobulle de valence inhabituelle, les descripteurs du bouton logP, "
+            "les extrémités du peptide dans BIO, les infobulles des outils 2D (gomme, pinceau, "
+            "nettoyer), la barre du 3D, et une trentaine d'autres textes relevés par un détecteur "
+            "qui apprend le vocabulaire français des tables de traduction elles-mêmes.",
+            "<b>Le bouton « … » du 3D a disparu</b> : il ouvrait un diagnostic qui est dans "
+            "Réglages. L'indication GPU ou CPU reste, comme simple témoin.",
+        ],
+    ),
+    Release(
         "0.62.0", "2026-12-26",
         "Les chemins de réaction tournent vraiment, le MM-GBSA aboutit, et la bande élastique a "
         "sa page",

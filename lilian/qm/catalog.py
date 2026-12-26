@@ -355,8 +355,14 @@ def available_after(selected, engine: str = "pyscf") -> List[Tuple[str, bool, st
             # Construite mot à mot, cette raison ne peut pas figurer entière dans un
             # dictionnaire : les noms des mots-clés qui manquent changent à chaque fois.
             why = (_tr("demande") + " " + (" %s " % _tr("ou")).join(holders)) if holders else ""
-        if ok and engine == "xtb" and key in ("esp", "nmr", "uv", "qtaim"):
-            ok, why = False, "indisponible en semi-empirique"
+        # L'ESP EST DISPONIBLE EN SEMI-EMPIRIQUE, ET NE DOIT PLUS ÊTRE ANNONCÉE COMME ABSENTE.
+        #
+        # Cette liste datait d'avant la carte ESP calculée par xtb. Elle restait vraie pour la RMN,
+        # l'UV et le QTAIM, mais pour l'ESP elle affichait « indisponible » alors que le calcul
+        # tournait et produisait sa carte : l'utilisateur lançait, voyait le message, et concluait
+        # que rien n'avait marché.
+        if ok and engine == "xtb" and key in ("nmr", "uv", "qtaim"):
+            ok, why = False, _tr("indisponible en semi-empirique")
         out.append((label, ok, why))
     return out
 

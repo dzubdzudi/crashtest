@@ -54,6 +54,9 @@ import numpy as np
 BOHR = 0.52917721092
 HARTREE_KCAL = 627.509474
 
+# Windows ouvre une fenêtre de console pour chaque processus lancé sans ce drapeau.
+SANS_FENETRE = 0x08000000 if sys.platform.startswith("win") else 0
+
 JOB = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
 DOSSIER = Path(JOB["workdir"])
 JOURNAL = DOSSIER / "journal_chemin.txt"
@@ -171,8 +174,14 @@ def moteur(molecule, dossier):
                                              encoding="utf-8")
             env = dict(os.environ)
             env.update(JOB.get("env") or {})
+            # Ce lancement est répété UNE FOIS PAR GRADIENT, soit des centaines de fois : sans
+            # `creationflags`, Windows ouvrirait autant de fenêtres de console clignotantes. Et
+            # sans `encoding`, la sortie de xtb serait décodée avec l'encodage de la console,
+            # qui casse au premier octet venu d'ailleurs.
             p = subprocess.run([JOB["xtb"]] + list(JOB["args"]) + ["mol.xyz"], cwd=str(travail),
-                               env=env, capture_output=True, text=True)
+                               env=env, capture_output=True, text=True, encoding="utf-8",
+                               errors="replace", stdin=subprocess.DEVNULL,
+                               creationflags=SANS_FENETRE)
             f = travail / "gradient"
             if p.returncode != 0 or not f.exists():
                 raise RuntimeError("xtb n'a pas produit de gradient (code %s). Dernières lignes :\n%s"
@@ -315,7 +324,8 @@ def interpreteur() -> Optional[Path]:
 
 def _a_geometric(py) -> bool:
     try:
-        r = subprocess.run([str(py), "-c", "import geometric"], capture_output=True, timeout=120)
+        r = subprocess.run([str(py), "-c", "import geometric"], capture_output=True, timeout=120,
+                           stdin=subprocess.DEVNULL, creationflags=manager.NO_WINDOW)
         return r.returncode == 0
     except Exception:
         return False
@@ -360,9 +370,24 @@ def run(tache: str, els: Sequence[str], coords, reglages: X.XtbSettings, dossier
     if rf.exists():
         rf.unlink()
     env = manager.child_env({})
+    # TROIS RÉGLAGES QUE WINDOWS NE PARDONNE PAS.
+    #
+    # `creationflags` : sans lui, Windows ouvre une FENÊTRE DE CONSOLE à chaque lancement — une
+    # fenêtre noire hors du logiciel, pour un calcul censé se dérouler dans le journal.
+    #
+    # `encoding="utf-8", errors="replace"` : sans eux, Python décode la sortie avec l'encodage de
+    # la console (cp1252 en France). Le premier octet venu d'ailleurs — un « é » de nos messages,
+    # un caractère de xtb — faisait « 'charmap' codec can't decode byte 0x81 ». L'exception
+    # remontait dans le fil de lecture, le journal restait VIDE, et le processus mourait sur un
+    # code 3221225786 qui ne disait rien de la vraie cause.
+    #
+    # `stdin=DEVNULL` : un processus sans entrée héritée ne peut pas se bloquer en attendant une
+    # saisie que personne ne fera.
     p = subprocess.Popen([str(py), str(d / "worker.py"), str(d / "job.json")], cwd=str(d),
-                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                         bufsize=1, env=env)
+                         stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                         stderr=subprocess.STDOUT, text=True, encoding="utf-8",
+                         errors="replace", bufsize=1, env=env,
+                         creationflags=manager.NO_WINDOW)
     try:
         for ligne in iter(p.stdout.readline, ""):
             ligne = ligne.rstrip("\n")

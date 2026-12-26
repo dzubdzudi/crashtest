@@ -265,11 +265,22 @@ def carte_esp(md, n_pot: int = 64, n_rho: Optional[int] = None, marge: float = 3
 
     pot = (potentiel_nucleaire(o_c, h_c, d_c, xyz_bohr, zeff)
            - potentiel_electronique(rho_c, h_c))
+    # L'ORIGINE ET LE PAS SORTENT EN ÅNGSTRÖMS, PAS EN BOHR.
+    #
+    # Le calcul se mène en bohr — c'est l'unité des densités et des potentiels — mais l'affichage
+    # attend des ångströms : c'est en ångströms que la vue 3D place les atomes, et la grille ESP de
+    # PySCF, écrite avant celle-ci, les lui donne déjà ainsi.
+    #
+    # Exportés en bohr, l'origine et le pas donnaient une surface 1,89 fois TROP GRANDE et décalée
+    # d'autant : une bulle énorme, dans un coin de laquelle flottait une molécule minuscule. Et
+    # comme la molécule sortait de la boîte ainsi dilatée, la surface n'y était pas fermée — d'où
+    # le trou.
     return {
-        "dims": [int(x) for x in d_f], "origin": [float(x) for x in o_f], "step": float(h_f),
+        "dims": [int(x) for x in d_f], "origin": [float(x) * BOHR for x in o_f],
+        "step": float(h_f) * BOHR,
         "rho": rho.astype(np.float32),
-        "pot_dims": [int(x) for x in d_c], "pot_origin": [float(x) for x in o_c],
-        "pot_step": float(h_c), "pot": pot.astype(np.float32),
+        "pot_dims": [int(x) for x in d_c], "pot_origin": [float(x) * BOHR for x in o_c],
+        "pot_step": float(h_c) * BOHR, "pot": pot.astype(np.float32),
         "n_points": int(d_c[0] * d_c[1] * d_c[2]),
         "pot_min": float(pot.min()), "pot_max": float(pot.max()),
         "valence": bool(valence), "n_electrons": n_el, "n_electrons_grille": n_grille,

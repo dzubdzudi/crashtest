@@ -120,8 +120,8 @@ def build(res: Dict, params: Dict, out_path) -> str:
 
     cards = []
     if sl:
-        cards.append(_card("Écart quadratique du ligand", "%.2f ± %.2f Å" % (sl["mean"], sl["sd"]),
-                           "maximum %.2f A \u00b7 second half %.2f A" % (sl["max"], sl["second_half"])))
+        cards.append(_card("Ligand RMSD", "%.2f ± %.2f Å" % (sl["mean"], sl["sd"]),
+                           "maximum %.2f Å · second half %.2f Å" % (sl["max"], sl["second_half"])))
     if sp:
         cards.append(_card("Protein RMSD", "%.2f ± %.2f Å" % (sp["mean"], sp["sd"]),
                            "maximum %.2f Å" % sp["max"]))
@@ -138,19 +138,70 @@ def build(res: Dict, params: Dict, out_path) -> str:
             series.append({"name": "Protein (backbone)", "x": t_ns, "y": prot})
         if lig:
             series.append({"name": "Ligand (fitted on the protein)", "x": t_ns, "y": lig})
-        charts.append({"title": "Écart quadratique au cours du temps", "xlabel": "Temps (ns)",
-                       "ylabel": "Écart (Å)", "xname": "t =", "unit": " Å", "series": series})
+        charts.append({"title": "RMSD over time", "xlabel": "Time (ns)",
+                       "ylabel": "RMSD (Å)", "xname": "t =", "unit": " Å", "series": series,
+                       "help": "Each frame is superposed on the first by fitting the protein "
+                               "backbone. A plateau means the structure has settled; a steady "
+                               "rise means it has not."})
+    if t_ns and prot and lig:
+        # LE RMSD DE LA PROTÉINE A SA PROPRE FIGURE.
+        #
+        # Tracé sur les mêmes axes que celui du ligand, il s'écrase : le ligand bouge de plusieurs
+        # ångströms là où le squelette varie de quelques dixièmes, et la courbe de la protéine
+        # devenait une ligne plate collée à l'axe, illisible — ce qui revenait à ne pas l'avoir.
+        charts.append({"title": "Protein RMSD over time", "xlabel": "Time (ns)",
+                       "ylabel": "RMSD (Å)", "xname": "t =", "unit": " Å",
+                       "help": "The protein backbone alone, on its own scale. Read the plateau: "
+                               "its height says how far the fold has settled from the starting "
+                               "structure, and its flatness says whether it has settled at all.",
+                       "series": [{"name": "Protein (backbone)", "x": t_ns, "y": prot}]})
     if t_ns and contacts:
-        charts.append({"title": "Ligand-protein contacts", "xlabel": "Temps (ns)",
-                       "ylabel": "Nombre d'atomes", "xname": "t =", "yd": 0,
+        charts.append({"title": "Ligand-protein contacts", "xlabel": "Time (ns)",
+                       "ylabel": "Number of atoms", "xname": "t =", "yd": 0,
+                       "help": "Protein heavy atoms within 4.0 Å of a ligand heavy atom. A contact count that collapses to zero means the ligand has left the pocket.",
                        "series": [{"name": "Contacts", "x": t_ns, "y": [float(x) for x in contacts]}]})
     if rmsf:
         charts.append({"title": "Per-residue fluctuation (RMSF)", "xlabel": "Residue", "ylabel": "RMSF (Å)",
                        "xname": "residue", "xd": 0, "unit": " Å",
+                       "help": "How much each C-alpha moves around its own mean position. Peaks are loops and chain ends; a rigid core should stay low.",
                        "series": [{"name": "Cα", "x": [float(x) for x in resid], "y": rmsf}]})
     if t_ns and rg:
-        charts.append({"title": "Rayon de giration", "xlabel": "Temps (ns)", "ylabel": "Rg (Å)",
-                       "xname": "t =", "unit": " Å", "series": [{"name": "Rg", "x": t_ns, "y": rg}]})
+        charts.append({"title": "Radius of gyration", "xlabel": "Time (ns)", "ylabel": "Rg (Å)",
+                       "xname": "t =", "unit": " Å", "series": [{"name": "Rg", "x": t_ns, "y": rg}],
+                       "help": "Overall compactness of the protein. A sudden rise means the "
+                               "fold is opening up; a slow drift may simply be the box settling."})
+
+    # ---- MM-GBSA : IL N'EN FIGURAIT RIEN -----------------------------------------------------
+    #
+    # Le calcul tournait et rendait sa moyenne, mais le rapport n'en portait NI CARTE NI FIGURE :
+    # on lisait un zéro par défaut venu d'ailleurs, sans savoir si le calcul avait abouti, ni si
+    # la valeur était stable ou dérivait d'un bout à l'autre de la trajectoire.
+    gb = res.get("mmgbsa") or {}
+    if gb and gb.get("frames"):
+        cards.append(_card("MM-GBSA binding enthalpy", "%.1f ± %.1f kcal/mol"
+                           % (gb.get("dG_kcal", 0.0), (gb.get("dG_sd", 0.0) or 0.0) / 4.184),
+                           "%d frames · no entropy term" % int(gb.get("frames", 0))))
+        serie = [float(x) for x in (gb.get("dG_frames_kcal") or [])]
+        if serie:
+            # L'axe des temps du MM-GBSA est celui de la portion analysée : il n'y a pas forcément
+            # une image MM-GBSA par image de trajectoire.
+            if len(serie) == len(t_ns):
+                xs = t_ns
+            else:
+                pas = (t_ns[-1] - t_ns[0]) / max(1, len(serie) - 1) if len(t_ns) > 1 else 1.0
+                base = t_ns[0] if t_ns else 0.0
+                xs = [base + i * pas for i in range(len(serie))]
+            charts.append({"title": "MM-GBSA binding enthalpy per frame", "xlabel": "Time (ns)",
+                           "ylabel": "ΔH (kcal/mol)", "xname": "t =", "unit": " kcal/mol",
+                           "help": "Complex minus receptor minus ligand, each in implicit GBn2 "
+                                   "solvent, frame by frame. Use the SPREAD to judge the mean: a "
+                                   "value that drifts across the trajectory is not converged. "
+                                   "There is no entropy term, so this ranks ligands on one "
+                                   "protein — it is not an absolute free energy.",
+                           "series": [{"name": "ΔH", "x": xs, "y": serie}]})
+    elif gb.get("error") or gb.get("note_echec"):
+        cards.append(_card("MM-GBSA", "not computed",
+                           str(gb.get("error") or gb.get("note_echec"))[:120]))
 
     hb = res.get("hbonds") or []
     hb_txt = ("Ligand-protein hydrogen bonds present in at least 10 % of the frames: " + " ; ".join(hb)
@@ -159,12 +210,12 @@ def build(res: Dict, params: Dict, out_path) -> str:
     rows = [("Production duration", "%g ns" % params.get("production_ns", 0)),
             ("Integration time step", "%g fs" % params.get("timestep_fs", 0)),
             ("Temperature", "%g K" % params.get("temperature", 0)),
-            ("Champ de forces", str(params.get("protein_ff", ""))),
+            ("Protein force field", str(params.get("protein_ff", ""))),
             ("Water model", str(params.get("water_model", ""))),
-            ("Champ de forces du ligand", str(params.get("ligand_ff", "")) or "—"),
+            ("Ligand force field", str(params.get("ligand_ff", "")) or "—"),
             ("Box shape", str(params.get("box_shape", ""))),
-            ("Marge de solvatation", "%g nm" % params.get("box_padding", 0)),
-            ("Force ionique", "%g mol/L" % params.get("ion_concentration", 0)),
+            ("Solvation padding", "%g nm" % params.get("box_padding", 0)),
+            ("Ionic strength", "%g mol/L" % params.get("ion_concentration", 0)),
             ("Random seed", str(params.get("seed", "")))]
     table = "".join("<tr><td>%s</td><td>%s</td></tr>" % (_html.escape(a), _html.escape(b)) for a, b in rows)
 
@@ -174,7 +225,7 @@ def build(res: Dict, params: Dict, out_path) -> str:
         "the pocket\u201d, not \u201chas its shape changed\u201d. Contacts: protein heavy atoms within "
         "4.0 A of a ligand heavy atom. RMSF: fluctuation of each C-alpha around its mean position, "
         "over the whole production. Hydrogen bonds are detected with the criterion of "
-        "Baker–Hubbard, avec un seuil d'occupation de 10 % des images.")
+        "Baker-Hubbard, with an occupancy threshold of 10 % of the frames.")
 
     data = json.dumps({"charts": charts}, ensure_ascii=False)
     sub = ("%s · %s / %s · %s" % (res.get("system_note", ""), params.get("protein_ff", ""),
@@ -185,7 +236,7 @@ def build(res: Dict, params: Dict, out_path) -> str:
         "<title>Molecular dynamics report</title><style>%s</style></head><body>"
         "<h1>Molecular dynamics report</h1><div class='sub'>%s</div>"
         "<div class='cards'>%s</div><div class='note'>%s</div>"
-        "<h2>Courbes <span class='note'>(hover to read the values frame by frame)</span></h2>"
+        "<h2>Charts <span class='note'>(hover to read the values frame by frame)</span></h2>"
         "<div class='grid' id='charts'></div>"
         "<h2>Settings</h2><table>%s</table>"
         "<h2>Method</h2><div class='note'>%s</div>"

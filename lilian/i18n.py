@@ -28,6 +28,8 @@ STR = {
     "language": ("Langue", "Language"),
     "bg3d": ("Couleur du fond 3D…", "3D background colour…"),
     "invert_zoom": ("Deux doigts vers le haut = agrandir", "Two fingers up = zoom in"),
+    "valence_badge": ("Signaler les valences inhabituelles",
+                      "Flag unusual valences"),
     "surface_rendering": ("Rendu des surfaces…", "Surface rendering…"),
     "surface_rendering_tip": (
         "Indique si les surfaces (orbitales, Fukui, ESP, densités) sont dessinées par la carte "

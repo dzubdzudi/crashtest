@@ -1420,8 +1420,28 @@ def pas_entre_images():
         return 0.0
 
 
+def analyser(tag, topology):
+    """Analyse une trajectoire AVEC LES RÉGLAGES DE LA SESSION.
+
+    POURQUOI CETTE FONCTION EXISTE. `analyse_trajectory` prend ses réglages en arguments, et sur
+    quatre endroits qui l'appelaient, UN SEUL les lui donnait. Les trois autres — la fin d'une
+    production, une reprise, une étape dérivée — repartaient des valeurs par défaut. Le seuil de
+    contact, l'occupation des liaisons hydrogène et surtout « écarter le début de trajectoire »
+    étaient donc saisis dans l'interface, enregistrés dans le code de reproductibilité… et sans
+    aucun effet, sans que rien ne le dise.
+    """
+    return analyse_trajectory(tag, topology,
+                              contact_nm=float(S.get("contact_nm", 0.4) or 0.4),
+                              hbond_occ=float(S.get("hbond_occ", 0.1) or 0.1),
+                              skip_ns=float(S.get("skip_ns", 0.0) or 0.0),
+                              view_frames=int(S.get("view_frames", 100) or 100),
+                              dt_ps=pas_entre_images(),
+                              ligand_resnames=tuple(S.get("ligand_resnames")
+                                                    or ("LIG", "UNL", "UNK")))
+
+
 def analyse_trajectory(tag, topology, contact_nm=0.4, hbond_occ=0.1, skip_ns=0.0, view_frames=100,
-                       dt_ps=0.0):
+                       dt_ps=0.0, ligand_resnames=("LIG", "UNL", "UNK")):
     """RMSD, RMSF et rayon de giration à partir de la trajectoire, avec MDTraj si disponible.
 
     `dt_ps` est l'écart RÉEL entre deux images, que l'appelant connaît (pas d'intégration × intervalle
@@ -1436,10 +1456,18 @@ def analyse_trajectory(tag, topology, contact_nm=0.4, hbond_occ=0.1, skip_ns=0.0
     try:
         import mdtraj as md
         t = md.load("%s.dcd" % tag, top="system.pdb")
+        # L'ÉCART ENTRE IMAGES EST CELUI DES RÉGLAGES, PAS CELUI DU FICHIER.
+        #
+        # Il servait déjà à écarter le début ; il doit aussi servir à TRACER. L'axe du temps était
+        # repris brut de `t.time`, que mdtraj remplit de 0, 1, 2… lorsque le DCD ne porte pas son
+        # pas — c'est-à-dire une picoseconde par image quelle que soit la simulation. Une
+        # production d'une nanoseconde écrite toutes les dix picosecondes donnait cent images,
+        # donc un axe allant de 0 à 0,1 ns : le dixième de ce qui avait vraiment tourné.
+        pas_ps = float(dt_ps) if dt_ps and dt_ps > 0 else (
+            float(t.time[1] - t.time[0]) if len(t.time) > 1 else 0.0)
+        n_skip = 0
         # Le début de trajectoire demandé est écarté AVANT toute mesure.
         if skip_ns > 0 and t.n_frames > 2:
-            pas_ps = float(dt_ps) if dt_ps and dt_ps > 0 else (
-                float(t.time[1] - t.time[0]) if len(t.time) > 1 else 0.0)
             dt_ns = pas_ps / 1000.0
             n_skip = int(round(skip_ns / dt_ns)) if dt_ns > 0 else 0
             out["skip_dt_ps"] = pas_ps
@@ -1447,6 +1475,7 @@ def analyse_trajectory(tag, topology, contact_nm=0.4, hbond_occ=0.1, skip_ns=0.0
                 t = t[n_skip:]
                 out["skipped_frames"] = int(n_skip)
             elif n_skip >= t.n_frames - 1:
+                n_skip = 0
                 # Dire ce qui n'a pas été fait vaut mieux que de laisser croire que ça l'a été.
                 out["skip_warning"] = ("%.3f ns demandés en écart de début, soit %d image(s) : la "
                                        "trajectoire n'en compte que %d, rien n'a été écarté."
@@ -1462,10 +1491,30 @@ def analyse_trajectory(tag, topology, contact_nm=0.4, hbond_occ=0.1, skip_ns=0.0
         out["rmsf_nm"] = [float(x) for x in np.sqrt(np.mean((t2.xyz - t2.xyz.mean(axis=0)) ** 2, axis=(0, 2)))]
         out["rg_nm"] = [float(x) for x in md.compute_rg(t2)]
         out["frames"] = int(t.n_frames)
-        out["time_ps"] = [float(x) for x in t.time]
+        # L'axe est reconstruit, et décalé du début écarté : l'origine du graphe est le début de la
+        # SIMULATION, pas le début de la fenêtre analysée.
+        if pas_ps > 0:
+            out["time_ps"] = [float((n_skip + i) * pas_ps) for i in range(t.n_frames)]
+        else:
+            out["time_ps"] = [float(x) for x in t.time]
+        out["dt_ps"] = float(pas_ps)
         out["residues"] = [int(t.topology.atom(int(i)).residue.resSeq) for i in sel]
         # --- ce qui intéresse vraiment quand il y a un ligand -------------------------------------------
-        lig = t.topology.select("resname LIG and element != H")
+        # LE LIGAND EST CHERCHÉ SOUS TOUS SES NOMS, comme le fait déjà le MM-GBSA.
+        #
+        # Seul « LIG » était reconnu ici. Un ligand préparé par PDBFixer ou extrait d'un PDB
+        # s'appelle le plus souvent UNK ou UNL : l'analyse n'en trouvait alors aucun, et le
+        # rapport sortait SANS écart quadratique du ligand, sans contacts et sans liaisons
+        # hydrogène — sans rien dire, comme s'il n'y avait pas de ligand dans le système.
+        # LES NOMS VIENNENT D'UN PARAMÈTRE, pas d'une variable globale : cette fonction doit
+        # rester utilisable seule, ce qui est tout l'intérêt de l'avoir séparée du reste.
+        noms_lig = [r for r in (ligand_resnames or ("LIG", "UNL", "UNK"))]
+        lig = t.topology.select(" or ".join("resname %s" % n for n in noms_lig)
+                                + " and element != H")
+        if len(lig) == 0:
+            lig = t.topology.select(" or ".join("resname %s" % n for n in noms_lig))
+        out["ligand_resname"] = next((n for n in noms_lig
+                                      if len(t.topology.select("resname %s" % n))), "")
         bb = t.topology.select("protein and backbone")
         if len(lig) and len(bb):
             # On superpose sur le SQUELETTE de la protéine, puis on mesure le ligand sans le réajuster :
@@ -1697,6 +1746,10 @@ def resume_mmgbsa(e_cplx, e_prot, e_lig):
     sd = float(d.std(ddof=1)) if n > 1 else 0.0
     return {
         "frames": int(n),
+        # LA SÉRIE PAR IMAGE EST RENDUE, et non seulement sa moyenne : sans elle, aucune figure
+        # MM-GBSA n'est traçable, et l'on ne voit pas si la valeur dérive ou si elle est stable —
+        # ce qui décide de la confiance qu'on peut lui accorder.
+        "dG_frames_kcal": [float(x) / 4.184 for x in d],
         "dG_kj": float(d.mean()), "dG_sd": sd,
         "dG_kcal": float(d.mean() / 4.184),
         "sem_kj": float(sd / math.sqrt(n)) if n > 1 else 0.0,
@@ -1955,7 +2008,7 @@ try:
             sim.reporters.clear()
             app.PDBFile.writeFile(sim.topology, sim.context.getState(getPositions=True).getPositions(),
                                   open("final.pdb", "w"))
-            report.update(analyse_trajectory("production", sim.topology, dt_ps=pas_entre_images()))
+            report.update(analyser("production", sim.topology))
             report["state_data"] = read_csv("production.csv")
             save_state(sim)
             res.update({"ok": True, "report": report, "stage": st,
@@ -2009,12 +2062,7 @@ try:
             # production. On ignore au passage le début de trajectoire demandé, souvent encore marqué
             # par l'équilibrage.
             progress(6, 10, "analyse de la trajectoire…")
-            report.update(analyse_trajectory("production", sim.topology,
-                                             contact_nm=float(S.get("contact_nm", 0.4)),
-                                             hbond_occ=float(S.get("hbond_occupancy", 0.1)),
-                                             skip_ns=float(S.get("skip_ns", 0.0)),
-                                             view_frames=int(S.get("view_frames", 100)),
-                                             dt_ps=pas_entre_images()))
+            report.update(analyser("production", sim.topology))
             report["state_data"] = read_csv("production.csv")
             res.update({"ok": True, "report": report, "stage": st,
                         "trajectory": "production.dcd", "topology": "system.pdb"})
@@ -2060,7 +2108,7 @@ try:
         sim.reporters.clear()
         app.PDBFile.writeFile(sim.topology, sim.context.getState(getPositions=True).getPositions(),
                               open("final.pdb", "w"))
-        report.update(analyse_trajectory("production", sim.topology, dt_ps=pas_entre_images()))
+        report.update(analyser("production", sim.topology))
         report["state_data"] = read_csv("production.csv")
         res.update({"ok": True, "report": report, "trajectory": "production.dcd", "topology": "system.pdb"})
     elif S["task"] in ("smd", "us", "pmf"):
@@ -2095,7 +2143,7 @@ try:
         tag = S["task"]
         if os.path.exists(tag + ".dcd"):
             try:
-                report.update(analyse_trajectory(tag, sim.topology, dt_ps=pas_entre_images()))
+                report.update(analyser(tag, sim.topology))
             except Exception as exc:
                 log("analyse de la trajectoire impossible (%s)" % exc)
             res["trajectory"] = tag + ".dcd"

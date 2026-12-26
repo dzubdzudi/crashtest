@@ -53,11 +53,18 @@ class Odd:
 
     def phrase(self) -> str:
         """Une ligne pour l'infobulle, qui dit le fait et non ce qu'il faudrait faire."""
-        mot = {1: "une liaison", 2: "deux liaisons", 3: "trois liaisons", 4: "quatre liaisons",
-               5: "cinq liaisons", 6: "six liaisons", 7: "sept liaisons"}.get(self.used,
-                                                                              "%d liaisons" % self.used)
-        etat = "neutre" if not self.charge else "chargé %+d" % self.charge
-        return "%s : %s %s en porte %s (%d d'ordinaire)" % (
+        # CHAQUE MORCEAU EST TRADUIT AVANT D'ÊTRE ASSEMBLÉ.
+        #
+        # La phrase était bâtie en français puis affichée telle quelle : assemblée, elle ne
+        # correspondait plus à aucune entrée de table, et l'infobulle restait française sous une
+        # interface anglaise.
+        mot = _tr({1: "une liaison", 2: "deux liaisons", 3: "trois liaisons",
+                   4: "quatre liaisons", 5: "cinq liaisons", 6: "six liaisons",
+                   7: "sept liaisons"}.get(self.used, "%d liaisons")) 
+        if "%d" in mot:
+            mot = mot % self.used
+        etat = _tr("neutre") if not self.charge else _tr("chargé %+d") % self.charge
+        return _tr("%s : %s %s en porte %s (%d d'ordinaire)") % (
             self.label, self.el, etat, mot, self.usual)
 
 
@@ -105,16 +112,17 @@ def summary(odds: Sequence[Odd], limit: int = 6) -> str:
     """Texte de l'infobulle : ce qui est inhabituel, et pourquoi on n'empêche rien."""
     if not odds:
         return ""
-    lines = ["<b>Valence inhabituelle</b>", ""]
+    lines = ["<b>" + _tr("Valence inhabituelle") + "</b>", ""]
     for o in odds[:limit]:
         lines.append("• " + o.phrase())
     if len(odds) > limit:
         lines.append(_tr("• … et %d autre(s)") % (len(odds) - limit))
-    lines += ["", "Ce n'est pas une erreur : c'est peut-être voulu — une forme limite, un intermédiaire, "
-                  "ou des charges qu'il reste à noter. Rien n'est modifié ni interdit.",
-              "", "À savoir : exporté en SMILES, un tel atome peut être relu autrement par un autre "
-                  "logiciel. Un azote neutre à quatre liaisons, par exemple, se relit souvent comme un "
-                  "azote portant un hydrogène."]
+    lines += ["", _tr("Ce n'est pas une erreur : c'est peut-être voulu — une forme limite, un "
+                      "intermédiaire, ou des charges qu'il reste à noter. Rien n'est modifié ni "
+                      "interdit."),
+              "", _tr("À savoir : exporté en SMILES, un tel atome peut être relu autrement par un "
+                      "autre logiciel. Un azote neutre à quatre liaisons, par exemple, se relit "
+                      "souvent comme un azote portant un hydrogène.")]
     return "<br>".join(lines)
 
 

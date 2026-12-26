@@ -14,6 +14,13 @@ permet de demander « C18:3 ω-3 tout cis » ou de taper une séquence d'ADN et 
 from typing import Dict, List, NamedTuple, Optional, Tuple
 
 
+def _tr(s: str) -> str:
+    """Traduit un texte destiné à l'interface."""
+    from lilian.traduction import tr_texte
+    return tr_texte(s) or s
+
+
+
 class Frag(NamedTuple):
     name: str
     code: str            # code à trois lettres, ou abréviation usuelle
@@ -466,7 +473,7 @@ def nucleic_smiles(sequence: str, dna: bool = True) -> Tuple[str, str]:
     bad = sorted({ch for ch in seq if ch not in table})
     if bad:
         raise ValueError("Lettre(s) impossible(s) en %s : %s (attendu : %s)"
-                         % ("ADN" if dna else "ARN", ", ".join(bad), ", ".join(sorted(table))))
+                         % (_tr("ADN" if dna else "ARN"), ", ".join(bad), ", ".join(sorted(table))))
     if len(seq) > 30:
         raise ValueError("Séquence trop longue pour rester lisible en 2D (%d bases, maximum 30). "
                          "Dessine-la en morceaux." % len(seq))
@@ -484,7 +491,9 @@ def nucleic_smiles(sequence: str, dna: bool = True) -> Tuple[str, str]:
         return "C[C@H]%sO[C@@H](%s)[C@H](O)[C@@H]%s%s" % (s, base, s, tail)
 
     smi = "OP(=O)(O)O" + unit(0)
-    return smi, ("ADN" if dna else "ARN") + " 5'-" + seq + "-3'"
+    # L'étiquette rendue ici s'affiche telle quelle dans l'interface : elle doit donc passer par
+    # la traduction, sans quoi « ADN 5'-ATGC-3' » reste français sous une interface anglaise.
+    return smi, _tr("ADN" if dna else "ARN") + " 5'-" + seq + "-3'"
 
 
 # --------------------------------------------------------------------------- constructeur de peptide
