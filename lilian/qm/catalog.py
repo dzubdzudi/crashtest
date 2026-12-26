@@ -204,6 +204,19 @@ KEYWORDS: List[Keyword] = [
             "référence.",
             task="optts", unlocks=("geom", "charges", "orbitals"),
             excludes=("sp", "opt")),
+    Keyword("neb", "NEB", "Chemin de moindre énergie entre deux minima",
+            "Part du réactif ET du produit, et cherche le chemin de moindre énergie qui les relie "
+            "— donc le col entre eux. C'est l'outil à employer quand on connaît les deux bouts et "
+            "qu'on cherche ce qu'il y a au milieu : il donne un col APPROCHÉ, à resserrer ensuite "
+            "par OptTS. Le produit se choisit dans un fichier au moment du lancement. Chaque cycle "
+            "coûte un gradient par image, ce que GFN2 rend abordable.",
+            task="neb", unlocks=("geom",), excludes=("sp", "opt", "optts")),
+    Keyword("irc", "IRC", "Chemin de réaction intrinsèque",
+            "Part d'un col déjà trouvé et descend des DEUX côtés, pour voir à quels minima il mène. "
+            "C'est la vérification qui compte : une fréquence imaginaire dit qu'on est sur un col, "
+            "l'IRC dit sur le col de quelle réaction. La géométrie affichée doit donc être celle "
+            "d'un état de transition. La hessienne de départ coûte 6N gradients.",
+            task="irc", unlocks=("geom",), excludes=("sp", "opt", "optts")),
     Keyword("freq", "Freq", "Fréquences de vibration",
             "Dérivées secondes : spectre infrarouge, énergie de point zéro, et vérification de la "
             "nature du point trouvé (aucune fréquence imaginaire pour un minimum, une seule pour un "
@@ -257,6 +270,15 @@ def resolve_task(selected) -> str:
     au même endroit, pour que l'interface n'ait pas à la deviner à plusieurs endroits différents.
     """
     s = set(selected)
+    # LES CHEMINS DE RÉACTION PASSENT EN PREMIER.
+    #
+    # Ce ne sont pas des variantes d'optimisation mais des calculs à part entière : chacun produit
+    # une suite d'images et non un point. Les laisser plus bas les ferait retomber sur « props »,
+    # et le code de reproductibilité d'un chemin rouvrirait un calcul de propriétés.
+    if "neb" in s:
+        return "neb"
+    if "irc" in s:
+        return "irc"
     geom = "opt" if "opt" in s else ("optts" if "optts" in s else ("sp" if "sp" in s else ""))
     if "fukui" in s:
         return "fukui_opt" if geom in ("opt", "optts") else "fukui"
@@ -299,6 +321,8 @@ MOTS_CLES_PAR_TACHE = {
     "esp_opt": {"esp", "opt"},
     "fukui": {"fukui"},
     "fukui_opt": {"fukui", "opt"},
+    "neb": {"neb"},
+    "irc": {"irc"},
     "props": set(),
 }
 

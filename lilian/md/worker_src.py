@@ -191,17 +191,94 @@ def prepare_structure():
     return fixer.topology, fixer.positions, report
 
 
-def ligand_molecule():
-    """Ligand lu depuis un SDF, prêt pour OpenFF (None si pas de ligand)."""
-    path = S.get("ligand_sdf") or ""
-    if not path or not os.path.exists(path):
-        return None
+def ligand_molecule(symboles=None, positions_nm=None):
+    """Ligand prêt pour OpenFF, cherché à TROIS endroits.
+
+    POURQUOI TROIS. Cette fonction ne regardait que le SDF des réglages. Or MM-GBSA découpe le
+    système en trois sous-systèmes et les reconstruit un par un : sans molécule de ligand, le champ
+    de force n'a aucun paramètre pour un résidu non protéique, et la construction s'arrête sur
+    « No template found for residue 0 (UNK) » — à la toute dernière étape, après des heures de
+    dynamique déjà calculées. Et le ligand n'est pas toujours fourni à part : il vit souvent dans le
+    PDB de départ, sans SDF nulle part.
+
+    L'ordre va du plus fidèle au plus déduit :
+      1. le SDF des réglages — la chimie est alors donnée, rien n'est supposé ;
+      2. le `ligand.sdf` laissé dans le dossier de travail par la préparation — c'est le même, mais
+         il survit à une étape relancée séparément, dont les réglages ne portent plus le chemin ;
+      3. la structure elle-même, dont on déduit les liaisons. C'est un pis-aller : un PDB ne porte
+         ni ordres de liaison ni charge formelle. On essaie donc plusieurs charges totales et on
+         retient la première qui donne une molécule cohérente, puis on L'ÉCRIT dans le journal,
+         parce que cela se répercute sur toutes les énergies électrostatiques.
+    """
     from openff.toolkit import Molecule
-    m = Molecule.from_file(path, file_format="sdf", allow_undefined_stereo=True)
-    if isinstance(m, list):
-        m = m[0]
-    assign_charges(m)
+    for source, path in (("réglages", S.get("ligand_sdf") or ""),
+                         ("dossier de travail", os.path.join(os.getcwd(), "ligand.sdf"))):
+        if path and os.path.exists(path):
+            m = Molecule.from_file(path, file_format="sdf", allow_undefined_stereo=True)
+            if isinstance(m, list):
+                m = m[0]
+            log("ligand lu depuis le %s" % source)
+            assign_charges(m)
+            return m
+    if not symboles or positions_nm is None or not len(positions_nm):
+        return None
+    m = ligand_depuis_structure(symboles, positions_nm)
+    if m is not None:
+        assign_charges(m)
     return m
+
+
+#: Charges totales essayées pour un ligand déduit d'une structure, dans cet ordre.
+#:
+#: Un PDB ne porte pas la charge formelle. On part de la neutralité, puis du cation puis de l'anion
+#: monochargés — de loin les cas les plus fréquents en pharmacochimie — avant les doubles charges.
+#: La perception des liaisons rejette d'elle-même les charges qui violent les valences : sur une
+#: benzamidine protonée, 0 échoue et +1 donne la bonne molécule.
+CHARGES_ESSAYEES = (0, 1, -1, 2, -2)
+
+
+def bloc_xyz(symboles, positions_nm):
+    """Bloc XYZ en ångströms, seul format accepté sans connectivité préalable."""
+    lignes = ["%d" % len(symboles), "ligand"]
+    for el, p in zip(symboles, positions_nm):
+        lignes.append("%s %.6f %.6f %.6f" % (el, float(p[0]) * 10.0, float(p[1]) * 10.0,
+                                            float(p[2]) * 10.0))
+    return "\n".join(lignes) + "\n"
+
+
+def ligand_depuis_structure(symboles, positions_nm):
+    """Déduit le ligand de la structure : liaisons perçues, charge totale essayée.
+
+    Rend None si rien de cohérent n'en sort : mieux vaut s'arrêter avec un message clair qu'avancer
+    sur une chimie inventée, dont toutes les énergies hériteraient.
+    """
+    try:
+        from rdkit import Chem
+        from rdkit.Chem import rdDetermineBonds
+        from openff.toolkit import Molecule
+    except Exception as exc:
+        log("ligand : déduction depuis la structure impossible (%s)" % exc)
+        return None
+    if not symboles:
+        return None
+    xyz = bloc_xyz(symboles, positions_nm)
+    for charge in CHARGES_ESSAYEES:
+        try:
+            brut = Chem.MolFromXYZBlock(xyz)
+            if brut is None:
+                return None
+            rdDetermineBonds.DetermineBonds(brut, charge=int(charge))
+            Chem.SanitizeMol(brut)
+            smi = Chem.MolToSmiles(Chem.RemoveHs(brut))
+            log("ligand déduit de la structure : %s (charge totale %+d, %d atomes) — "
+                "AUCUN fichier de ligand n'a été fourni, la chimie est donc supposée"
+                % (smi, int(charge), brut.GetNumAtoms()))
+            return Molecule.from_rdkit(brut, allow_undefined_stereo=True)
+        except Exception:
+            continue
+    log("ligand : aucune charge totale essayée (%s) ne donne de molécule cohérente"
+        % ", ".join("%+d" % c for c in CHARGES_ESSAYEES))
+    return None
 
 
 def assign_charges(mol):
@@ -315,6 +392,18 @@ def build_system():
     ff = app.ForceField(S["protein_ff"], water)
     if lig is not None:
         ff.registerTemplateGenerator(ligand_template_generator(lig, report))
+        # LE LIGAND EST DÉPOSÉ DANS LE DOSSIER DE TRAVAIL.
+        #
+        # Une étape relancée seule — MM-GBSA, typiquement — ne porte plus forcément le chemin du
+        # SDF d'origine dans ses réglages, et le fichier peut avoir été déplacé depuis. En laissant
+        # une copie à côté des autres fichiers du calcul, l'étape la retrouve toujours, et le
+        # paramétrage du ligand reste EXACTEMENT celui de la production : mêmes charges, mêmes
+        # paramètres, donc des énergies comparables entre les trois sous-systèmes.
+        try:
+            lig.to_file("ligand.sdf", file_format="sdf")
+            report["ligand_sdf_copie"] = "ligand.sdf"
+        except Exception as exc:
+            log("le ligand n'a pas pu être recopié dans le dossier de travail (%s)" % exc)
 
     if S.get("pdb"):
         top, pos, rep = prepare_structure()
@@ -1438,9 +1527,22 @@ def mmgbsa(topology, S, max_frames=50):
     # exactement ce que la construction du système a fait : le même générateur, donc les mêmes
     # charges et les mêmes paramètres, sans quoi l'énergie du complexe et celle du ligand seul ne
     # seraient pas comparables.
+    # LE LIGAND EST CHERCHÉ JUSQUE DANS LA STRUCTURE, faute de fichier.
+    #
+    # `ligand_molecule()` ne regardait que le SDF des réglages. Un ligand qui n'a jamais existé
+    # qu'à l'intérieur du PDB de départ — le cas courant — n'était donc jamais trouvé, et l'étape
+    # s'arrêtait sur « No template found for residue 0 (UNK) » après des heures de dynamique. On lui
+    # passe maintenant les atomes du ligand, dont il déduit la molécule si aucun fichier n'existe.
     lig_mol = None
     try:
-        lig_mol = ligand_molecule()
+        # DANS LE SOUS-SYSTÈME, pas dans la trajectoire d'origine : le découpage a renuméroté les
+        # atomes, et le ligand y occupe les derniers indices, juste après la protéine.
+        idx_lig = list(range(int(n_prot), int(sub.n_atoms)))
+        atomes = list(sub.top.atoms)
+        symboles = [getattr(getattr(atomes[i], "element", None), "symbol", None) or "C"
+                    for i in idx_lig]
+        pos = [sub.xyz[0][i] for i in idx_lig]
+        lig_mol = ligand_molecule(symboles=symboles, positions_nm=pos)
     except Exception as exc:
         log("MM-GBSA : molécule du ligand indisponible (%s) ; on tentera sans." % exc)
 

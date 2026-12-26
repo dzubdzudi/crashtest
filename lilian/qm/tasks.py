@@ -286,6 +286,96 @@ def xtb_optts(ctx: Ctx, s: xtb.XtbSettings, maxiter: int = 300, verifier: bool =
     return res
 
 
+def _longueurs_cumulees(chemin) -> List[float]:
+    """Abscisse curviligne du chemin, en ångströms.
+
+    Un chemin de réaction n'a pas de « distance » unique à porter en abscisse : c'est toute la
+    géométrie qui change. On prend donc la longueur parcourue depuis le réactif — la somme des
+    écarts quadratiques entre images successives — qui est la coordonnée de réaction naturelle et
+    se lit comme une distance.
+    """
+    out = [0.0]
+    for a, b in zip(chemin, chemin[1:]):
+        d = np.asarray(b, float) - np.asarray(a, float)
+        out.append(out[-1] + float(np.sqrt(np.mean(np.sum(d * d, axis=1)))))
+    return out
+
+
+def _chemin_en_scan(kind: str, chemin, energies_kcal, extra=None) -> Dict:
+    """Met un chemin de réaction sous la FORME D'UN SCAN.
+
+    Un chemin de réaction est un scan le long d'une coordonnée de réaction : même courbe, même
+    animation image par image, mêmes exports. Lui donner la forme d'un scan lui fait hériter de
+    tout cela d'un coup, au lieu de redessiner un graphe, un curseur et trois boutons qui existent
+    déjà et que l'utilisateur sait déjà employer.
+    """
+    res = {"kind": "scan", "frames": [np.asarray(x, float) for x in chemin],
+           "energies": [float(e) / 627.509474 for e in energies_kcal],
+           "dists": _longueurs_cumulees(chemin),
+           "converged": len(chemin), "failed": 0, "out": "", "chemin_kind": kind}
+    res.update(extra or {})
+    return res
+
+
+def xtb_neb(ctx: Ctx, s: xtb.XtbSettings, produit, n_images: int = 11, maxcyc: int = 100,
+            ressort: float = 1.0) -> Dict:
+    """Bande élastique entre la géométrie affichée (réactif) et un produit fourni.
+
+    Rend le chemin sous la forme d'un scan : la courbe, l'animation et les exports sont ceux du
+    scan relaxé. Le sommet de la bande est le col approché, à resserrer ensuite par OptTS.
+    """
+    from lilian.qm import xtb_chemin as C
+    ctx.progress(-1, "Bande élastique : chemin de moindre énergie…")
+    try:
+        r = C.bande_elastique(ctx.elements, ctx.coords, produit, s, ctx.workdir / "neb",
+                              n_images=int(n_images), maxcyc=int(maxcyc), ressort=float(ressort),
+                              log=ctx.log, annule=ctx.cancel)
+    except Exception as e:
+        return {"kind": "scan", "error": "Bande élastique : %s : %s" % (type(e).__name__, e)}
+    if not r.get("ok"):
+        return {"kind": "scan", "error": "Bande élastique : " + str(r.get("message"))}
+    ctx.log(r["message"])
+    ctx.log("Rappel : la bande donne un col APPROCHÉ. Passe-le en OptTS pour le resserrer, puis "
+            "vérifie-le par ses fréquences.")
+    return _chemin_en_scan("neb", r["chemin"], r["energies"],
+                           {"sommet": r.get("sommet"), "appels_xtb": r.get("appels"),
+                            "notes": ["Le sommet de la bande est l'image %d : c'est le col approché."
+                                      % ((r.get("sommet") or 0) + 1)]})
+
+
+def xtb_irc(ctx: Ctx, s: xtb.XtbSettings, direction: str = "both", maxiter: int = 100) -> Dict:
+    """Descend le chemin de réaction depuis la géométrie affichée, supposée être un col.
+
+    C'est la vérification qui compte : un col n'a de sens que par les deux minima qu'il relie.
+    """
+    from lilian.qm import xtb_ts as T
+    ctx.progress(-1, "Chemin de réaction intrinsèque (IRC)…")
+    try:
+        r = T.descendre_irc(ctx.elements, ctx.coords, s, ctx.workdir / "irc",
+                            direction=direction, maxiter=int(maxiter),
+                            log=ctx.log, annule=ctx.cancel)
+    except Exception as e:
+        return {"kind": "scan", "error": "IRC : %s : %s" % (type(e).__name__, e)}
+    if not r.get("ok"):
+        return {"kind": "scan", "error": "IRC : " + str(r.get("message"))}
+    e = [float(x) for x in (r.get("energies") or [])]
+    if not e:
+        return {"kind": "scan", "error": "IRC : le chemin ne porte aucune énergie"}
+    # Relatives au PLUS BAS du chemin, et non au premier point : pour une descente des deux côtés,
+    # le premier point est déjà un minimum, et c'est la hauteur du col au-dessus des minima qu'on
+    # veut lire sur la courbe.
+    bas = min(e)
+    rel = [(x - bas) * 627.509474 for x in e]
+    sommet = int(np.argmax(rel))
+    ctx.log(r["message"])
+    ctx.log("Rappel : un col GFN2 donne la TOPOLOGIE du chemin — quel col relie quels minima — pas "
+            "une barrière de référence.")
+    return _chemin_en_scan("irc", r["chemin"], rel,
+                           {"sommet": sommet, "appels_xtb": r.get("appels"),
+                            "notes": ["Le col est à l'image %d ; les deux bouts sont les minima "
+                                      "qu'il relie." % (sommet + 1)]})
+
+
 def xtb_fukui(ctx: Ctx, s: xtb.XtbSettings, preopt: bool = True, lobes: bool = True) -> Dict:
     n = len(ctx.elements)
     coords = ctx.coords

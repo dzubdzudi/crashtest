@@ -316,6 +316,51 @@ INSPIRED: List[Tuple[str, str]] = [
 # ----------------------------------------------------------------------------- journal des versions
 CHANGELOG: List[Release] = [
     Release(
+        "0.61.0", "2026-12-26",
+        "Le projet rend ce qu'on y a mis, MM-GBSA trouve son ligand, et le chemin de réaction "
+        "arrive : bande élastique et IRC en GFN2",
+        added=[
+            "<b>Bande élastique (NEB) et chemin de réaction intrinsèque (IRC), en GFN2.</b> La "
+            "bande part du réactif ET du produit et cherche le chemin de moindre énergie qui les "
+            "relie — donc le col entre eux ; l'IRC part d'un col déjà trouvé et descend des deux "
+            "côtés, pour voir à quels minima il mène. On les enchaîne : NEB pour un col approché, "
+            "OptTS pour le resserrer, IRC pour vérifier ce qu'il relie. Les deux rendent leur "
+            "résultat SOUS LA FORME D'UN SCAN : la courbe, l'animation image par image et les trois "
+            "exports sont ceux du scan relaxé, déjà en place. Éprouvés sur la rotation de l'éthane, "
+            "dont ils retrouvent tous deux la même barrière.",
+            "<b>Trajectoire du scan en .xyz.</b> Le graphe dit la hauteur de la barrière, pas ce que "
+            "fait la molécule pour y arriver. Les géométries de toutes les images partent maintenant "
+            "en XYZ multi-images, que n'importe quel visualiseur rejoue.",
+        ],
+        fixed=[
+            "<b>Un projet rouvert revenait sans sa molécule, son dessin ni ses images.</b> Le "
+            "brouillon d'une session était écrit au format natif — celui qui garde les flèches, les "
+            "traits au pinceau et les images — mais relu en le confiant à RDKit, qui ne connaît pas "
+            "ce format. L'exception était avalée : la page revenait VIDE, alors que tout était bien "
+            "dans le fichier. Les images reviennent aussi en changeant d'onglet, ce que le cache "
+            "des sessions ne gardait pas.",
+            "<b>MM-GBSA échouait sur « No template found for residue 0 (UNK) ».</b> Le ligand "
+            "n'était cherché que dans le SDF des réglages : celui qui n'a jamais existé qu'à "
+            "l'intérieur du PDB de départ — le cas courant — n'était jamais trouvé. Il est "
+            "maintenant cherché à trois endroits : le SDF fourni, une copie que la préparation "
+            "laisse dans le dossier de travail, et à défaut la structure elle-même, dont les "
+            "liaisons sont perçues et la charge totale essayée. Ce dernier cas est écrit dans le "
+            "journal, car la chimie y est supposée.",
+            "<b>L'onglet Scan s'ouvrait sur une page muette.</b> Aucun atome désigné, aucune "
+            "distance, le bouton grisé et rien pour dire quoi faire : il fallait repasser par le "
+            "menu. Venir sur l'onglet amorce désormais la désignation des atomes.",
+            "<b>Un seul panneau de calcul à la fois.</b> La liste des onglets de résultat était "
+            "posée au niveau de la classe, donc UNIQUE et partagée par tous les panneaux : après la "
+            "fermeture du premier, elle contenait encore ses widgets détruits, et le suivant "
+            "s'arrêtait en pleine construction sur « Internal C++ object already deleted ».",
+        ],
+        changed=[
+            "<b>La console se replie après un scan.</b> Pendant le calcul, le journal est ce qu'on "
+            "regarde ; une fois fini, c'est la courbe — et le journal lui prenait le tiers de la "
+            "hauteur pour afficher des lignes déjà lues. La poignée le ramène d'un geste.",
+        ],
+    ),
+    Release(
         "0.60.0", "2026-12-25",
         "Rouvrir un calcul après enregistrement, un nom de résultat qui tient, et l'anglais "
         "jusque dans les messages construits pendant le calcul",
