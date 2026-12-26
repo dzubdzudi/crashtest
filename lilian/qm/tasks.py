@@ -128,12 +128,17 @@ def pct_label(k: int, n: int, elapsed: float) -> str:
     Un scan long et un calcul bloqué se ressemblent beaucoup quand rien n'avance à l'écran. Le
     pourcentage dit que ça progresse, l'estimation dit s'il faut attendre ou aller faire autre chose.
     """
+    # CHAQUE GABARIT EST TRADUIT PUIS FORMATÉ.
+    #
+    # Formatés d'abord, ces textes portaient déjà un nombre : plus aucune entrée de table ne leur
+    # correspondait, et « reste ≈ 40 s » restait français sous une interface anglaise.
     frac = k / max(1, n)
     rest = ""
     if k:
         left = elapsed / k * (n - k)
-        rest = " — reste ≈ %s" % ("%.0f s" % left if left < 90 else "%.0f min" % (left / 60.0))
-    return "%d/%d — %.0f %%%s" % (k, n, 100.0 * frac, rest)
+        duree = (_tr("%.0f s") % left) if left < 90 else (_tr("%.0f min") % (left / 60.0))
+        rest = _tr(" — reste ≈ %s") % duree
+    return _tr("%d/%d — %.0f %%%s") % (k, n, 100.0 * frac, rest)
 
 
 def _fail(r: xtb.RunResult) -> str:
@@ -242,18 +247,24 @@ def xtb_optts(ctx: Ctx, s: xtb.XtbSettings, maxiter: int = 300, verifier: bool =
     `verifier` enchaîne les fréquences : un état de transition non vérifié n'en est pas un. `irc`
     vaut "", "forward", "backward" ou "both" pour descendre ensuite le chemin de réaction.
     """
-    from lilian.qm import xtb_ts as T
+    # LE CALCUL PART DANS L'ENVIRONNEMENT DES MOTEURS, où geomeTRIC se trouve.
+    #
+    # Il était fait dans le processus de Lilian, qui n'embarque que PySide6, numpy et RDKit :
+    # l'import de geomeTRIC y réussissait sur une machine de développement et échouait sur toute
+    # installation réelle, avec « No module named 'geometric' ».
+    from lilian.qm import cheminrun
     ctx.progress(-1, "Recherche de l'état de transition…")
-    try:
-        found = T.chercher_ts(ctx.elements, ctx.coords, s, ctx.workdir / "ts",
-                              maxiter=int(maxiter), log=ctx.log, annule=ctx.cancel)
-    except Exception as e:
-        return {"kind": "optts", "code": 1, "out": "", "coords": ctx.coords,
-                "error": "Recherche d'état de transition : %s : %s" % (type(e).__name__, e)}
-    res = {"kind": "optts", "code": 0 if found["ok"] else 1, "out": found["message"],
-           "coords": found["xyz"] if found["ok"] else ctx.coords,
-           "E": found.get("energie"), "appels_xtb": found.get("appels"),
+    found = cheminrun.run("optts", ctx.elements, ctx.coords, s, ctx.workdir / "ts",
+                          log=ctx.log, annule=ctx.cancel, maxiter=int(maxiter))
+    energies = found.get("energies") or []
+    res = {"kind": "optts", "code": 0 if found.get("ok") else 1, "out": found.get("message", ""),
+           "coords": (np.asarray(found["coords"], float) if found.get("ok") and found.get("coords")
+                      is not None else ctx.coords),
+           "E": float(energies[-1]) if energies else None, "appels_xtb": found.get("appels"),
            "iterations": found.get("iterations")}
+    found = dict(found)
+    found["ok"] = bool(found.get("ok"))
+    found.setdefault("message", "")
     if not found["ok"]:
         res["error"] = "Recherche d'état de transition : " + found["message"]
         return res
@@ -318,20 +329,27 @@ def _chemin_en_scan(kind: str, chemin, energies_kcal, extra=None) -> Dict:
 
 
 def xtb_neb(ctx: Ctx, s: xtb.XtbSettings, produit, n_images: int = 11, maxcyc: int = 100,
-            ressort: float = 1.0) -> Dict:
+            ressort: float = 1.0, grimpante: bool = True) -> Dict:
     """Bande élastique entre la géométrie affichée (réactif) et un produit fourni.
 
     Rend le chemin sous la forme d'un scan : la courbe, l'animation et les exports sont ceux du
     scan relaxé. Le sommet de la bande est le col approché, à resserrer ensuite par OptTS.
     """
-    from lilian.qm import xtb_chemin as C
+    from lilian.qm import cheminrun
+    from lilian.qm.xtb_chemin import interpoler
     ctx.progress(-1, "Bande élastique : chemin de moindre énergie…")
     try:
-        r = C.bande_elastique(ctx.elements, ctx.coords, produit, s, ctx.workdir / "neb",
-                              n_images=int(n_images), maxcyc=int(maxcyc), ressort=float(ressort),
-                              log=ctx.log, annule=ctx.cancel)
-    except Exception as e:
-        return {"kind": "scan", "error": "Bande élastique : %s : %s" % (type(e).__name__, e)}
+        images = interpoler(ctx.coords, produit, int(n_images))
+    except ValueError as e:
+        return {"kind": "scan", "error": "Bande élastique : %s" % e}
+    r = cheminrun.run("neb", ctx.elements, ctx.coords, s, ctx.workdir / "neb",
+                      log=ctx.log, annule=ctx.cancel, images=images,
+                      maxcyc=int(maxcyc), ressort=float(ressort), grimpante=bool(grimpante))
+    if r.get("ok"):
+        # Les énergies arrivent en hartree : la forme de scan les attend relatives, en kcal/mol.
+        from lilian.qm.xtb_chemin import relatives_kcal, sommet_de
+        r["energies"] = relatives_kcal(r["energies"])
+        r["sommet"] = sommet_de(r["chemin"], r["energies"])[0]
     if not r.get("ok"):
         return {"kind": "scan", "error": "Bande élastique : " + str(r.get("message"))}
     ctx.log(r["message"])
@@ -348,14 +366,10 @@ def xtb_irc(ctx: Ctx, s: xtb.XtbSettings, direction: str = "both", maxiter: int 
 
     C'est la vérification qui compte : un col n'a de sens que par les deux minima qu'il relie.
     """
-    from lilian.qm import xtb_ts as T
+    from lilian.qm import cheminrun
     ctx.progress(-1, "Chemin de réaction intrinsèque (IRC)…")
-    try:
-        r = T.descendre_irc(ctx.elements, ctx.coords, s, ctx.workdir / "irc",
-                            direction=direction, maxiter=int(maxiter),
-                            log=ctx.log, annule=ctx.cancel)
-    except Exception as e:
-        return {"kind": "scan", "error": "IRC : %s : %s" % (type(e).__name__, e)}
+    r = cheminrun.run("irc", ctx.elements, ctx.coords, s, ctx.workdir / "irc",
+                      log=ctx.log, annule=ctx.cancel, maxiter=int(maxiter))
     if not r.get("ok"):
         return {"kind": "scan", "error": "IRC : " + str(r.get("message"))}
     e = [float(x) for x in (r.get("energies") or [])]
@@ -680,6 +694,24 @@ def xtb_scan2d(ctx: Ctx, s: xtb.XtbSettings, pairs, targets, mode: str = "grid")
     for leg, (pair, grid) in enumerate(((pairs[0], g1), (pairs[1], g2))):
         pa, pb = int(pair[0]), int(pair[1])
         keep = float(np.linalg.norm(cur[a2] - cur[b2])) if leg == 0 else float(np.linalg.norm(cur[a1] - cur[b1]))
+        if leg == 1:
+            # LA SECONDE BRANCHE PART D'OÙ LA PREMIÈRE S'EST ARRÊTÉE.
+            #
+            # Sa grille était construite d'après une distance de départ saisie dans l'interface. Or
+            # à la fin de la première branche, le second couple se trouve où il se trouve : la
+            # première image de la seconde branche ARRACHAIT donc la molécule de cette valeur vers
+            # la valeur saisie, parfois de plusieurs ångströms d'un coup. Les atomes se
+            # rapprochaient à des distances absurdes et les énergies partaient à des dizaines de
+            # milliers de kJ/mol, sans que la courbe ait plus aucun sens.
+            #
+            # Seule la distance d'ARRIVÉE est demandée à l'utilisateur ; le départ est celui de la
+            # géométrie, ce qui rend les deux branches continues par construction.
+            depart_reel = float(np.linalg.norm(cur[pa] - cur[pb]))
+            arrivee = float(grid[-1])
+            n2 = max(2, len(grid))
+            grid = [depart_reel + (arrivee - depart_reel) * k / (n2 - 1) for k in range(n2)]
+            ctx.log(_tr("Seconde branche : de %.3f Å (où la première s'est arrêtée) à %.3f Å")
+                    % (depart_reel, arrivee))
         for k, d in enumerate(grid):
             if ctx.cancel and ctx.cancel():
                 break

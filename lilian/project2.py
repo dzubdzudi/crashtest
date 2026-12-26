@@ -461,10 +461,19 @@ class LilianProject:
 
     def results(self, sid: int) -> List[Dict]:
         out = []
+        choisis = {int(x[0]) for x in
+                   self.db.execute("SELECT result_id FROM titres_choisis").fetchall()}
         for r in self.db.execute("SELECT * FROM results WHERE session_id=? ORDER BY id DESC", (sid,)).fetchall():
             d = dict(r)
             d["params"] = json.loads(d["params"] or "{}")
             d["summary"] = json.loads(d["summary"] or "{}")
+            # UN TITRE CHOISI PAR LA PERSONNE EST LE TITRE ENTIER.
+            #
+            # La liste affichait « <genre> · <titre> » : le genre venait du type de calcul et le
+            # renommage ne pouvait donc pas l'atteindre. Un résultat nommé « DFT · xtb scan … »
+            # gardait son « DFT » quoi qu'on tape. Quand le titre a été choisi, il remplace tout,
+            # genre compris ; seuls la date et l'heure restent ajoutées.
+            d["titre_choisi"] = int(d["id"]) in choisis
             out.append(d)
         return out
 

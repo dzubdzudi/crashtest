@@ -316,6 +316,59 @@ INSPIRED: List[Tuple[str, str]] = [
 # ----------------------------------------------------------------------------- journal des versions
 CHANGELOG: List[Release] = [
     Release(
+        "0.62.0", "2026-12-26",
+        "Les chemins de réaction tournent vraiment, le MM-GBSA aboutit, et la bande élastique a "
+        "sa page",
+        added=[
+            "<b>Une page NEB à part entière.</b> La bande élastique demande DEUX géométries : "
+            "elle ne pouvait pas vivre parmi des cases à cocher qui n'en décrivent qu'une, et "
+            "finissait par réclamer un fichier au lancement sans dire lequel. Elle a maintenant sa "
+            "page : la structure initiale à gauche, la finale à droite, une flèche entre les deux, "
+            "le choix entre NEB et NEB-CI (image grimpante), le nombre d'images, les cycles et la "
+            "raideur du ressort — et, à la fin, le profil d'énergie avec les deux extrémités "
+            "dessinées. Une rangée « Genre de calcul » réunit calcul, RMN, scan et NEB, et chacune "
+            "ouvre sa page.",
+            "<b>Le sens du zoom se règle.</b> Deux doigts vers le haut agrandissent, dans toutes "
+            "les vues. Les sept vues zoomables avaient chacune leur convention — six dans un sens, "
+            "une dans l'autre — et il n'existait donc pas « un » sens à inverser ; il y en a un "
+            "seul désormais, réglable dans Réglages.",
+        ],
+        fixed=[
+            "<b>OptTS, IRC et NEB ne trouvaient pas geomeTRIC.</b> Ils l'importaient dans le "
+            "processus de Lilian, qui n'embarque que PySide6, numpy et RDKit : « No module named "
+            "'geometric' » sur toute installation réelle. Les trois partent maintenant dans "
+            "l'environnement des moteurs, où il se trouve.",
+            "<b>MM-GBSA : le ligand perdait ses liaisons.</b> Un fichier PDB ne porte pas les "
+            "liaisons d'un résidu HETATM. Le ligand relu arrivait en nuage d'atomes sans aucune "
+            "liaison, et le générateur SMIRNOFF, qui reconnaît un résidu à son GRAPHE, ne voyait "
+            "rien — « Did not recognize residue UNK ». Les liaisons sont reposées avant la "
+            "construction du système. Le calcul des charges a par ailleurs un dernier recours qui "
+            "n'emprunte aucune boîte à outils extérieure, et l'échec des paramètres du ligand "
+            "n'est plus avalé : il dit désormais ce qui a vraiment manqué.",
+            "<b>Scan 1D+1D : la seconde branche arrachait la molécule.</b> Elle partait d'une "
+            "distance saisie dans l'interface, sans rapport avec l'endroit où la première branche "
+            "s'était arrêtée : les atomes sautaient de plusieurs ångströms d'un coup et les "
+            "énergies montaient à des dizaines de milliers de kJ/mol. Seule la distance d'arrivée "
+            "est demandée ; le départ est celui de la géométrie.",
+            "<b>Un scan rouvert s'affichait vide.</b> Les géométries relues d'un fichier JSON sont "
+            "des listes, là où le panneau les traite comme des tableaux : l'affichage s'arrêtait "
+            "net au moment de préparer l'animation, et l'onglet apparaissait vide alors que le "
+            "calcul était entier sur le disque. La page du scan s'ouvre maintenant d'elle-même, "
+            "avec son résumé et son animation.",
+            "<b>Renommer un résultat change tout le nom.</b> Le mot de tête — « DFT » — venait du "
+            "genre de calcul et restait hors d'atteinte.",
+            "<b>L'animation d'un scan reprend où elle s'est arrêtée</b> au lieu de revenir au "
+            "début du chemin.",
+            "<b>US, SMD et PMF rendent le même résultat qu'une dynamique.</b> Ils écrivaient déjà "
+            "trajectoire, tableau de marche et point de reprise, mais ne les déclaraient pas : "
+            "leur réouverture ne trouvait aucune trajectoire à montrer.",
+            "<b>Anglais.</b> Le libellé d'avancement des scans (« reste ≈ 40 s »), le résumé du "
+            "complexe et le bouton d'essai de l'environnement du panneau de dynamique, et les "
+            "messages des chemins de réaction.",
+            "<b>La police des figures de scan</b> suit la taille du dessin au lieu d'être fixe.",
+        ],
+    ),
+    Release(
         "0.61.0", "2026-12-26",
         "Le projet rend ce qu'on y a mis, MM-GBSA trouve son ligand, et le chemin de réaction "
         "arrive : bande élastique et IRC en GFN2",

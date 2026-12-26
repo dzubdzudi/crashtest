@@ -315,7 +315,38 @@ def assign_charges(mol):
         return modele
     except Exception as e2:
         deuxieme = str(e2).splitlines()[0][:120]
-    mol.assign_partial_charges("gasteiger")
+    try:
+        mol.assign_partial_charges("gasteiger")
+    except Exception as e3:
+        # LE DERNIER RECOURS AVAIT LUI-MÊME UN RECOURS MANQUANT.
+        #
+        # Gasteiger passait par le registre de boîtes à outils d'OpenFF, dont l'enveloppe RDKit
+        # importe « constraint », un paquet qu'aucune de ses dépendances n'installe. Quand il
+        # manque, les TROIS échelons tombent, `ligand_template_generator` part en exception, et
+        # l'appelant n'affichait qu'un « the force field cannot build this subsystem » qui
+        # accusait l'absence de fichier de ligand — alors que le ligand était là et bien lu.
+        #
+        # RDKit est embarqué dans tous les cas : on calcule donc les charges DIRECTEMENT avec lui
+        # et on les pose sur la molécule, sans passer par le registre.
+        import numpy as _np
+        from rdkit.Chem import AllChem as _AC
+        brut = mol.to_rdkit()
+        _AC.ComputeGasteigerCharges(brut)
+        q = [float(a.GetDoubleProp("_GasteigerCharge")) for a in brut.GetAtoms()]
+        if len(q) != mol.n_atoms or any(_np.isnan(x) or _np.isinf(x) for x in q):
+            raise RuntimeError(
+                "aucune méthode de charges partielles n'a abouti pour le ligand : AM1-BCC (%s), "
+                "NAGL (%s), Gasteiger (%s)" % (premier, deuxieme, str(e3).splitlines()[0][:120]))
+        # La somme doit valoir la charge formelle : Gasteiger dérive de quelques millièmes.
+        ecart = (float(mol.total_charge.m) - sum(q)) / max(1, len(q))
+        from openff.units import unit as _ou
+        mol.partial_charges = _np.array([x + ecart for x in q]) * _ou.elementary_charge
+        log("ATTENTION : charges du ligand calculées par Gasteiger directement avec RDKit. "
+            "AM1-BCC (%s), NAGL (%s) et Gasteiger via OpenFF (%s) ont tous échoué. Gasteiger "
+            "ignore la conformation : l'électrostatique du ligand n'est qu'approchée, bon pour "
+            "dégrossir, pas pour un résultat publiable."
+            % (premier, deuxieme, str(e3).splitlines()[0][:120]))
+        return "gasteiger-rdkit"
     log("ATTENTION : charges du ligand calculées par Gasteiger. AM1-BCC (%s) et NAGL (%s) ont tous "
         "deux échoué. Gasteiger ignore la conformation : l'électrostatique du ligand n'est "
         "qu'approchée, bon pour dégrossir, pas pour un résultat publiable."
@@ -1546,15 +1577,74 @@ def mmgbsa(topology, S, max_frames=50):
     except Exception as exc:
         log("MM-GBSA : molécule du ligand indisponible (%s) ; on tentera sans." % exc)
 
+    def lier_ligand(topologie):
+        """Rend au ligand ses liaisons, que le fichier PDB intermédiaire a perdues.
+
+        POURQUOI C'EST INDISPENSABLE. Un fichier PDB ne porte pas les liaisons d'un résidu
+        HETATM : OpenMM les retrouve d'ordinaire par le modèle du résidu, et c'est précisément le
+        modèle qui manque ici. Le ligand relu arrivait donc comme un NUAGE D'ATOMES SANS AUCUNE
+        LIAISON. Or le générateur SMIRNOFF reconnaît un résidu en comparant son GRAPHE à celui des
+        molécules qu'on lui a confiées : un graphe sans arêtes ne ressemble à rien, d'où
+        « Did not recognize residue UNK » puis « No template found for residue (UNK) » — alors que
+        le ligand avait été lu correctement et ses charges calculées.
+
+        C'est la raison des échecs répétés du MM-GBSA, et elle ne tenait ni au fichier SDF ni aux
+        charges : fournir un SDF n'y changeait rien, puisque le graphe se perdait APRÈS, à
+        l'écriture du sous-système.
+
+        L'ordre des atomes est celui du découpage de la trajectoire, le même qui a servi à bâtir
+        `lig_mol` : les indices se correspondent donc un pour un. On le vérifie sur les symboles
+        avant de poser la moindre liaison, car une correspondance fausse serait pire que l'absence.
+        """
+        if lig_mol is None:
+            return
+        res = [r for r in topologie.residues() if r.name in lig_names]
+        if len(res) != 1:
+            return
+        atomes = list(res[0].atoms())
+        if len(atomes) != lig_mol.n_atoms:
+            log("MM-GBSA : le ligand relu compte %d atomes pour %d dans la molécule : liaisons non "
+                "reposées." % (len(atomes), lig_mol.n_atoms))
+            return
+        attendus = [a.symbol for a in lig_mol.atoms]
+        trouves = [a.element.symbol if a.element is not None else "?" for a in atomes]
+        if attendus != trouves:
+            log("MM-GBSA : l'ordre des atomes du ligand ne correspond pas : liaisons non reposées.")
+            return
+        deja = {(min(b.atom1.index, b.atom2.index), max(b.atom1.index, b.atom2.index))
+                for b in topologie.bonds()}
+        pose = 0
+        for b in lig_mol.bonds:
+            a1, a2 = atomes[b.atom1_index], atomes[b.atom2_index]
+            cle = (min(a1.index, a2.index), max(a1.index, a2.index))
+            if cle not in deja:
+                topologie.addBond(a1, a2)
+                deja.add(cle)
+                pose += 1
+        if pose:
+            log("MM-GBSA : %d liaisons reposées sur le ligand (le fichier PDB ne les porte pas)."
+                % pose)
+
     def energies(pdb_path, atom_range):
         """Énergies d'un sous-système, image par image, en solvant implicite."""
         pdb = app.PDBFile(pdb_path)
+        lier_ligand(pdb.topology)
         ff = app.ForceField(S["protein_ff"], "implicit/gbn2.xml")
         if lig_mol is not None:
+            # L'ÉCHEC DU GÉNÉRATEUR EST FATAL, ET DIT POURQUOI.
+            #
+            # Il n'était qu'écrit au journal, puis le calcul continuait sans paramètres pour le
+            # ligand : `createSystem` échouait forcément juste après, avec un message qui accusait
+            # l'ABSENCE de fichier de ligand. Le vrai motif — ici, aucune méthode de charges
+            # partielles disponible — restait noyé dans le journal, et l'utilisateur fournissait un
+            # SDF qui ne changeait rien, trois fois de suite.
             try:
                 ff.registerTemplateGenerator(ligand_template_generator(lig_mol, {}))
             except Exception as exc:
-                log("MM-GBSA : paramètres du ligand indisponibles (%s)." % exc)
+                raise RuntimeError(
+                    "MM-GBSA: the ligand could not be parameterised (%s). The ligand itself was "
+                    "read correctly; what failed is the force-field parameters for it, so "
+                    "supplying an SDF file will not change this." % exc) from exc
         elif S.get("task") == "md":
             log("MM-GBSA : aucun fichier de ligand fourni pour ce calcul.")
         try:
@@ -1993,6 +2083,25 @@ try:
                                  "barrier_kj": (max(v for v in pmf if v is not None) if any(v is not None for v in pmf)
                                                 else None)}
         sim.reporters.clear()
+        # LES DÉRIVÉS RENDENT LE MÊME RÉSULTAT QU'UNE MD, ET NON UN RÉSULTAT AMPUTÉ.
+        #
+        # Ils écrivaient déjà leur trajectoire, leur tableau de marche et leur point de reprise —
+        # `reporters()` s'en charge — mais le résultat ne les DÉCLARAIT pas : ni `trajectory`, ni
+        # `topology`, ni structure finale, ni analyse. La réouverture d'un résultat d'US, de SMD ou
+        # de PMF ne trouvait donc aucune trajectoire à montrer, alors que le fichier était là, sur
+        # le disque, à côté.
+        app.PDBFile.writeFile(sim.topology, sim.context.getState(getPositions=True).getPositions(),
+                              open("final.pdb", "w"))
+        tag = S["task"]
+        if os.path.exists(tag + ".dcd"):
+            try:
+                report.update(analyse_trajectory(tag, sim.topology, dt_ps=pas_entre_images()))
+            except Exception as exc:
+                log("analyse de la trajectoire impossible (%s)" % exc)
+            res["trajectory"] = tag + ".dcd"
+            res["topology"] = "system.pdb"
+        if os.path.exists(tag + ".csv"):
+            report["state_data"] = read_csv(tag + ".csv")
         res.update({"ok": True, "report": report})
     else:
         raise RuntimeError("tâche inconnue : %s" % S["task"])
