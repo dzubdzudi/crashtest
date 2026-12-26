@@ -57,12 +57,56 @@ class ReproDialog(QDialog):
         b1.clicked.connect(lambda: self._go(False))
         b2 = QPushButton("Appliquer et lancer")
         b2.clicked.connect(lambda: self._go(True))
+        b3 = QPushButton(_tr("Build Mat & Meth from a code"))
+        b3.setToolTip(_tr("Rédige le paragraphe « Materials and Methods » du calcul que ce code "
+                          "décrit, avec ses références, prêt à coller dans un manuscrit."))
+        b3.clicked.connect(self._mat_meth)
         row.addWidget(b1)
         row.addWidget(b2)
+        row.addWidget(b3)
         v.addLayout(row)
+        # LE PARAGRAPHE EST ÉCRIT DANS UNE ZONE QU'ON PEUT RELIRE ET COPIER.
+        #
+        # Un « Materials and Methods » fait plusieurs lignes et part dans un manuscrit : l'afficher
+        # dans une étiquette le rendrait illisible et impossible à copier proprement.
+        self.mat = QPlainTextEdit()
+        self.mat.setReadOnly(True)
+        self.mat.setMinimumHeight(180)
+        self.mat.setPlaceholderText(_tr("Le paragraphe « Materials and Methods » s'écrira ici."))
+        self.mat.hide()
+        self.b_copier = QPushButton(_tr("Copier le paragraphe"))
+        self.b_copier.clicked.connect(self._copier_mat)
+        self.b_copier.hide()
+        v.addWidget(self.mat, 2)
+        v.addWidget(self.b_copier)
         self.out = QLabel("")
         self.out.setWordWrap(True)
         v.addWidget(self.out)
+
+    def _mat_meth(self):
+        """Écrit le Mat & Meth du code saisi, sans rien inventer de ce que le code ne porte pas."""
+        from lilian.repro import materiel
+        code = self.code.text().strip()
+        if not code:
+            self.out.setText(_tr("Colle d'abord un code de calcul."))
+            return
+        try:
+            texte = materiel.texte_complet(code)
+        except ValueError as e:
+            self.mat.hide()
+            self.b_copier.hide()
+            self.out.setText(_tr("Code illisible : %s") % e)
+            return
+        self.mat.setPlainText(texte)
+        self.mat.show()
+        self.b_copier.show()
+        self.out.setText(_tr("Paragraphe écrit d'après le code seul : relis les points à compléter "
+                             "à la main, en bas."))
+
+    def _copier_mat(self):
+        from PySide6.QtWidgets import QApplication
+        QApplication.clipboard().setText(self.mat.toPlainText())
+        self.out.setText(_tr("Paragraphe copié."))
 
     def _molecules(self):
         text = self.xyz.toPlainText().strip()

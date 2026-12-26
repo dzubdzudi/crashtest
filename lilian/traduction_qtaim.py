@@ -2,6 +2,17 @@
 """QTAIM/MM : vue 3D, figures 2D et dialogues de personnalisation — fr -> en."""
 
 QTAIM = {
+    'emplacement (ex. D:/travaux)':
+        'location (e.g. D:/work)',
+    'Emplacement':
+        'Location',
+    'campagne_qtaimmm':
+        'qtaimmm_campaign',
+    'Charger':
+        'Load',
+    'automatique':
+        'automatic',
+
     # ---- avancement d'une campagne, construit pendant le calcul (lot 69) ----
     #
     # Ces textes sont FORMATÉS avant d'atteindre le traducteur : « environ 50 s restantes » ne

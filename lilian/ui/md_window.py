@@ -458,7 +458,7 @@ class MdWindow(QDialog):
             self.view_frames.setValue(100)
             _grid(f, [("Distance de contact", self.contact_nm, "Occupation H-bond minimale",
                        self.hbond_occ),
-                      ("Ignorer les premières", self.skip_ns, "Images du PDB de visualisation",
+                      ("ns skipped for RMSD", self.skip_ns, "Images du PDB de visualisation",
                        self.view_frames)])
             for wdg in (self.contact_nm, self.hbond_occ, self.skip_ns, self.view_frames):
                 _on_change(wdg, self._settings_changed)

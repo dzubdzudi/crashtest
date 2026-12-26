@@ -65,7 +65,22 @@ class _Vue(QGroupBox):
         v.setSpacing(4)
         from lilian.ui.view3d import View3D
         self.vue = View3D(QColor(255, 255, 255))
-        self.vue.setMinimumHeight(190)
+        # LA BARRE D'OUTILS DE LA VUE EST MASQUÉE ICI.
+        #
+        # Ces deux vues servent à REGARDER les extrémités du chemin, pas à les retravailler : la
+        # molécule se modifie dans Lilian, puis se reprend par le bouton ci-dessous. Garder la
+        # barre donnait deux jeux d'outils concurrents sur un même écran, et mangeait la hauteur
+        # qu'on vient justement de donner aux vues.
+        if getattr(self.vue, "bar", None) is not None:
+            self.vue.bar.setVisible(False)
+        # LES DEUX VUES SONT LE CŒUR DE LA PAGE, PAS UNE VIGNETTE.
+        #
+        # On règle un NEB en regardant les deux géométries et en les tournant : à deux cents
+        # pixels de haut, on ne distingue ni les atomes ni l'orientation d'un groupe. Le plancher
+        # est haut, et le facteur d'étirement leur donne tout l'espace que la fenêtre libère.
+        self.vue.setMinimumHeight(360)
+        self.vue.setMinimumWidth(300)
+        self.vue.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         v.addWidget(self.vue, 1)
         self.etat = QLabel(_tr("vide"))
         self.etat.setStyleSheet("font-size:11px;color:#666;")
@@ -160,7 +175,7 @@ class PanneauNEB(QWidget):
         milieu.addWidget(self.depart, 1)
         milieu.addWidget(_Fleche())
         milieu.addWidget(self.arrivee, 1)
-        v.addLayout(milieu, 1)
+        v.addLayout(milieu, 5)
 
         # ---- réglages
         reg = QGroupBox(_tr("Réglages de la bande"))
@@ -210,7 +225,7 @@ class PanneauNEB(QWidget):
         self.vignettes.setAlignment(Qt.AlignCenter)
         rv.addWidget(self.vignettes)
         self.res.setVisible(False)
-        v.addWidget(self.res, 1)
+        v.addWidget(self.res, 2)
 
         self.depart.change.connect(self._verifier)
         self.arrivee.change.connect(self._verifier)

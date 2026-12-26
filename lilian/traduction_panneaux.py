@@ -23,6 +23,209 @@ from typing import Dict
 
 #: Dock QTAIM/MM. Le panneau que l'utilisateur a signalé comme « quasiment tout en français ».
 QTAIMMM: Dict[str, str] = {
+    'Structures biologiques':
+        'Biological structures',
+    'Carbones :':
+        'Carbons:',
+    'Insaturations :':
+        'Unsaturations:',
+    'Squelette :':
+        'Backbone:',
+    'ADN (A, T, G, C)':
+        'DNA (A, T, G, C)',
+    'ARN (A, U, G, C)':
+        'RNA (A, U, G, C)',
+    'ADN':
+        'DNA',
+    'ARN':
+        'RNA',
+    '–CH₂–O–PO₃H₂ (6-phosphate)':
+        '–CH₂–O–PO₃H₂ (6-phosphate)',
+    '–CH₂–O–SO₃H (6-sulfate)':
+        '–CH₂–O–SO₃H (6-sulfate)',
+    '–COOH (acide uronique)':
+        '–COOH (uronic acid)',
+    'Insaturations espacées de 3 carbones (acides gras naturels)':
+        'Unsaturations spaced by 3 carbons (natural fatty acids)',
+    "Configurer une séquence d'ADN ou d'ARN":
+        'Set up a DNA or RNA sequence',
+    'Configurer un sucre':
+        'Set up a sugar',
+
+    "Code de calcul invalide (il doit commencer par LIL1,MOTEUR,NIVEAU,TÂCHE)":
+        "Invalid calculation code (it must start with LIL1,ENGINE,LEVEL,TASK)",
+
+    'Build Mat & Meth from a code':
+        'Build Mat & Meth from a code',
+    'Rédige le paragraphe « Materials and Methods » du calcul que ce code décrit, avec ses références, prêt à coller dans un manuscrit.':
+        'Writes the Materials and Methods paragraph for the calculation this code describes, with its references, ready to paste into a manuscript.',
+    "Le paragraphe « Materials and Methods » s'écrira ici.":
+        'The Materials and Methods paragraph will be written here.',
+    'Copier le paragraphe':
+        'Copy the paragraph',
+    "Colle d'abord un code de calcul.":
+        'Paste a calculation code first.',
+    'Code illisible : %s':
+        'Unreadable code: %s',
+    "Paragraphe écrit d'après le code seul : relis les points à compléter à la main, en bas.":
+        'Written from the code alone: read the points to complete by hand, at the bottom.',
+    'Paragraphe copié.':
+        'Paragraph copied.',
+    'le nom ou la structure de départ du système étudié':
+        'the name or starting structure of the system studied',
+    'la version exacte des programmes employés, si elle doit être citée':
+        'the exact version of the programs used, if it must be cited',
+    "le critère de convergence retenu, s'il s'écarte du réglage par défaut":
+        'the convergence criterion used, if it differs from the default',
+    'la température et la pression des corrections thermochimiques':
+        'the temperature and pressure of the thermochemical corrections',
+    "l'origine de la structure réceptrice (code PDB, résolution, traitement)":
+        'the origin of the receptor structure (PDB code, resolution, preparation)',
+    'la durée totale simulée et le nombre de répétitions indépendantes':
+        'the total simulated time and the number of independent replicates',
+    'TO BE COMPLETED BY HAND (a calculation code does not carry these):':
+        'TO BE COMPLETED BY HAND (a calculation code does not carry these):',
+
+    "Carte ESP : grilles illisibles (%s)": "ESP map: grids could not be read (%s)",
+
+    "indisponible en semi-empirique": "not available with a semi-empirical method",
+
+    'Texte…':
+        'Text…',
+    'Texte':
+        'Text',
+    'Classique (CPK/Jmol)':
+        'Classic (CPK/Jmol)',
+    'Fond clair (impression)':
+        'Light background (printing)',
+    'Carbone clair':
+        'Light carbon',
+    'Monochrome (gris)':
+        'Monochrome (grey)',
+    'Fort contraste':
+        'High contrast',
+    'Fil':
+        'Wireframe',
+    'Mat & Meth':
+        'Mat & Meth',
+    'noyaux':
+        'cores',
+    'Fonction':
+        'Function',
+    'f⁰ radicalaire':
+        'f⁰ radical',
+    'Isovaleur':
+        'Isovalue',
+    'Isovaleur ρ':
+        'Isovalue ρ',
+    'Rouge–blanc–bleu (standard)':
+        'Red–white–blue (standard)',
+    'Rouge–jaune–vert–bleu':
+        'Red–yellow–green–blue',
+    'Chaud (noir→jaune)':
+        'Hot (black→yellow)',
+    'Bandes':
+        'Bands',
+    'Borne ±':
+        'Bound ±',
+    'Lobes f⁻ (vert) / f⁺ (orange)':
+        'Lobes f⁻ (green) / f⁺ (orange)',
+    'Finesse :':
+        'Fineness:',
+    'surface normale':
+        'standard surface',
+    "Garder l'eau cristallographique":
+        'Keep crystallographic water',
+    "Vina (poids d'origine)":
+        'Vina (original weights)',
+    'Sel':
+        'Salt',
+    'Contraintes':
+        'Restraints',
+    'Plateforme':
+        'Platform',
+    'Fils (CPU)':
+        'Threads (CPU)',
+    'Enregistrement':
+        'Recording',
+
+    'Outils':
+        'Tools',
+    'Verrouiller':
+        'Lock',
+    'Shaping : la molécule suit quand on déplace un atome (vert = actif)':
+        'Shaping: the molecule follows when an atom is moved (green = on)',
+
+    'Bande élastique (NEB) — structure initiale et finale…':
+        'Elastic band (NEB) - initial and final structure…',
+    'Bande élastique (NEB)':
+        'Elastic band (NEB)',
+
+    'Rendu par le processeur (choix forcé). Le diagnostic complet est dans Réglages.':
+        'Rendered by the processor (forced choice). The full diagnostic is in Settings.',
+
+    'Gomme':
+        'Eraser',
+    'Pinceau : dessin libre':
+        'Brush: free drawing',
+    'Nettoyer : redessiner proprement (RDKit)':
+        'Clean up: redraw neatly (RDKit)',
+    'Sans titre':
+        'Untitled',
+    'logP (Crippen) %.2f   ·   MR %.1f   ·   TPSA %.1f Å²':
+        'logP (Crippen) %.2f   ·   MR %.1f   ·   TPSA %.1f A2',
+    'M %.2f   ·   HBD %d   ·   HBA %d   ·   liaisons rotatives %d':
+        'M %.2f   ·   HBD %d   ·   HBA %d   ·   rotatable bonds %d',
+    'SMILES : ':
+        'SMILES: ',
+    'RDKit indisponible ou structure invalide : ':
+        'RDKit unavailable or invalid structure: ',
+    'amine libre (H₂N–)':
+        'free amine (H₂N–)',
+    'N-acétylée (Ac–)':
+        'N-acetylated (Ac–)',
+    'acide libre (–COOH)':
+        'free acid (–COOH)',
+    'amide (–CONH₂)':
+        'amide (–CONH₂)',
+    'ester méthylique (–COOCH₃)':
+        'methyl ester (–COOCH₃)',
+    'Extrémité N :':
+        'N terminus:',
+    'Extrémité C :':
+        'C terminus:',
+
+    'Valence inhabituelle':
+        'Unusual valence',
+    'une liaison':
+        'one bond',
+    'deux liaisons':
+        'two bonds',
+    'trois liaisons':
+        'three bonds',
+    'quatre liaisons':
+        'four bonds',
+    'cinq liaisons':
+        'five bonds',
+    'six liaisons':
+        'six bonds',
+    'sept liaisons':
+        'seven bonds',
+    '%d liaisons':
+        '%d bonds',
+    'neutre':
+        'neutral',
+    'chargé %+d':
+        'charged %+d',
+    "%s : %s %s en porte %s (%d d'ordinaire)":
+        '%s: %s %s carries %s (%d usually)',
+    '• … et %d autre(s)':
+        '- … and %d more',
+    "Ce n'est pas une erreur : c'est peut-être voulu — une forme limite, un intermédiaire, ou des charges qu'il reste à noter. Rien n'est modifié ni interdit.":
+        'This is not an error: it may well be deliberate - a resonance form, an intermediate, or charges still to be written in. Nothing is changed and nothing is forbidden.',
+    'À savoir : exporté en SMILES, un tel atome peut être relu autrement par un autre logiciel. Un azote neutre à quatre liaisons, par exemple, se relit souvent comme un azote portant un hydrogène.':
+        'Worth knowing: exported as SMILES, such an atom may be read back differently by another program. A neutral nitrogen with four bonds, for instance, is often read back as a nitrogen carrying a hydrogen.',
+
     " — deux étapes, la seconde commence à l'image %d":
         " - two legs, the second one starts at image %d",
     "Bleu": "Blue",

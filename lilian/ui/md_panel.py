@@ -601,8 +601,17 @@ class MdPanel(QWidget):
             self.minilog.moveCursor(QTextCursor.End)
 
     def _show_code(self):
+        """Montre le code dans une fenêtre faite pour un texte long et sans espaces.
+
+        Une boîte de message ne replie qu'aux espaces : le code, qui n'en a aucun, était coupé à
+        la largeur de la boîte, et l'on n'en voyait jamais la fin.
+        """
+        from lilian.ui import code_dialog
         s = self.settings("ligand.sdf" if not self.no_ligand.isChecked() else "")
-        QMessageBox.information(self, "Code de calcul", repro.encode_md(s.__dict__))
+        code_dialog.montrer(
+            self, repro.encode_md(s.__dict__), _tr("Calculation code"),
+            _tr("This code plus the starting structure is enough to run exactly this simulation "
+                "again. Paste it into the Reproducibility tab."))
 
     # ------------------------------------------------------------ exécution
     def _ligand_path(self, workdir: Path) -> str:

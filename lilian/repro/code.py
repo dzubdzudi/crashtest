@@ -11,6 +11,13 @@ import hashlib
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
+
+def _tr(s: str) -> str:
+    """Traduit un message destiné à l'utilisateur, sans toucher aux codes eux-mêmes."""
+    from lilian.traduction import tr_texte
+    return tr_texte(s) or s
+
+
 TAG = "LIL1"
 PYSCF_TAG = "PYSCF"
 XTB_SLUG = {"--gfn 2": "GFN2", "--gfn 1": "GFN1", "--gfnff": "GFNFF"}
@@ -65,7 +72,7 @@ def decode(code: str) -> Dict:
         code = code[1:].lstrip()
     t = [x.strip() for x in code.strip().split(",") if x.strip()]
     if len(t) < 4 or t[0] != TAG:
-        raise ValueError("Code de calcul invalide (il doit commencer par LIL1,MOTEUR,NIVEAU,TÂCHE)")
+        raise ValueError(_tr("Code de calcul invalide (il doit commencer par LIL1,MOTEUR,NIVEAU,TÂCHE)"))
     if t[1].upper() == "VINA":
         return decode_dock(t)
     if t[1].upper() == "SMINA":

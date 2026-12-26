@@ -7,6 +7,52 @@ aux deux instants où l'on regarde la fenêtre.
 """
 
 MD = {
+    'Calculation code':
+        'Calculation code',
+    'Copy':
+        'Copy',
+    'Close':
+        'Close',
+    'Code copied.':
+        'Code copied.',
+    'This code plus the starting structure is enough to run exactly this simulation again. Paste it into the Reproducibility tab.':
+        'This code plus the starting structure is enough to run exactly this simulation again. Paste it into the Reproducibility tab.',
+    'Full screen':
+        'Full screen',
+    'Switch between full screen and a window.':
+        'Switch between full screen and a window.',
+    'How these numbers are computed':
+        'How these numbers are computed',
+    'No explanation available.':
+        'No explanation available.',
+    'No explanation available for this figure.':
+        'No explanation available for this figure.',
+    'Save the whole report (PNG 600 dpi)':
+        'Save the whole report (PNG 600 dpi)',
+    'Save (PNG 600 dpi)':
+        'Save (PNG 600 dpi)',
+    'What this figure shows, and how to read it':
+        'What this figure shows, and how to read it',
+    'Save the figure':
+        'Save the figure',
+    'Figure saved':
+        'Figure saved',
+    'Figure':
+        'Figure',
+    'Saving failed.':
+        'Saving failed.',
+    'No data.':
+        'No data.',
+    'Open the HTML report':
+        'Open the HTML report',
+    'Molecular dynamics report':
+        'Molecular dynamics report',
+    '%d × %d pixels, 600 dpi — ready for publication.':
+        '%d × %d pixels, 600 dpi — ready for publication.',
+
+    "ns skipped for RMSD": "ns skipped for RMSD",
+    "Images du PDB de visualisation": "Frames in the viewing PDB",
+
     "Tester l'environnement": "Test the environment",
     " • Ligand : %s, %d atomes lourds, %d H": " - Ligand: %s, %d heavy atoms, %d H",
     " • aucun ligand reconnu dans le fichier": " - no ligand recognised in the file",

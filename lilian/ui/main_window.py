@@ -275,6 +275,7 @@ class MainWindow(QMainWindow):
         dm.addAction(self.calc_dock.toggleViewAction())
         dm.addAction(_tr("RMN quantique (GIAO) — conformères, Boltzmann, TMS…"), self.quantum_nmr)
         dm.addAction(_tr("Scan relaxé — choisir les deux atomes…"), self.relaxed_scan)
+        dm.addAction(_tr("Bande élastique (NEB) — structure initiale et finale…"), self.open_neb)
         # « Moteurs de calcul » N'EST PLUS ICI. Ce panneau ne sert pas à calculer : il dit ce que
         # Lilian a sous le capot, ce qui est la question de l'onglet Info. Il y est désormais, comme
         # sous-onglet « Moteurs ».
@@ -342,6 +343,11 @@ class MainWindow(QMainWindow):
         self.act_zoom.setCheckable(True)
         self.act_zoom.setChecked(_zoom.inverse())
         self.act_zoom.toggled.connect(_zoom.poser)
+        from lilian.ui import reperes as _rep
+        self.act_valence = sm.addAction(t("valence_badge"))
+        self.act_valence.setCheckable(True)
+        self.act_valence.setChecked(_rep.montrer_valence())
+        self.act_valence.toggled.connect(self._poser_valence)
         a_cap = sm.addAction(_tr("Capture d'écran haute qualité (P)"), self.capture_haute_qualite)
         a_cap.setToolTip(_tr("Choisis un rectangle : l'image est redessinée à 600 dpi, "
                              "enregistrée en PNG et copiée dans le presse-papiers. "
@@ -357,6 +363,11 @@ class MainWindow(QMainWindow):
             tm.addAction(a)
 
         mb.addAction(t("info"), lambda: InfoDialog(self).exec())
+
+    def _poser_valence(self, montrer: bool):
+        from lilian.ui import reperes
+        reperes.poser_valence(bool(montrer))
+        self.view2d.update()
 
     def _diagnostic_rendu(self):
         """Ouvre le diagnostic du rendu des surfaces, qui vit dans la vue 3D."""
@@ -448,6 +459,11 @@ class MainWindow(QMainWindow):
         self.calc_dock.show()
         self.calc.raise_()
         self.calc.begin_scan_pick()
+
+    def open_neb(self):
+        """Bande élastique : sa propre fenêtre, au centre de l'écran, assez grande pour les deux vues."""
+        self.calc_dock.show()
+        return self.calc.ouvrir_neb()
 
     def _nmr_result(self, res):
         try:
@@ -562,7 +578,7 @@ class MainWindow(QMainWindow):
             self._set_project(LilianProject.create(d / "Sans titre.lilian", "Sans titre"), remember=False)
             self.scratch = True
             self.dirty = False
-            self.setWindowTitle(f"{APP_NAME} {__version__} — Sans titre")
+            self.setWindowTitle("%s %s — %s" % (APP_NAME, __version__, _tr("Sans titre")))
         except Exception as e:
             QMessageBox.warning(self, APP_NAME, f"Projet de travail impossible : {e}")
             self._set_project(None)
@@ -587,7 +603,7 @@ class MainWindow(QMainWindow):
         return bool(self.dirty or self.project.modifie)
 
     def _update_title(self):
-        name = "Sans titre" if self.scratch else (self.project.name if self.project else "")
+        name = _tr("Sans titre") if self.scratch else (self.project.name if self.project else "")
         self.setWindowTitle(f"{APP_NAME} {__version__} — {name}" + (" •" if self.dirty else ""))
 
     def save_project(self) -> bool:

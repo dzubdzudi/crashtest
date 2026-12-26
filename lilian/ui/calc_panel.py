@@ -874,40 +874,8 @@ class CalcPanel(QWidget):
         v = QVBoxLayout(cfg)
         v.setContentsMargins(0, 0, 0, 0)
         v.setSpacing(4)
-        # ---- CE QU'ON VEUT FAIRE, AVANT COMMENT LE FAIRE.
-        #
-        # Les quatre genres de calcul vivaient à trois endroits : des cases à cocher pour le
-        # calcul et la RMN, un onglet pour le scan, et un fichier réclamé au lancement pour la
-        # bande élastique. Choisir « scan » n'ouvrait d'ailleurs pas la page du scan : elle
-        # n'apparaissait qu'après en avoir déjà fait un. Une seule rangée les réunit, et chacune
-        # mène à sa page.
-        self.modes = QWidget()
-        mh = QHBoxLayout(self.modes)
-        mh.setContentsMargins(0, 0, 0, 2)
-        mh.setSpacing(4)
-        mh.addWidget(QLabel(_tr("Genre de calcul")))
-        self._mode_btns = {}
-        for cle, libelle, bulle in (
-                ("calc", _tr("Calcul"), _tr("Énergie, optimisation, fréquences, orbitales — "
-                                            "tout ce qui porte sur UNE géométrie.")),
-                ("nmr", _tr("RMN"), _tr("Déplacements chimiques calculés sur la géométrie courante.")),
-                ("scan", _tr("Scan"), _tr("Énergie le long d'une ou deux distances qu'on impose.")),
-                ("neb", "NEB", _tr("Chemin de moindre énergie entre DEUX géométries, et le col "
-                                   "qui les sépare."))):
-            b = QToolButton()
-            b.setText(libelle)
-            b.setCheckable(True)
-            b.setToolTip(bulle)
-            b.setMinimumHeight(26)
-            b.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-            b.clicked.connect(lambda _c=False, k=cle: self._choisir_mode(k))
-            mh.addWidget(b, 1)
-            self._mode_btns[cle] = b
-        self._mode_btns["calc"].setChecked(True)
-        v.addWidget(self.modes)
         self.setup = QmSetup()
         self.setup.changed.connect(self._refresh_buttons)
-        self.setup.changed.connect(self._suivre_mode)
         self.setup.extras_asked.connect(self._extras)
         v.addWidget(self.setup)
         self.b_cfg_again = QPushButton("Modifier la configuration du calcul")
@@ -1533,20 +1501,8 @@ class CalcPanel(QWidget):
         scan_scroll.setWidget(w)
         scan_scroll.setMinimumHeight(0)
         self._scan_w = scan_scroll          # repère de l'onglet Scan : son INDEX change, pas le widget
+        self._scan_scroll = scan_scroll
         self.tabs.addTab(scan_scroll, _tr("Scan"))
-        # ---- La page NEB, à côté du scan : c'est le même genre de travail, un chemin d'énergie.
-        from lilian.ui.neb_panel import PanneauNEB
-        neb = PanneauNEB(lambda: (self.get_mol() if callable(getattr(self, "get_mol", None))
-                                  else None))
-        neb_scroll = QScrollArea()
-        neb_scroll.setWidgetResizable(True)
-        neb_scroll.setFrameShape(QFrame.NoFrame)
-        neb_scroll.setWidget(neb)
-        neb_scroll.setMinimumHeight(0)
-        self.neb_panel = neb
-        self._neb_w = neb_scroll
-        self.tabs.addTab(neb_scroll, "NEB")
-        neb.demande.connect(self._lancer_neb)
         # Les fichiers du calcul, en dernier : on y va quand on veut vérifier ou emporter, pas
         # quand on regarde le résultat.
         from lilian.ui.fichiers import PanneauFichiers
@@ -1774,10 +1730,38 @@ class CalcPanel(QWidget):
 
     # ------------------------------------------------------------------ carte ESP
     def _esp_data(self):
+        """Descripteur de la carte ESP et ses deux grilles, d'où qu'elles viennent.
+
+        POURQUOI LA CARTE NE S'AFFICHAIT QU'APRÈS RÉOUVERTURE. Les grilles pèsent plusieurs
+        mégaoctets : le calcul les écrit en `.npy` à côté du résultat et ne garde que leurs NOMS
+        dans le descripteur. La relecture d'un résultat enregistré les rechargeait depuis ces
+        fichiers — mais le chemin qui suit un calcul qui vient de finir, lui, ne le faisait pas.
+        La carte était donc bel et bien calculée, les fichiers étaient là, et le logiciel
+        répondait « lance d'abord un calcul Carte ESP ». Il fallait fermer le résultat et le
+        rouvrir pour la voir.
+
+        Les grilles sont maintenant chargées à la demande, une seule fois, et mises en cache dans
+        le descripteur : les deux chemins aboutissent au même endroit.
+        """
         g = (self.result or {}).get("esp") or {}
         grids = g.get("grids") or {}
         if "rho" in grids and "pot" in grids:
             return g, grids["rho"], grids["pot"]
+        rho_f, pot_f = g.get("rho_file"), g.get("pot_file")
+        if rho_f and pot_f:
+            from pathlib import Path
+            dossiers = [d for d in (self.result.get("folder"),
+                                    (getattr(self, "_last", None) or {}).get("folder")) if d]
+            for d in dossiers:
+                a, b = Path(d) / rho_f, Path(d) / pot_f
+                if a.exists() and b.exists():
+                    try:
+                        rho, pot = np.load(a), np.load(b)
+                    except Exception as e:
+                        self.log(_tr("Carte ESP : grilles illisibles (%s)") % e)
+                        break
+                    g["grids"] = {"rho": rho, "pot": pot}
+                    return g, rho, pot
         return None, None, None
 
     def _toggle_esp(self):
@@ -2542,6 +2526,15 @@ class CalcPanel(QWidget):
         """
         if on:
             self._deplier_journal()              # on prépare un calcul : le journal reprend sa place
+            # ET ON REMONTE EN HAUT DE LA PAGE.
+            #
+            # Les réglages reparaissaient au-dessus du bouton de lancement, mais la page restait
+            # défilée là où elle était : on retombait sur un bas de page vide, avec le bouton
+            # « Lancer » seul, et il fallait deviner qu'il fallait remonter.
+            barre = getattr(self, "_scan_scroll", None)
+            if barre is not None:
+                from PySide6.QtCore import QTimer
+                QTimer.singleShot(0, lambda: barre.verticalScrollBar().setValue(0))
         if hasattr(self, "scan_run"):
             self.scan_run.setVisible((not on) and bool(en_cours))
         # LE JOURNAL DU BAS SE REPLIE PENDANT ET APRÈS LE SCAN.
@@ -2726,6 +2719,14 @@ class CalcPanel(QWidget):
         choisis — on ne peut donc plus lancer un scan « sur rien » et tomber sur un message d'erreur.
         """
         self._scan_en_amorce = True
+        # LA CONFIGURATION REVIENT, PUISQU'ON PRÉPARE UN NOUVEAU SCAN.
+        #
+        # Après un scan, `_show_scan_config(False)` replie les réglages pour laisser la place à la
+        # courbe — et seul le bouton « Modifier la configuration » les ramenait. Demander les deux
+        # atomes depuis le menu DFT menait donc à un onglet où il n'y avait PLUS RIEN à régler :
+        # la fenêtre du scan paraissait avoir disparu.
+        if hasattr(self, "scan_cfg_widgets"):
+            self._show_scan_config(True)
         view = self.get_view()
         view.measure_ids = []
         view.measure_ids2 = []
@@ -2763,39 +2764,26 @@ class CalcPanel(QWidget):
         self.scan_info.setText("Sélection annulée. « Extras → Scan relaxé » pour recommencer.")
         self._refresh_scan_pick()
 
-    def _choisir_mode(self, cle: str):
-        """Passe au genre de calcul demandé : les mots-clés ET la page suivent."""
-        for k, b in self._mode_btns.items():
-            b.setChecked(k == cle)
-        if cle == "nmr":
-            self.setup.set_state(keywords=["nmr"])
-        elif cle == "calc" and "nmr" in getattr(self.setup, "selected", set()):
-            self.setup.set_state(keywords=["opt"])
-        cible = {"scan": self.SCAN_TAB, "neb": self.NEB_TAB}.get(cle, -1)
-        if cible >= 0:
-            self._goto_tab(cible, force=True)
-        elif self.tabs.currentIndex() in (self.SCAN_TAB, self.NEB_TAB):
-            self._goto_tab(0, force=True)
+    def ouvrir_neb(self):
+        """Ouvre la bande élastique dans SA PROPRE FENÊTRE, aussi grande que l'écran le permet.
 
-    def _suivre_mode(self):
-        """Garde la rangée en accord avec les cases cochées, quand on les change à la main."""
-        try:
-            sel = set(getattr(self.setup, "selected", set()) or set())
-        except RuntimeError:
-            return
-        cle = "nmr" if "nmr" in sel else "calc"
-        if self.tabs.currentIndex() == self.NEB_TAB:
-            cle = "neb"
-        elif self.tabs.currentIndex() == self.SCAN_TAB:
-            cle = "scan"
-        for k, b in self._mode_btns.items():
-            b.setChecked(k == cle)
-
-    @property
-    def NEB_TAB(self) -> int:
-        """Index de l'onglet NEB, cherché par son widget comme celui du scan."""
-        w = getattr(self, "_neb_w", None)
-        return self.tabs.indexOf(w) if w is not None else -1
+        POURQUOI PAS UN ONGLET. Le NEB demande de comparer DEUX structures en trois dimensions,
+        côte à côte : c'est le geste même du réglage. Dans un onglet du panneau de calcul, large
+        d'un tiers d'écran, les deux vues tombaient à moins de deux cents pixels chacune — on n'y
+        distinguait rien, et régler une géométrie y était impossible.
+        """
+        from lilian.ui.neb_window import FenetreNEB
+        f = getattr(self, "_neb_fen", None)
+        if f is None:
+            f = FenetreNEB(lambda: (self.get_mol() if callable(getattr(self, "get_mol", None))
+                                    else None), self.window())
+            f.panneau.demande.connect(self._lancer_neb)
+            self._neb_fen = f
+            self.neb_panel = f.panneau
+        f.show()
+        f.raise_()
+        f.activateWindow()
+        return f
 
     def _lancer_neb(self, d: dict):
         """Lance la bande élastique décrite par la page NEB.
@@ -3473,6 +3461,9 @@ class CalcPanel(QWidget):
         # On garde le résultat ENTIER : les onglets ESP, Fukui 3D et QTAIM y puisent leurs grilles et le
         # fichier d'orbitales, sans avoir à recopier chaque clé dans un attribut dédié.
         self.result = dict(res)
+        # Le dossier voyage AVEC le résultat : les grilles ESP vivent à côté en `.npy`, et sans
+        # lui on ne sait plus où les prendre une fois le calcul fini.
+        self.result.setdefault("folder", str((getattr(self, "_last", None) or {}).get("folder") or ""))
         self._ecrire_resultat(res)
         view, m = self.get_view(), self.get_mol()
         kind = res.get("kind")
