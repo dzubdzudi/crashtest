@@ -536,14 +536,21 @@ class View2D(QWidget):
         if m.atoms and (self.show_smiles or self.show_props):
             try:
                 if self.show_smiles:
-                    info["smiles"] = "SMILES : " + (rb.smiles(m) or "—")
+                    info["smiles"] = _tr("SMILES : ") + (rb.smiles(m) or "—")
                 if self.show_props:
                     d = rb.descriptors(m)
-                    info["props"] = (f"logP (Crippen) {d['logP']:.2f}   ·   MR {d['MR']:.1f}   ·   TPSA {d['TPSA']:.1f} Å²\n"
-                                     f"M {d['MW']:.2f}   ·   HBD {d['HBD']}   ·   HBA {d['HBA']}   ·   "
-                                     f"liaisons rotatives {d['rotb']}")
+                    # LE GABARIT EST TRADUIT PUIS FORMATÉ.
+                    #
+                    # Écrit en f-string, le texte portait déjà ses nombres au moment de s'afficher :
+                    # il ne correspondait plus à aucune entrée de table, et « liaisons rotatives »
+                    # restait français sous une interface anglaise.
+                    info["props"] = (
+                        _tr("logP (Crippen) %.2f   ·   MR %.1f   ·   TPSA %.1f Å²") %
+                        (d["logP"], d["MR"], d["TPSA"]) + "\n" +
+                        _tr("M %.2f   ·   HBD %d   ·   HBA %d   ·   liaisons rotatives %d") %
+                        (d["MW"], d["HBD"], d["HBA"], d["rotb"]))
             except Exception as e:
-                info["props"] = "RDKit indisponible ou structure invalide : " + str(e)[:80]
+                info["props"] = _tr("RDKit indisponible ou structure invalide : ") + str(e)[:80]
         self._info = info
         self.update()
 
@@ -1112,6 +1119,14 @@ class View2D(QWidget):
         Les atomes concernés sont aussi cerclés, pour qu'on sache LESQUELS sans avoir à chercher.
         """
         from lilian.chem import valence_check as V
+        from lilian.ui.reperes import montrer_valence
+        if not montrer_valence():
+            # L'AVERTISSEMENT SE COUPE. Il ne gênait rien, mais il se voyait sur chaque dessin où
+            # l'on travaille exprès hors des valences usuelles — une forme limite, un intermédiaire
+            # — et un repère qu'on ne veut plus voir est un repère qui encombre.
+            self._valence_odds = []
+            self._valence_rect = None
+            return
         try:
             odds = V.check(self.mol)
         except Exception:
@@ -1122,17 +1137,21 @@ class View2D(QWidget):
         if not odds:
             self._valence_rect = None
             return
-        # Cercles sur les atomes en cause
+        # UN HALO, PAS UN CERCLE EN POINTILLÉ.
+        #
+        # Le trait orange épais en pointillé se lisait comme une faute à corriger alors qu'il ne
+        # signale qu'un écart peut-être voulu, et il coupait les liaisons qui passent sous l'atome.
+        # Un halo mince et translucide se voit sans crier, et laisse le dessin intact.
         drawn = set(self._drawn())
         p.setBrush(Qt.NoBrush)
-        pen = QPen(QColor(226, 142, 24), 2.0)
-        pen.setStyle(Qt.DotLine)
-        p.setPen(pen)
         for o in odds:
             if o.index in drawn and o.index < len(self.mol.atoms):
                 a = self.mol.atoms[o.index]
                 x, y = self._s(a.u, a.v)
-                p.drawEllipse(QPointF(x, y), 15.0, 15.0)
+                p.setPen(QPen(QColor(226, 142, 24, 46), 4.0))
+                p.drawEllipse(QPointF(x, y), 13.0, 13.0)
+                p.setPen(QPen(QColor(226, 142, 24, 120), 1.0))
+                p.drawEllipse(QPointF(x, y), 13.0, 13.0)
         # Pictogramme en haut à droite
         side = 26.0
         rect = QRectF(self.width() - side - 14, self.top.height() + 10, side, side)
@@ -1799,24 +1818,58 @@ class View2D(QWidget):
         pre = self._pre
         if not self._new_start:
             m.push_undo()
+        # L'INDICE RETENU À L'APPUI PEUT ÊTRE PÉRIMÉ AU RELÂCHEMENT.
+        #
+        # Entre les deux, la molécule a pu changer — un réajustement des hydrogènes, une annulation
+        # — et l'indice désigne alors un AUTRE atome, ou plus rien du tout. Lu sans précaution, il
+        # levait un IndexError en plein geste, ou pire, posait la liaison sur le mauvais atome.
+        if not (0 <= int(self._src) < len(m.atoms)):
+            self._new_start = False
+            self._commit(pre)
+            return
         src_atom = m.atoms[self._src]
         moved = math.hypot(x - self._press_xy[0], y - self._press_xy[1]) > 8
         t = self.tool
         new_bond = None
+
+        def i_src():
+            """Position ACTUELLE de l'atome de départ, ou None s'il a disparu en cours de route.
+
+            POURQUOI CETTE PRÉCAUTION. Poser une liaison déclenche le réajustement des hydrogènes,
+            qui RETIRE les H devenus excédentaires. Quand le geste partait d'un hydrogène isolé et
+            le rattachait à un atome déjà saturé — un azote auquel on veut une cinquième liaison —
+            cet hydrogène était précisément celui que le réajustement supprimait. L'appel suivant à
+            `index()` cherchait alors un atome absent de la liste et levait un ValueError en plein
+            relâchement de la souris : le dessin était perdu et le geste semblait « refusé ».
+
+            La position est donc redemandée après CHAQUE édition, jamais retenue d'avant.
+            """
+            try:
+                return m.atoms.index(src_atom)
+            except ValueError:
+                return None
+
+        depart = i_src()
+        if depart is None:
+            self._new_start = False
+            self._commit(pre)
+            return
         tgt = self._pick_atom(x, y) if moved else None
         if tgt is not None and m.atoms[tgt] is not src_atom:
-            new_bond = edit.bond_atoms(m, m.atoms.index(src_atom), tgt, 1)
+            new_bond = edit.bond_atoms(m, depart, tgt, 1)
         elif moved:
-            u, v = self._snap(m.atoms.index(src_atom), x, y)
-            na = edit.attach_atom(m, m.atoms.index(src_atom), self.element, u, v, 1)
-            new_bond = m.bond_between(m.atoms.index(src_atom), m.atoms.index(na))
+            u, v = self._snap(depart, x, y)
+            na = edit.attach_atom(m, depart, self.element, u, v, 1)
+            apres = i_src()
+            new_bond = None if apres is None else m.bond_between(apres, m.atoms.index(na))
         elif not self._new_start:
             # simple clic sur un atome : même élément -> on ajoute un substituant (CH3…) ; sinon on REMPLACE l'atome
             if src_atom.el == self.element:
-                na = edit.attach_atom(m, m.atoms.index(src_atom), self.element, None, None, 1)
-                new_bond = m.bond_between(m.atoms.index(src_atom), m.atoms.index(na))
+                na = edit.attach_atom(m, depart, self.element, None, None, 1)
+                apres = i_src()
+                new_bond = None if apres is None else m.bond_between(apres, m.atoms.index(na))
             else:
-                edit.set_element(m, m.atoms.index(src_atom), self.element)
+                edit.set_element(m, depart, self.element)
         if new_bond is not None and t in ("wedge", "hash"):
             if m.atoms[new_bond.a] is not src_atom:
                 new_bond.a, new_bond.b = new_bond.b, new_bond.a

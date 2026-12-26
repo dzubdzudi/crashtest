@@ -362,16 +362,19 @@ class LAnalyseMesureCeQuElleAnnonce(unittest.TestCase):
         """
         from aide_md import source_embarquee
         src = source_embarquee()
-        # On COMPTE, plutôt que de découper autour de chaque appel : un découpage « jusqu'à la ligne
-        # vide » déborde sur l'appel suivant, et un appel fautif se trouve alors couvert par son
-        # voisin correct — le test passait alors même avec le défaut remis.
+        # IL N'Y A PLUS QU'UN SEUL POINT DE PASSAGE, et c'est une garantie plus forte que de
+        # compter les appels : un appel ajouté demain ne peut plus oublier le pas, puisqu'il n'a
+        # qu'un endroit où passer. On vérifie donc qu'il n'existe qu'un appel direct, qu'il
+        # transmet le pas, et que les autres endroits appellent bien `analyser`.
         appels = src.count("analyse_trajectory(") - 1          # moins la définition
-        transmis = src.count("dt_ps=pas_entre_images()")
-        self.assertGreaterEqual(appels, 2, "aucun appel trouvé")
-        self.assertEqual(appels, transmis,
-                         "%d appel(s) à l'analyse pour %d qui transmettent le pas calculé : un "
-                         "appel sans « dt_ps=pas_entre_images() » retombe sur l'axe du temps du "
-                         "fichier, c'est-à-dire sur le défaut même." % (appels, transmis))
+        self.assertEqual(appels, 1, "l'analyse doit avoir UN seul point de passage, pas %d" % appels)
+        d = src.index("def analyser(tag, topology):")
+        passage = src[d:src.index("\ndef ", d + 1)]
+        self.assertIn("dt_ps=pas_entre_images()", passage)
+        for cle in ("skip_ns", "contact_nm", "hbond_occ"):
+            self.assertIn(cle, passage, "le point de passage doit transmettre %s" % cle)
+        self.assertGreaterEqual(src.count("analyser(") - 1, 2,
+                                "les étapes doivent passer par le point unique")
 
     def test_une_trajectoire_absente_est_dite_et_non_tue(self):
         d = pathlib.Path(tempfile.mkdtemp())

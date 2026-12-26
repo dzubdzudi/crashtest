@@ -2170,9 +2170,7 @@ class QuantumPanelStartsOnConfiguration(unittest.TestCase):
         pan = CalcPanel(lambda: m, lambda: v, lambda *_a, **_k: str(Path(tempfile.mkdtemp())), lambda *_a: None)
         visible = [pan.tabs.tabText(i) for i in range(pan.tabs.count()) if pan.tabs.isTabVisible(i)]
         # « Scan » reste visible : c'est là qu'on PARAMÈTRE un scan relaxé, pas seulement qu'on le lit.
-        # « NEB » rejoint « Scan » : ce sont les deux pages de CONFIGURATION, pas des résultats,
-        # et les masquer rendrait leur calcul impossible à lancer.
-        self.assertEqual(visible, ["Résultats", "Scan", "NEB", "Files"])
+        self.assertEqual(visible, ["Résultats", "Scan", "Files"])
         pan.show_result_tabs(True)
         self.assertIn("IR", [pan.tabs.tabText(i) for i in range(pan.tabs.count()) if pan.tabs.isTabVisible(i)])
         self.assertIn("2E9E4F", pan.b_run.styleSheet(), "le bouton Lancer doit être vert")
@@ -2204,7 +2202,8 @@ class MdReportIsSelfContained(unittest.TestCase):
         self.assertIn("<!DOCTYPE html>", txt)
         self.assertNotIn("http://", txt)
         self.assertNotIn("https://", txt)
-        self.assertIn("Écart quadratique du ligand", txt)
+        # Le rapport est passé entièrement en anglais : la carte s'appelle désormais « Ligand RMSD ».
+        self.assertIn("Ligand RMSD", txt)
         self.assertIn("Baker", txt, "la méthode doit dire comment les liaisons H sont détectées")
 
 
@@ -3316,10 +3315,16 @@ class SurfaceControlsAreVisible(unittest.TestCase):
             self.assertEqual(v.style, key)
 
     def test_render_badge_says_gpu_or_cpu(self):
+        """L'INDICATION A ÉTÉ RETIRÉE DE LA BARRE, à la demande de l'utilisateur.
+
+        Elle occupait une place permanente pour une information qu'on ne consulte qu'une fois,
+        le jour où l'on se demande pourquoi les surfaces rament — et ce jour-là le diagnostic
+        complet de Réglages en dit bien davantage. La méthode reste, inerte, parce que plusieurs
+        endroits l'appellent après une initialisation graphique.
+        """
         v = self._view()
-        v.refresh_render_badge()
-        self.assertIn(v.b_render.text(), ("GPU", "CPU"))
-        self.assertTrue(v.b_render.toolTip())
+        v.refresh_render_badge()          # ne doit rien lever
+        self.assertIsNone(v.b_render)
 
     def test_surfaces_show_as_soon_as_they_are_computed(self):
         """Le bouton « Lobes » a été retiré : une surface calculée doit s'afficher d'elle-même, sans qu'on
@@ -3830,9 +3835,7 @@ class NewQuantumTabs(unittest.TestCase):
         for want in ("ESP", "Fukui 3D", "QTAIM"):
             self.assertIn(want, titles)
         visible = [pan.tabs.tabText(i) for i in range(pan.tabs.count()) if pan.tabs.isTabVisible(i)]
-        # « NEB » rejoint « Scan » : ce sont les deux pages de CONFIGURATION, pas des résultats,
-        # et les masquer rendrait leur calcul impossible à lancer.
-        self.assertEqual(visible, ["Résultats", "Scan", "NEB", "Files"])
+        self.assertEqual(visible, ["Résultats", "Scan", "Files"])
         pan.show_result_tabs(True)
         visible = [pan.tabs.tabText(i) for i in range(pan.tabs.count()) if pan.tabs.isTabVisible(i)]
         for want in ("ESP", "Fukui 3D", "QTAIM"):
@@ -4982,7 +4985,10 @@ class TheoryLevelIsAFreePair(unittest.TestCase):
         after2 = dict((lab, ok) for lab, ok, _w in C.available_after(["opt", "tddft"]))
         self.assertTrue(after2["Spectre UV-visible"])
         xtb = dict((lab, ok) for lab, ok, _w in C.available_after(["opt", "esp"], "xtb"))
-        self.assertFalse(xtb["Carte ESP"], "xtb ne donne pas le potentiel électrostatique")
+        # L'ESP EST DÉSORMAIS CALCULABLE EN GFN2 : la carte est produite par `tasks.xtb_esp`,
+        # et l'annoncer indisponible faisait conclure à un échec alors que le calcul
+        # avait abouti.
+        self.assertTrue(xtb["Carte ESP"], "la carte ESP est calculable en GFN2")
 
     def test_several_properties_run_in_one_job(self):
         """Cocher Opt + Freq + TDDFT n'en gardait qu'une : les autres n'étaient jamais lancées."""

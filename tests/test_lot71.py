@@ -299,4 +299,4 @@ class LesDerivesDeMdRendentLeMemeResultat(unittest.TestCase):
         self.assertIn('res["trajectory"]', corps)
         self.assertIn('res["topology"]', corps)
         self.assertIn('final.pdb', corps)
-        self.assertIn('analyse_trajectory', corps)
+        self.assertIn('analyser(', corps)

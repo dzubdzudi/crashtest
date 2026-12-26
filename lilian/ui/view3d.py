@@ -9,7 +9,7 @@ import numpy as np
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import (QAction, QActionGroup, QBrush, QColor, QFont, QImage, QLinearGradient, QPainter, QPainterPath, QPen, QPolygonF,
                            QRadialGradient)
-from PySide6.QtWidgets import (QButtonGroup, QComboBox, QFrame, QHBoxLayout, QMenu, QToolButton, QWidget)
+from PySide6.QtWidgets import (QButtonGroup, QComboBox, QFrame, QHBoxLayout, QMenu, QToolButton, QWidget, QLabel)
 
 from lilian.chem import edit, geom
 from lilian.chem import elements as E
@@ -181,7 +181,7 @@ class View3D(QWidget):
         # chaque bouton de plus mangeait la place du choix d'élément, qui sert à chaque trait.
         self.b_tools = QToolButton()
         self.b_tools.setObjectName("txt")
-        self.b_tools.setText("Outils")
+        self.b_tools.setText(_tr("Outils"))
         self.b_tools.setPopupMode(QToolButton.InstantPopup)
         self.b_tools.setToolTip("Couleurs, style de rendu, tableau périodique, hydrogènes, "
                                 "configuration R/S–E/Z, sphère armillaire, export d'image, diagnostic")
@@ -223,13 +223,19 @@ class View3D(QWidget):
         tools.addAction("Tableau périodique…").triggered.connect(lambda: self._open_table())
         lay.addWidget(self.b_tools)
 
-        self.b_render = QToolButton()
-        self.b_render.setObjectName("txt")
-        self.b_render.setText("…")
-        self.b_render.setToolTip("Rendu des surfaces : carte graphique ou processeur. Cliquer pour le "
-                                 "diagnostic complet.")
-        self.b_render.clicked.connect(lambda _=False: self._gpu_report())
-        lay.addWidget(self.b_render)
+        # LE BOUTON « … » A ÉTÉ RETIRÉ.
+        #
+        # Il ouvrait le diagnostic du rendu des surfaces, qui se trouve désormais dans Réglages.
+        # Deux chemins vers la même fenêtre, dont l'un porte un libellé qui ne dit rien de ce qu'il
+        # fait, encombraient une barre d'outils déjà dense. L'attribut reste pour qui le consulte,
+        # mais plus rien ne l'affiche.
+        # L'INDICATION GPU / CPU A ÉTÉ RETIRÉE DE LA BARRE.
+        #
+        # Elle y occupait une place pour une information qu'on ne consulte qu'une fois, le jour où
+        # l'on se demande pourquoi les surfaces rament. Ce jour-là, le diagnostic complet de
+        # Réglages dit bien davantage qu'un mot de trois lettres. L'attribut reste à None pour que
+        # ce qui le consultait ne tombe pas.
+        self.b_render = None
 
         opt = QToolButton()
         opt.setObjectName("txt")
@@ -247,13 +253,13 @@ class View3D(QWidget):
         self.shape_btn.setObjectName("shape")
         self.shape_btn.setText("Shaping")
         self.shape_btn.setCheckable(True)
-        self.shape_btn.setToolTip("Shaping : la molécule suit quand on déplace un atome (vert = actif)")
+        self.shape_btn.setToolTip(_tr("Shaping : la molécule suit quand on déplace un atome (vert = actif)"))
         self.shape_btn.toggled.connect(self.set_shaping)
         lay.addWidget(self.shape_btn)
         self.lock_btn = QToolButton()
         self.lock_btn.setObjectName("lock")
         self.lock_btn.setCheckable(True)
-        self.lock_btn.setText("Verrouiller")
+        self.lock_btn.setText(_tr("Verrouiller"))
         self.lock_btn.setToolTip("Verrouiller la structure : plus aucune modification (après une optimisation, elle se verrouille seule)")
         self.lock_btn.clicked.connect(lambda: self.mol.set_locked(self.lock_btn.isChecked()))
         lay.addWidget(self.lock_btn)
@@ -1091,26 +1097,12 @@ class View3D(QWidget):
         self.update()
 
     def refresh_render_badge(self):
-        """Met à jour l'étiquette du bouton de rendu : « GPU » ou « CPU », avec la cause en infobulle.
+        """Ne fait plus rien : l'indication GPU / CPU a quitté la barre d'outils.
 
-        C'est la réponse à « je ne vois aucune différence » : l'information était dans un menu contextuel
-        que personne n'ouvre. Elle est maintenant écrite sur la barre.
+        La méthode est gardée parce que plusieurs endroits l'appellent après une initialisation
+        graphique ; la supprimer obligerait à les retoucher tous pour aucun gain.
         """
-        if not hasattr(self, "b_render"):
-            return
-        from lilian.ui import gl_lobes
-        if not self.use_gpu:
-            self.b_render.setText("CPU")
-            self.b_render.setToolTip("Rendu par le processeur (choix forcé). Cliquer pour le diagnostic.")
-            return
-        ok = gl_lobes.available() and not gl_lobes.LAST_ERROR
-        self.b_render.setText("GPU" if ok else "CPU")
-        self.b_render.setStyleSheet("QToolButton#txt{color:%s;font-weight:bold}"
-                                    % ("#2e9e45" if ok else "#C0392B"))
-        self.b_render.setToolTip((_tr("Surfaces dessinées par la carte graphique.") if ok else
-                                  _tr("Surfaces dessinées par le PROCESSEUR : %s")
-                                  % (gl_lobes.LAST_ERROR or _tr("carte graphique indisponible")))
-                                 + _tr(" Cliquer pour le diagnostic complet."))
+        return
 
     def _render_timing(self) -> str:
         """Mesure, ici et maintenant, le temps d'une image de surface — en mouvement et à l'arrêt.
