@@ -10,6 +10,38 @@ Ces messages arrivent dans l'interface par `on_log`, qui les traduit à l'affich
 """
 
 MOTEURS = {
+    "ATTENTION : charges du ligand calculées par Gasteiger directement avec RDKit. AM1-BCC (%s), NAGL (%s) et Gasteiger via OpenFF (%s) ont tous échoué. Gasteiger ignore la conformation : l'électrostatique du ligand n'est qu'approchée, bon pour dégrossir, pas pour un résultat publiable.":
+        'WARNING: ligand charges computed by Gasteiger directly with RDKit. AM1-BCC (%s), NAGL (%s) and Gasteiger through OpenFF (%s) all failed. Gasteiger ignores the conformation: the ligand electrostatics is only approximate, fine for a first look, not for a publishable result.',
+    "MM-GBSA : l'ordre des atomes du ligand ne correspond pas : liaisons non reposées.":
+        'MM-GBSA: the ligand atom order does not match: bonds not restored.',
+
+    'MM-GBSA : le ligand relu compte %d atomes pour %d dans la molécule : liaisons non reposées.':
+        'MM-GBSA: the ligand read back has %d atoms against %d in the molecule: bonds not restored.',
+    'MM-GBSA : %d liaisons reposées sur le ligand (le fichier PDB ne les porte pas).':
+        'MM-GBSA: %d bonds restored on the ligand (a PDB file does not carry them).',
+    "aucune méthode de charges partielles n'a abouti pour le ligand : AM1-BCC (%s), NAGL (%s), Gasteiger (%s)":
+        'no partial-charge method succeeded for the ligand: AM1-BCC (%s), NAGL (%s), Gasteiger (%s)',
+    'analyse de la trajectoire impossible (%s)':
+        'could not analyse the trajectory (%s)',
+    "Recherche d'état de transition : hessienne initiale (%d gradients)…":
+        'Transition-state search: initial Hessian (%d gradients)…',
+    'Chemin de réaction intrinsèque : hessienne initiale (%d gradients)…':
+        'Intrinsic reaction coordinate: initial Hessian (%d gradients)…',
+    'Bande élastique%s : %d images, %d cycles au plus — chaque cycle coûte %d gradients':
+        'Elastic band%s: %d images, at most %d cycles - each cycle costs %d gradients',
+    ' avec image grimpante':
+        ' with a climbing image',
+    "Bande élastique : %d cycle(s) d'optimisation":
+        'Elastic band: %d optimisation cycle(s)',
+    "le calcul s'est arrêté sans produire de résultat (code %s).%s":
+        'the calculation stopped without producing a result (code %s).%s',
+    'résultat illisible : %s':
+        'unreadable result: %s',
+    'Bande élastique : %s':
+        'Elastic band: %s',
+    "Seconde branche : de %.3f Å (où la première s'est arrêtée) à %.3f Å":
+        'Second leg: from %.3f A (where the first one stopped) to %.3f A',
+
     # ---- recherche du ligand pour MM-GBSA (lot 70) ----
     "ligand lu depuis le %s": "ligand read from the %s",
     "réglages": "settings",

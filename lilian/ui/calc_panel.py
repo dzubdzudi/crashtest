@@ -528,7 +528,12 @@ class ScanWidget(QWidget):
     def draw(self, p: QPainter, w: int, h: int):
         p.fillRect(QRectF(0, 0, w, h), QColor(255, 255, 255))
         f = QFont(self.font().family())
-        f.setPixelSize(12)                 # en pixels : voir le spectre IR, les points cassaient l'export 600 dpi
+        # LA POLICE SUIT LA TAILLE DU DESSIN.
+        #
+        # Elle était fixée à 12 pixels quelle que soit la figure : sur le graphe de scan, dont la
+        # zone utile est plus petite que celle du spectre, les étiquettes mangeaient la courbe.
+        # Rapportée à la hauteur, elle garde la même proportion à l'écran comme dans l'export.
+        f.setPixelSize(max(8, min(12, int(round(h / 42.0)))))
         p.setFont(f)
         if not self.d:
             p.setPen(QColor(120, 120, 120))
@@ -869,8 +874,40 @@ class CalcPanel(QWidget):
         v = QVBoxLayout(cfg)
         v.setContentsMargins(0, 0, 0, 0)
         v.setSpacing(4)
+        # ---- CE QU'ON VEUT FAIRE, AVANT COMMENT LE FAIRE.
+        #
+        # Les quatre genres de calcul vivaient à trois endroits : des cases à cocher pour le
+        # calcul et la RMN, un onglet pour le scan, et un fichier réclamé au lancement pour la
+        # bande élastique. Choisir « scan » n'ouvrait d'ailleurs pas la page du scan : elle
+        # n'apparaissait qu'après en avoir déjà fait un. Une seule rangée les réunit, et chacune
+        # mène à sa page.
+        self.modes = QWidget()
+        mh = QHBoxLayout(self.modes)
+        mh.setContentsMargins(0, 0, 0, 2)
+        mh.setSpacing(4)
+        mh.addWidget(QLabel(_tr("Genre de calcul")))
+        self._mode_btns = {}
+        for cle, libelle, bulle in (
+                ("calc", _tr("Calcul"), _tr("Énergie, optimisation, fréquences, orbitales — "
+                                            "tout ce qui porte sur UNE géométrie.")),
+                ("nmr", _tr("RMN"), _tr("Déplacements chimiques calculés sur la géométrie courante.")),
+                ("scan", _tr("Scan"), _tr("Énergie le long d'une ou deux distances qu'on impose.")),
+                ("neb", "NEB", _tr("Chemin de moindre énergie entre DEUX géométries, et le col "
+                                   "qui les sépare."))):
+            b = QToolButton()
+            b.setText(libelle)
+            b.setCheckable(True)
+            b.setToolTip(bulle)
+            b.setMinimumHeight(26)
+            b.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+            b.clicked.connect(lambda _c=False, k=cle: self._choisir_mode(k))
+            mh.addWidget(b, 1)
+            self._mode_btns[cle] = b
+        self._mode_btns["calc"].setChecked(True)
+        v.addWidget(self.modes)
         self.setup = QmSetup()
         self.setup.changed.connect(self._refresh_buttons)
+        self.setup.changed.connect(self._suivre_mode)
         self.setup.extras_asked.connect(self._extras)
         v.addWidget(self.setup)
         self.b_cfg_again = QPushButton("Modifier la configuration du calcul")
@@ -1297,7 +1334,8 @@ class CalcPanel(QWidget):
         self.scan_legs = []
         rowl = QHBoxLayout()
         rowl.setSpacing(6)
-        for k, (nom, col) in enumerate((("Couple BLEU", "#1565C0"), ("Couple ROUGE", "#C0392B"))):
+        for k, (nom, col) in enumerate(((_tr("Couple BLEU"), "#1565C0"),
+                                        (_tr("Couple ROUGE"), "#C0392B"))):
             box = QGroupBox(nom)
             box.setStyleSheet("QGroupBox{font-weight:600;color:%s;}" % col)
             ff = QFormLayout(box)
@@ -1307,7 +1345,20 @@ class CalcPanel(QWidget):
             d1b = QDoubleSpinBox(); d1b.setRange(0.4, 15.0); d1b.setDecimals(3); d1b.setSuffix(" Å")
             nn = QSpinBox(); nn.setRange(2, 400); nn.setValue(12 if k else 30)
             d0.setValue(1.5); d1b.setValue(3.0)
-            ff.addRow(_tr("De"), d0); ff.addRow(_tr("À"), d1b); ff.addRow(_tr("Images"), nn)
+            if k == 0:
+                ff.addRow(_tr("De"), d0)
+            else:
+                # LE COUPLE ROUGE N'A PAS DE DISTANCE DE DÉPART.
+                #
+                # Sa branche commence là où la branche bleue s'est arrêtée : le second couple se
+                # trouve alors où il se trouve, et lui imposer une valeur saisie arrachait la
+                # molécule d'un coup, parfois de plusieurs ångströms. On ne demande donc que
+                # l'arrivée, et la continuité des deux branches est garantie par construction.
+                d0.setVisible(False)
+                depart = QLabel(_tr("là où la branche bleue s'arrête"))
+                depart.setStyleSheet("font-size:10px;font-style:italic;")
+                ff.addRow(_tr("De"), depart)
+            ff.addRow(_tr("À"), d1b); ff.addRow(_tr("Images"), nn)
             note = QLabel("")
             note.setWordWrap(True)
             note.setTextFormat(Qt.RichText)
@@ -1483,6 +1534,19 @@ class CalcPanel(QWidget):
         scan_scroll.setMinimumHeight(0)
         self._scan_w = scan_scroll          # repère de l'onglet Scan : son INDEX change, pas le widget
         self.tabs.addTab(scan_scroll, _tr("Scan"))
+        # ---- La page NEB, à côté du scan : c'est le même genre de travail, un chemin d'énergie.
+        from lilian.ui.neb_panel import PanneauNEB
+        neb = PanneauNEB(lambda: (self.get_mol() if callable(getattr(self, "get_mol", None))
+                                  else None))
+        neb_scroll = QScrollArea()
+        neb_scroll.setWidgetResizable(True)
+        neb_scroll.setFrameShape(QFrame.NoFrame)
+        neb_scroll.setWidget(neb)
+        neb_scroll.setMinimumHeight(0)
+        self.neb_panel = neb
+        self._neb_w = neb_scroll
+        self.tabs.addTab(neb_scroll, "NEB")
+        neb.demande.connect(self._lancer_neb)
         # Les fichiers du calcul, en dernier : on y va quand on veut vérifier ou emporter, pas
         # quand on regarde le résultat.
         from lilian.ui.fichiers import PanneauFichiers
@@ -2636,6 +2700,14 @@ class CalcPanel(QWidget):
         # un scan à deux coordonnées perdait son couple rouge en chemin.
         if getattr(self, "_scan_en_amorce", False) or getattr(self, "_scan_picking", False):
             return                       # déjà en cours : on ne réinitialise pas le choix en cours
+        # UN RÉSULTAT AFFICHÉ N'EST PAS UNE PAGE VIERGE.
+        #
+        # Arriver sur l'onglet relançait la désignation des atomes, ce qui remplaçait le résumé du
+        # scan — « 8 images, 1,50 → 2,20 Å, barrière ≈ … » — par l'invite de départ. En rouvrant un
+        # résultat, on atterrissait donc sur la courbe accompagnée d'un texte disant de dessiner une
+        # molécule, comme si rien n'avait été calculé.
+        if getattr(self, "scan_frames", None):
+            return
         try:
             m = self.get_mol() if callable(getattr(self, "get_mol", None)) else None
             if m is None or not m.atoms:
@@ -2691,6 +2763,69 @@ class CalcPanel(QWidget):
         self.scan_info.setText("Sélection annulée. « Extras → Scan relaxé » pour recommencer.")
         self._refresh_scan_pick()
 
+    def _choisir_mode(self, cle: str):
+        """Passe au genre de calcul demandé : les mots-clés ET la page suivent."""
+        for k, b in self._mode_btns.items():
+            b.setChecked(k == cle)
+        if cle == "nmr":
+            self.setup.set_state(keywords=["nmr"])
+        elif cle == "calc" and "nmr" in getattr(self.setup, "selected", set()):
+            self.setup.set_state(keywords=["opt"])
+        cible = {"scan": self.SCAN_TAB, "neb": self.NEB_TAB}.get(cle, -1)
+        if cible >= 0:
+            self._goto_tab(cible, force=True)
+        elif self.tabs.currentIndex() in (self.SCAN_TAB, self.NEB_TAB):
+            self._goto_tab(0, force=True)
+
+    def _suivre_mode(self):
+        """Garde la rangée en accord avec les cases cochées, quand on les change à la main."""
+        try:
+            sel = set(getattr(self.setup, "selected", set()) or set())
+        except RuntimeError:
+            return
+        cle = "nmr" if "nmr" in sel else "calc"
+        if self.tabs.currentIndex() == self.NEB_TAB:
+            cle = "neb"
+        elif self.tabs.currentIndex() == self.SCAN_TAB:
+            cle = "scan"
+        for k, b in self._mode_btns.items():
+            b.setChecked(k == cle)
+
+    @property
+    def NEB_TAB(self) -> int:
+        """Index de l'onglet NEB, cherché par son widget comme celui du scan."""
+        w = getattr(self, "_neb_w", None)
+        return self.tabs.indexOf(w) if w is not None else -1
+
+    def _lancer_neb(self, d: dict):
+        """Lance la bande élastique décrite par la page NEB.
+
+        Le panneau NEB ne lance rien lui-même : le fil d'exécution, le dossier de travail et le
+        code de reproductibilité sont ici, et deux chemins de lancement finiraient par diverger.
+
+        LE CODE COUVRE LES DEUX BOUTS. Un chemin dépend autant du produit que du réactif : un code
+        qui n'empreinte que le départ désignerait le même calcul pour deux produits différents, et
+        ne prouverait plus rien.
+        """
+        depart, arrivee = d["depart"], d["arrivee"]
+        els = [a.el for a in depart.atoms]
+        coords = np.array([[a.x, a.y, a.z] for a in depart.atoms], float)
+        produit = np.array([[a.x, a.y, a.z] for a in arrivee.atoms], float)
+        bonds = [(b.a, b.b) for b in depart.bonds]
+        charge = int(self.extra.get("charge", 0))
+        s = self._xtb_settings(charge, coords)
+        s.level = {"gfn2": "--gfn 2", "gfn1": "--gfn 1", "gfnff": "--gfnff"}.get(
+            str(d.get("methode", "gfn2")), "--gfn 2")
+        decrit = {"neb": {"images": int(d["n_images"]), "maxcyc": int(d["maxcyc"]),
+                          "ressort": float(d["ressort"]), "grimpante": bool(d["grimpante"]),
+                          "produit": repro.xyz_hash(els, produit)}}
+        code = self.build_code(els, coords, charge, scan=decrit)
+        params = dict(decrit["neb"], task="neb", method=str(d.get("methode", "gfn2")))
+        fn = (lambda c, _s=s, _p=produit, _d=d:
+              tasks.xtb_neb(c, _s, _p, n_images=int(_d["n_images"]), maxcyc=int(_d["maxcyc"]),
+                            ressort=float(_d["ressort"]), grimpante=bool(_d["grimpante"])))
+        self._start(fn, "NEB", params, els, coords, bonds, code)
+
     @property
     def SCAN_TAB(self) -> int:
         """Index de l'onglet Scan, CHERCHÉ et non codé en dur.
@@ -2719,8 +2854,12 @@ class CalcPanel(QWidget):
             self.b_cfg_again.setText(_tr("Modifier la configuration  (%s · %s)")
                                      % (self.setup.slug(), self.task))
 
-    def _goto_tab(self, idx: int):
+    def _goto_tab(self, idx: int, force: bool = False):
         """Change d'onglet, SAUF si l'utilisateur est en train de travailler sur le scan.
+
+        `force` sert aux changements DEMANDÉS par la personne — le choix du genre de calcul. La
+        protection ci-dessous existe pour que le programme ne l'éjecte pas de la page du scan ; la
+        retourner contre un clic explicite l'y enfermerait.
 
         Le panneau basculait sur « Résultats » au lancement de chaque calcul et à chaque résultat reçu.
         Pendant un scan, cela veut dire qu'on est éjecté de l'onglet au moment précis où l'on règle les
@@ -2728,7 +2867,7 @@ class CalcPanel(QWidget):
         regarder la courbe. Un changement d'onglet décidé par le programme doit céder devant ce que la
         personne est en train de faire.
         """
-        if idx == self.SCAN_TAB:
+        if force or idx == self.SCAN_TAB:
             self.tabs.setCurrentIndex(idx)
             return
         if self.tabs.currentIndex() == self.SCAN_TAB and self.tabs.isTabVisible(self.SCAN_TAB):
@@ -2978,7 +3117,8 @@ class CalcPanel(QWidget):
         if self.thread and self.thread.isRunning():
             return
         workdir = self.make_workdir(label, params)
-        self._last = {"params": params, "code": code, "folder": workdir, "label": label}
+        self._last = {"params": params, "code": code, "folder": workdir, "label": label,
+                      "elements": list(els)}
         # LE RAPPORT D'INCIDENT DOIT CONNAÎTRE LE CALCUL EN COURS, pas seulement les calculs finis.
         # Un plantage arrive PENDANT un calcul — c'est même le cas le plus fréquent — et à ce
         # moment-là aucun résultat n'a été enregistré : la section « dernier calcul » du rapport
@@ -3067,6 +3207,20 @@ class CalcPanel(QWidget):
         f = d / "result.json"
         if f.exists():
             return                      # PySCF a déjà écrit le sien : on ne l'écrase pas
+        # LES SYMBOLES PARTENT AVEC LE RÉSULTAT.
+        #
+        # Un résultat rouvert doit se suffire à lui-même : les étiquettes d'un scan à deux étapes
+        # nommaient les atomes d'après la molécule AFFICHÉE, qui n'est pas forcément celle du
+        # calcul — ni même présente. Écrits ici, les symboles rendent la relecture indépendante de
+        # ce qu'il y a à l'écran.
+        res = dict(res)
+        if not res.get("elements"):
+            els = (self._last or {}).get("elements")
+            if not els:
+                mm = self.get_mol() if callable(getattr(self, "get_mol", None)) else None
+                els = [a.el for a in mm.atoms] if (mm is not None and mm.atoms) else []
+            if els:
+                res["elements"] = list(els)
         try:
             f.write_text(json.dumps(_sans_grilles(res), ensure_ascii=False), encoding="utf-8")
         except Exception as e:          # ne jamais perdre un calcul à cause de son classement
@@ -3246,10 +3400,23 @@ class CalcPanel(QWidget):
             e = tasks.rel_kj(res["energies"], origin="first")
             leg_labels = []
             if res.get("legs") and res.get("pairs"):
+                # LES ÉTIQUETTES NE DOIVENT PAS DÉPENDRE DE CE QUI EST À L'ÉCRAN.
+                #
+                # Elles lisaient les symboles dans la molécule COURANTE. À la réouverture d'un
+                # résultat, l'écran peut être vide ou porter une autre molécule : l'accès partait
+                # en IndexError, l'affichage entier s'arrêtait là, et l'onglet du scan apparaissait
+                # VIDE — un scan à deux étapes ne se rouvrait donc jamais. Les symboles viennent
+                # maintenant du résultat lui-même, et seulement à défaut de la molécule.
+                symboles = list(res.get("elements") or [])
+                if not symboles and m is not None and getattr(m, "atoms", None):
+                    symboles = [a.el for a in m.atoms]
                 for k, pr in enumerate(res["pairs"][:2]):
-                    leg_labels.append("%s %s%d–%s%d" % ("Bleu" if k == 0 else "Rouge",
-                                                        m.atoms[pr[0]].el, pr[0] + 1,
-                                                        m.atoms[pr[1]].el, pr[1] + 1))
+                    couleur = _tr("Bleu") if k == 0 else _tr("Rouge")
+                    try:
+                        leg_labels.append("%s %s%d–%s%d" % (couleur, symboles[pr[0]], pr[0] + 1,
+                                                            symboles[pr[1]], pr[1] + 1))
+                    except (IndexError, TypeError):
+                        leg_labels.append("%s %d–%d" % (couleur, pr[0] + 1, pr[1] + 1))
             for note in (res.get("notes") or []):
                 self.logbox.appendPlainText(_tr("\nÀ SAVOIR : ") + note)
             self.scan_plot.set_data(res["dists"], e, res.get("n_imag"), res.get("legs"), leg_labels)
@@ -3264,7 +3431,7 @@ class CalcPanel(QWidget):
                 # Deux étapes enchaînées : on dit où passe la jointure, sinon le graphe a l'air d'un seul
                 # scan dont la distance repartirait en arrière au milieu sans raison.
                 cut = sum(1 for z in legs if z == 0)
-                extra = " — deux étapes, la seconde commence à l'image %d" % (cut + 1)
+                extra = _tr(" — deux étapes, la seconde commence à l'image %d") % (cut + 1)
             self.scan_info.setText(
                 _tr("%d images, %.2f → %.2f Å ; barrière ≈ <b>%.1f kJ/mol</b> (%.1f kcal/mol) ; optimisations "
                 "convergées : %s, non convergées : %s%s")
@@ -3610,6 +3777,9 @@ class CalcPanel(QWidget):
         """
         if len(frames) < 2:
             return list(frames)
+        # Le type est forcé ICI AUSSI : cette fonction est appelée depuis plusieurs chemins, et
+        # celui qui relit un résultat du disque rendait des listes.
+        frames = [np.asarray(f, float) for f in frames]
         out = []
         for a, b in zip(frames[:-1], frames[1:]):
             for q in range(per):
@@ -3713,7 +3883,19 @@ class CalcPanel(QWidget):
         self._play_seq = self._scan_sequence()
         if len(self._play_seq) < 2:
             return
+        # L'ANIMATION REPREND OÙ ELLE S'EST ARRÊTÉE.
+        #
+        # Elle repartait de la première image à chaque relance : s'arrêter sur le sommet pour le
+        # regarder, puis relancer, ramenait au début du chemin — c'est-à-dire exactement à l'endroit
+        # qu'on ne voulait pas revoir. On cherche donc dans la suite densifiée la position qui
+        # correspond à l'image affichée, et l'on repart de là.
+        courante = int(getattr(self.scan_plot, "cur", 0) or 0)
         self._play_i = 0
+        if 0 < courante < len(self.scan_frames) - 1:
+            for j, (_c, pos) in enumerate(self._play_seq):
+                if pos >= courante:
+                    self._play_i = j
+                    break
         view.stop_frames()
         view.dynamic_bonds = True                 # les liaisons suivent les distances de chaque image
         self.b_play.setText("■ Arrêter l'animation")

@@ -1,0 +1,338 @@
+# -*- coding: utf-8 -*-
+"""Page NEB : bande élastique entre une structure initiale et une structure finale.
+
+POURQUOI UNE PAGE À PART. La bande élastique ne se règle pas comme les autres calculs : elle
+demande DEUX géométries, et non une seule. Tant qu'elle figurait parmi les cases à cocher du
+niveau de théorie, elle n'avait aucun endroit où recevoir la seconde, et le logiciel finissait par
+réclamer un fichier au lancement — sans dire lequel, ni dans quel repère, ni dans quel ordre
+d'atomes. C'est précisément ce qui la rendait inutilisable.
+
+CE QUE LA PAGE MONTRE. À gauche la structure de départ, à droite celle d'arrivée, une flèche entre
+les deux pour dire le sens de la réaction, et sous chacune le moyen de la remplir : reprendre le
+dessin courant, ou lire un fichier. Les deux doivent porter LE MÊME NOMBRE D'ATOMES, DANS LE MÊME
+ORDRE — la bande interpole atome par atome, et deux ordres différents donneraient un chemin où les
+atomes se traversent. La page le vérifie et le dit avant de lancer, plutôt que de laisser le
+calcul partir et rendre un chemin absurde.
+"""
+from typing import Callable, Dict, List, Optional
+
+import numpy as np
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPixmap
+from PySide6.QtWidgets import (QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout, QFrame,
+                               QGroupBox, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QSpinBox,
+                               QVBoxLayout, QWidget)
+
+from lilian.chem.molecule import Molecule
+
+
+def _tr(s: str) -> str:
+    """Traduit un texte peint ou posé ici. Correspondance EXACTE : un texte inconnu traverse intact."""
+    from lilian.traduction import tr_texte
+    return tr_texte(s) or s
+
+
+class _Fleche(QWidget):
+    """La flèche entre les deux vues : elle dit le sens, du réactif vers le produit."""
+
+    def __init__(self):
+        super().__init__()
+        self.setFixedWidth(42)
+        self.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Expanding)
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        y = self.height() / 2.0
+        p.setPen(QColor(90, 90, 90))
+        p.drawLine(6, int(y), self.width() - 10, int(y))
+        for dy in (-5, 5):
+            p.drawLine(self.width() - 10, int(y), self.width() - 17, int(y + dy))
+
+
+class _Vue(QGroupBox):
+    """Une des deux extrémités : une vue 3D, et de quoi la remplir."""
+
+    change = Signal()
+
+    def __init__(self, titre: str, couleur: str, prendre: Callable[[], Optional[Molecule]]):
+        super().__init__(titre)
+        self.setStyleSheet("QGroupBox{font-weight:600;color:%s;}" % couleur)
+        self._prendre = prendre
+        self.mol: Optional[Molecule] = None
+        v = QVBoxLayout(self)
+        v.setContentsMargins(6, 6, 6, 6)
+        v.setSpacing(4)
+        from lilian.ui.view3d import View3D
+        self.vue = View3D(QColor(255, 255, 255))
+        self.vue.setMinimumHeight(190)
+        v.addWidget(self.vue, 1)
+        self.etat = QLabel(_tr("vide"))
+        self.etat.setStyleSheet("font-size:11px;color:#666;")
+        v.addWidget(self.etat)
+        h = QHBoxLayout()
+        h.setSpacing(4)
+        self.b_prendre = QPushButton(_tr("Reprendre le dessin"))
+        self.b_prendre.setToolTip(_tr("Copie ici la molécule actuellement dessinée en 2D."))
+        self.b_fichier = QPushButton(_tr("Fichier…"))
+        h.addWidget(self.b_prendre)
+        h.addWidget(self.b_fichier)
+        v.addLayout(h)
+        self.b_prendre.clicked.connect(self._depuis_dessin)
+        self.b_fichier.clicked.connect(self._depuis_fichier)
+
+    # -- remplissage -------------------------------------------------------------------------
+    def poser(self, mol: Optional[Molecule], source: str = ""):
+        self.mol = mol
+        if mol is None or not mol.atoms:
+            self.mol = None
+            self.etat.setText(_tr("vide"))
+        else:
+            self.vue.set_molecule(mol)
+            formule = "".join(sorted({a.el for a in mol.atoms}))
+            self.etat.setText(_tr("%d atomes (%s)%s")
+                              % (len(mol.atoms), formule, (" — " + source) if source else ""))
+        self.change.emit()
+
+    def _depuis_dessin(self):
+        m = self._prendre()
+        if m is None or not m.atoms:
+            self.etat.setText(_tr("Rien n'est dessiné pour l'instant."))
+            return
+        self.poser(m, _tr("repris du dessin"))
+
+    def _depuis_fichier(self):
+        chemin, _ = QFileDialog.getOpenFileName(
+            self, _tr("Structure"), "", _tr("Structures (*.xyz *.sdf *.mol *.pdb);;Tous (*)"))
+        if not chemin:
+            return
+        try:
+            from pathlib import Path
+            from lilian.chem import rdkit_bridge as rb
+            m = rb.read_molecule(Path(chemin))
+        except Exception as e:
+            self.etat.setText(_tr("Lecture impossible : %s") % e)
+            return
+        self.poser(m, chemin.rsplit("/", 1)[-1].rsplit("\\", 1)[-1])
+
+
+class PanneauNEB(QWidget):
+    """Réglages et lancement d'une bande élastique.
+
+    Le panneau ne lance rien lui-même : il décrit le calcul et émet `demande`. C'est le panneau de
+    calcul qui possède le fil d'exécution, le dossier de travail et le code de reproductibilité, et
+    deux chemins de lancement concurrents finiraient par diverger.
+    """
+
+    demande = Signal(dict)
+
+    def __init__(self, prendre_molecule: Callable[[], Optional[Molecule]], parent=None):
+        super().__init__(parent)
+        v = QVBoxLayout(self)
+        v.setContentsMargins(8, 8, 8, 8)
+        v.setSpacing(8)
+
+        # ---- en-tête : variante et niveau de théorie
+        haut = QHBoxLayout()
+        haut.setSpacing(8)
+        self.cb_variante = QComboBox()
+        self.cb_variante.addItem(_tr("NEB-CI (image grimpante)"), True)
+        self.cb_variante.addItem(_tr("NEB (bande simple)"), False)
+        self.cb_variante.setToolTip(_tr(
+            "L'image grimpante abandonne le ressort au sommet et remonte jusqu'au col : elle rend "
+            "une géométrie utilisable comme départ d'une recherche d'état de transition. Sans "
+            "elle, le col tombe entre deux images."))
+        self.cb_theorie = QComboBox()
+        self.cb_theorie.addItem("GFN2-xTB", "gfn2")
+        self.cb_theorie.addItem("GFN1-xTB", "gfn1")
+        self.cb_theorie.addItem("GFN-FF", "gfnff")
+        haut.addWidget(QLabel(_tr("Méthode")))
+        haut.addWidget(self.cb_variante, 1)
+        haut.addWidget(QLabel(_tr("Niveau de théorie")))
+        haut.addWidget(self.cb_theorie, 1)
+        v.addLayout(haut)
+
+        # ---- les deux extrémités
+        milieu = QHBoxLayout()
+        milieu.setSpacing(4)
+        self.depart = _Vue(_tr("Structure initiale"), "#1565C0", prendre_molecule)
+        self.arrivee = _Vue(_tr("Structure finale"), "#C0392B", prendre_molecule)
+        milieu.addWidget(self.depart, 1)
+        milieu.addWidget(_Fleche())
+        milieu.addWidget(self.arrivee, 1)
+        v.addLayout(milieu, 1)
+
+        # ---- réglages
+        reg = QGroupBox(_tr("Réglages de la bande"))
+        f = QFormLayout(reg)
+        f.setContentsMargins(8, 6, 8, 6)
+        f.setSpacing(3)
+        self.sp_images = QSpinBox(); self.sp_images.setRange(3, 60); self.sp_images.setValue(11)
+        self.sp_images.setToolTip(_tr("Nombre d'images le long du chemin, extrémités comprises. "
+                                      "Chaque cycle coûte un gradient par image."))
+        self.sp_maxiter = QSpinBox(); self.sp_maxiter.setRange(5, 2000); self.sp_maxiter.setValue(100)
+        self.sp_maxiter.setToolTip(_tr("Nombre maximal de cycles d'optimisation de la bande."))
+        self.sp_ressort = QDoubleSpinBox(); self.sp_ressort.setRange(0.01, 100.0)
+        self.sp_ressort.setDecimals(2); self.sp_ressort.setValue(1.0)
+        self.sp_ressort.setToolTip(_tr("Raideur du ressort qui garde les images réparties le long "
+                                       "du chemin. Trop faible, elles glissent vers les minima ; "
+                                       "trop forte, elles coupent le virage au sommet."))
+        f.addRow(_tr("Images"), self.sp_images)
+        f.addRow(_tr("Cycles maximum"), self.sp_maxiter)
+        f.addRow(_tr("Ressort (kcal/mol/Å²)"), self.sp_ressort)
+        v.addWidget(reg)
+
+        # ---- note de cohérence puis lancement, moteur tout en bas
+        self.note = QLabel("")
+        self.note.setWordWrap(True)
+        self.note.setStyleSheet("font-size:11px;")
+        v.addWidget(self.note)
+        bas = QHBoxLayout()
+        self.b_run = QPushButton(_tr("Lancer la bande élastique"))
+        self.b_run.setStyleSheet("QPushButton{background:#2e7d32;color:white;font-weight:600;"
+                                 "padding:6px 14px;border-radius:4px;}"
+                                 "QPushButton:disabled{background:#9e9e9e;}")
+        self.lbl_moteur = QLabel("")
+        self.lbl_moteur.setStyleSheet("font-size:11px;color:#666;")
+        bas.addWidget(self.lbl_moteur, 1)
+        bas.addWidget(self.b_run)
+        v.addLayout(bas)
+
+        # ---- résultat : la courbe, et les deux extrémités dessinées en 2D
+        self.res = QGroupBox(_tr("Chemin obtenu"))
+        rv = QVBoxLayout(self.res)
+        rv.setContentsMargins(8, 6, 8, 6)
+        from lilian.ui.calc_panel import ScanWidget
+        self.courbe = ScanWidget()
+        self.courbe.setMinimumHeight(220)
+        rv.addWidget(self.courbe, 1)
+        self.vignettes = QLabel("")
+        self.vignettes.setAlignment(Qt.AlignCenter)
+        rv.addWidget(self.vignettes)
+        self.res.setVisible(False)
+        v.addWidget(self.res, 1)
+
+        self.depart.change.connect(self._verifier)
+        self.arrivee.change.connect(self._verifier)
+        self.b_run.clicked.connect(self._lancer)
+        self._verifier()
+
+    # -- cohérence ---------------------------------------------------------------------------
+    def _probleme(self) -> str:
+        """Dit ce qui empêche de lancer, ou une chaîne vide si tout va bien."""
+        a, b = self.depart.mol, self.arrivee.mol
+        if a is None or b is None:
+            return _tr("Remplis les deux extrémités : la bande relie une structure initiale à une "
+                       "structure finale.")
+        if len(a.atoms) != len(b.atoms):
+            return _tr("Les deux structures n'ont pas le même nombre d'atomes (%d et %d) : la "
+                       "bande interpole atome par atome.") % (len(a.atoms), len(b.atoms))
+        ea = [x.el for x in a.atoms]
+        eb = [x.el for x in b.atoms]
+        if ea != eb:
+            k = next((i for i, (x, y) in enumerate(zip(ea, eb)) if x != y), 0)
+            return _tr("Les atomes ne sont pas dans le même ordre : le n° %d est %s d'un côté et "
+                       "%s de l'autre. Reprends la structure finale à partir de l'initiale, en la "
+                       "déformant, plutôt que de la redessiner.") % (k + 1, ea[k], eb[k])
+        d = float(np.linalg.norm(np.asarray(_xyz(a)) - np.asarray(_xyz(b))))
+        if d < 1e-6:
+            return _tr("Les deux structures sont identiques : il n'y a aucun chemin à chercher.")
+        return ""
+
+    def _verifier(self):
+        p = self._probleme()
+        self.b_run.setEnabled(not p)
+        self.note.setText(p)
+        self.note.setStyleSheet("font-size:11px;color:%s;" % ("#b00" if p else "#2e7d32"))
+        if not p:
+            n = self.sp_images.value()
+            self.note.setText(_tr("Prêt : %d images, soit %d gradients par cycle.")
+                              % (n, n))
+
+    # -- lancement ---------------------------------------------------------------------------
+    def reglages(self) -> Dict:
+        return {"grimpante": bool(self.cb_variante.currentData()),
+                "methode": str(self.cb_theorie.currentData()),
+                "n_images": int(self.sp_images.value()),
+                "maxcyc": int(self.sp_maxiter.value()),
+                "ressort": float(self.sp_ressort.value())}
+
+    def _lancer(self):
+        if self._probleme():
+            return
+        d = self.reglages()
+        d["depart"] = self.depart.mol
+        d["arrivee"] = self.arrivee.mol
+        self.demande.emit(d)
+
+    # -- résultat ----------------------------------------------------------------------------
+    def montrer_resultat(self, distances, energies_kcal, sommet: Optional[int] = None):
+        """Affiche la courbe et les deux extrémités dessinées, une fois le chemin obtenu."""
+        self.courbe.set_data(list(distances), [float(e) * 4.184 for e in energies_kcal])
+        self.vignettes.setPixmap(self._vignettes())
+        self.res.setVisible(True)
+
+    def _vignettes(self) -> QPixmap:
+        """Les deux extrémités en 2D, côte à côte, avec la flèche entre elles."""
+        gauche = _depiction(self.depart.mol)
+        droite = _depiction(self.arrivee.mol)
+        l = gauche.width() if gauche else 0
+        r = droite.width() if droite else 0
+        h = max(gauche.height() if gauche else 0, droite.height() if droite else 0, 1)
+        pm = QPixmap(l + r + 70, h)
+        pm.fill(QColor(255, 255, 255))
+        p = QPainter(pm)
+        p.setRenderHint(QPainter.Antialiasing)
+        if gauche:
+            p.drawImage(0, 0, gauche)
+        if droite:
+            p.drawImage(l + 70, 0, droite)
+        y = h / 2.0
+        p.setPen(QColor(90, 90, 90))
+        p.drawLine(l + 14, int(y), l + 56, int(y))
+        for dy in (-5, 5):
+            p.drawLine(l + 56, int(y), l + 49, int(y + dy))
+        f = QFont(self.font().family())
+        f.setPixelSize(10)
+        p.setFont(f)
+        p.drawText(0, h - 2, _tr("initiale"))
+        p.drawText(l + 70, h - 2, _tr("finale"))
+        p.end()
+        return pm
+
+
+def _xyz(m: Molecule) -> List[List[float]]:
+    return [[float(a.x), float(a.y), float(a.z)] for a in m.atoms]
+
+
+def _depiction(m: Optional[Molecule], largeur: int = 230, hauteur: int = 170) -> Optional[QImage]:
+    """Un dessin 2D de la molécule, fait par RDKit, qui est embarqué dans tous les cas.
+
+    Rendu en SVG puis en image : le rendu bitmap de RDKit demande cairo, qui n'est pas garanti
+    présent, alors que Qt sait lire un SVG sans rien de plus.
+    """
+    if m is None or not m.atoms:
+        return None
+    try:
+        from rdkit import Chem
+        from rdkit.Chem import rdDepictor
+        from rdkit.Chem.Draw import rdMolDraw2D
+        from PySide6.QtSvg import QSvgRenderer
+        from lilian.chem import rdkit_bridge as rb
+        brut = rb.to_rdkit(m)
+        if brut is None:
+            return None
+        plat = Chem.RemoveHs(brut) if brut.GetNumAtoms() > 3 else brut
+        rdDepictor.Compute2DCoords(plat)
+        d = rdMolDraw2D.MolDraw2DSVG(largeur, hauteur)
+        rdMolDraw2D.PrepareAndDrawMolecule(d, plat)
+        d.FinishDrawing()
+        img = QImage(largeur, hauteur, QImage.Format_ARGB32)
+        img.fill(QColor(255, 255, 255))
+        r = QSvgRenderer(bytearray(d.GetDrawingText(), encoding="utf-8"))
+        p = QPainter(img)
+        r.render(p)
+        p.end()
+        return img
+    except Exception:
+        return None

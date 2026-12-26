@@ -437,8 +437,10 @@ class CartoonView(QWidget):
         self._last = None
 
     def wheelEvent(self, e):
-        d = e.angleDelta().y() or e.pixelDelta().y()
-        self._zoom = max(0.3, min(6.0, self._zoom * (1.0015 ** (-d))))
+        # Cette vue était la seule à inverser le signe chez elle : le sens vient maintenant du
+        # point de passage unique, comme dans les six autres.
+        from lilian.ui.zoom import delta_zoom
+        self._zoom = max(0.3, min(6.0, self._zoom * (1.0015 ** delta_zoom(e))))
         self.update()
 
     def save_png(self, path: str, dpi: int = 600) -> bool:

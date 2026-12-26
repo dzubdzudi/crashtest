@@ -519,7 +519,8 @@ class Pes3D(QWidget):
         self._last = None
 
     def wheelEvent(self, e):
-        self._zoom_mult = max(0.3, min(6.0, self._zoom_mult * (1.0 + e.angleDelta().y() / 1200.0)))
+        from lilian.ui.zoom import delta_zoom
+        self._zoom_mult = max(0.3, min(6.0, self._zoom_mult * (1.0 + delta_zoom(e) / 1200.0)))
         self.update()
 
     def save_png(self, path: str, dpi: int = 600) -> bool:

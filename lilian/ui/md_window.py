@@ -149,7 +149,7 @@ class MdWindow(QDialog):
         rs = QHBoxLayout()
         self.summary = QLabel("Choisis un fichier PDB de complexe protéine-ligand.")
         self.summary.setWordWrap(True)
-        self.b_test = QPushButton("Tester l'environnement")
+        self.b_test = QPushButton(_tr("Tester l'environnement"))
         self.b_test.clicked.connect(self._test_env)
         rs.addWidget(self.summary, 1)
         rs.addWidget(self.b_test)
@@ -589,7 +589,11 @@ class MdWindow(QDialog):
             atoms = pdbio.parse_pdb(Path(src).read_text(encoding="utf-8", errors="replace"))
             res = {(a.get("chain", ""), a.get("resi", "")) for a in atoms if a["rec"] == "ATOM"}
             chains = sorted({a.get("chain", "") for a in atoms if a["rec"] == "ATOM"})
-            txt = "Protéine : %d résidus (chaînes %s)" % (len(res), ", ".join(chains) or "—")
+            # LE GABARIT EST TRADUIT PUIS FORMATÉ, ET NON L'INVERSE.
+            #
+            # Formaté d'abord, le texte portait déjà un nombre : il ne correspondait plus à
+            # aucune entrée de table, et restait français au milieu d'une interface anglaise.
+            txt = _tr("Protéine : %d résidus (chaînes %s)") % (len(res), ", ".join(chains) or "—")
             if self.chk_detect.isChecked():
                 key, g = pdbio.choose_ligand(atoms)
                 if g:
@@ -597,13 +601,13 @@ class MdWindow(QDialog):
                     hs = len(g) - heavy
                     self.detected_ligand = {"key": key, "atoms": g}
                     self.b_see_lig.setEnabled(True)
-                    txt += " • Ligand : %s, %d atomes lourds, %d H" % (key[0], heavy, hs)
+                    txt += _tr(" • Ligand : %s, %d atomes lourds, %d H") % (key[0], heavy, hs)
                     self._fill_ligand_choice(atoms, key)
                 else:
-                    txt += " • aucun ligand reconnu dans le fichier"
+                    txt += _tr(" • aucun ligand reconnu dans le fichier")
             self.summary.setText(txt)
         except Exception as e:
-            self.summary.setText("Lecture impossible : %s" % e)
+            self.summary.setText(_tr("Lecture impossible : %s") % e)
         self._refresh_buttons()
 
     def _fill_ligand_choice(self, atoms, chosen):

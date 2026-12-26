@@ -210,6 +210,28 @@ def rebatir_objets(res: Dict) -> None:
     l'onglet IR, qui attend des objets avec `.freq` et `.ir`, n'en faisait rien : le spectre
     restait vide après réouverture alors que les fréquences étaient bien dans le fichier.
     """
+    # LES GÉOMÉTRIES REDEVIENNENT DES TABLEAUX.
+    #
+    # Un JSON ne connaît que des listes. Les images d'un scan relues depuis le disque arrivaient
+    # donc en listes de listes, là où tout le panneau les traite comme des tableaux numpy :
+    # l'interpolation de l'animation faisait « can't multiply sequence by non-int of type
+    # 'float' », l'affichage du scan s'arrêtait à cet endroit précis, et l'onglet apparaissait
+    # VIDE alors que le résultat était entier sur le disque. C'est ce qui rendait tout scan
+    # irrouvrable, et son animation inutilisable.
+    import numpy as _np
+    for cle in ("frames", "chemin", "coords"):
+        v = res.get(cle)
+        if isinstance(v, list) and v and isinstance(v[0], list):
+            try:
+                res[cle] = [_np.asarray(x, float) for x in v]
+            except (TypeError, ValueError):
+                pass
+    if isinstance(res.get("coords"), list):
+        try:
+            res["coords"] = _np.asarray(res["coords"], float)
+        except (TypeError, ValueError):
+            pass
+
     vibs = res.get("vibs")
     if not vibs or not isinstance(vibs, list) or not isinstance(vibs[0], dict):
         return

@@ -335,6 +335,13 @@ class MainWindow(QMainWindow):
         # de configuration de la machine, et c'est ici qu'on la cherche.
         a_gpu = sm.addAction(t("surface_rendering"), self._diagnostic_rendu)
         a_gpu.setToolTip(t("surface_rendering_tip"))
+        # SENS DU ZOOM AU PAVÉ TACTILE, réglable sans reconstruire le logiciel : le signe rapporté
+        # par le matériel diffère d'une machine à l'autre, et seul l'utilisateur voit le sien.
+        from lilian.ui import zoom as _zoom
+        self.act_zoom = sm.addAction(t("invert_zoom"))
+        self.act_zoom.setCheckable(True)
+        self.act_zoom.setChecked(_zoom.inverse())
+        self.act_zoom.toggled.connect(_zoom.poser)
         a_cap = sm.addAction(_tr("Capture d'écran haute qualité (P)"), self.capture_haute_qualite)
         a_cap.setToolTip(_tr("Choisis un rectangle : l'image est redessinée à 600 dpi, "
                              "enregistrée en PNG et copiée dans le presse-papiers. "

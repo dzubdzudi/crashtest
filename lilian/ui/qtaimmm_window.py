@@ -2430,9 +2430,10 @@ class Gallery(QWidget):
     def wheelEvent(self, ev):
         """Molette : zoom sur la figure. Ctrl n'est pas exigé — dans un panneau qui ne montre qu'une
         image, la molette ne peut raisonnablement servir à rien d'autre."""
-        d = ev.angleDelta().y()
-        if not d:
+        from lilian.ui.zoom import delta_zoom, brut
+        if not brut(ev):
             return super().wheelEvent(ev)
+        d = delta_zoom(ev)
         self._zoom = max(1.0, min(8.0, float(getattr(self, "_zoom", 1.0)) * (1.15 if d > 0 else 1 / 1.15)))
         self._montrer()
         ev.accept()

@@ -130,7 +130,14 @@ class QmSetup(QWidget):
         kg.setContentsMargins(0, 0, 0, 0)
         kg.setSpacing(4)
         per_row = 4
-        for i, kw in enumerate(C.KEYWORDS):
+        # NEB N'EST PAS UNE CASE À COCHER : ELLE A SA PAGE.
+        #
+        # La bande élastique demande DEUX géométries. Cochée parmi des mots-clés qui n'en
+        # décrivent qu'une, elle n'avait aucun endroit où recevoir la seconde, et le lancement
+        # finissait par réclamer un fichier sans dire lequel ni dans quel ordre d'atomes. Elle se
+        # choisit désormais dans la page NEB, qui montre les deux bouts côte à côte.
+        pastilles = [k for k in C.KEYWORDS if k.key != "neb"]
+        for i, kw in enumerate(pastilles):
             b = QToolButton()
             b.setText(kw.label)
             b.setCheckable(True)

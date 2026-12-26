@@ -452,9 +452,14 @@ class BlueprintCanvas(QWidget):
     # ------------------------------------------------------------ souris et clavier
     def wheelEvent(self, e):
         """Zoom centré sur le curseur. Le geste vers le haut agrandit (voir `invert_zoom`)."""
-        d = e.angleDelta().y() or e.pixelDelta().y()
-        if self.invert_zoom:
-            d = -d
+        # L'INVERSION EST FAITE UNE FOIS, DANS `lilian.ui.zoom`, ET PLUS ICI.
+        #
+        # Cette vue portait son propre `invert_zoom`, posé à True. Le point de passage commun
+        # inversant déjà le signe, l'appliquer une seconde fois annulait le réglage : le geste
+        # repartait dans le mauvais sens précisément là où il était bon. L'attribut reste lisible
+        # pour qui le consulte, mais il ne décide plus du sens.
+        from lilian.ui.zoom import delta_zoom
+        d = delta_zoom(e)
         before = self.to_world(e.position())
         self.zoom = max(0.15, min(3.5, self.zoom * (1.0015 ** d)))
         after = self.to_world(e.position())

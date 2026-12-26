@@ -260,7 +260,8 @@ class ProjectPanel(QWidget):
             when = r["created"] or ""
             day, _, clock = when.partition(" ")
             stamp = f"{day} {clock[:5]}" if day else when
-            it = QListWidgetItem(dot_icon(rgb), f"{label} · {r['title']}  ({stamp})")
+            nom = r["title"] if r.get("titre_choisi") else f"{label} · {r['title']}"
+            it = QListWidgetItem(dot_icon(rgb), f"{nom}  ({stamp})")
             it.setFlags(it.flags() | Qt.ItemIsUserCheckable)
             it.setCheckState(Qt.Unchecked)
             it.setData(Qt.UserRole, r)
@@ -316,8 +317,14 @@ class ProjectPanel(QWidget):
                       if str(r["id"]) == str(rid)), None)
         if ligne is None:
             return
-        nom, ok = QInputDialog.getText(self, "Renommer le résultat", "Nom :",
-                                       text=str(ligne["title"]))
+        # Le champ est prérempli avec le nom ENTIER tel qu'il s'affiche, genre compris : c'est ce
+        # qu'on veut pouvoir corriger, et non la seule moitié que le renommage touchait avant.
+        etiquette = KINDS.get(ligne["kind"], (ligne["kind"], None))[0]
+        actuel = (str(ligne["title"]) if ligne.get("titre_choisi")
+                  else "%s · %s" % (etiquette, ligne["title"]))
+        nom, ok = QInputDialog.getText(self, _tr("Renommer le résultat"),
+                                       _tr("Nom (la date et l'heure restent ajoutées) :"),
+                                       text=actuel)
         if ok and nom.strip():
             self.project.rename_result(int(rid), nom.strip())
             self.refresh()

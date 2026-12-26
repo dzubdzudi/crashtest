@@ -23,6 +23,105 @@ from typing import Dict
 
 #: Dock QTAIM/MM. Le panneau que l'utilisateur a signalé comme « quasiment tout en français ».
 QTAIMMM: Dict[str, str] = {
+    " — deux étapes, la seconde commence à l'image %d":
+        " - two legs, the second one starts at image %d",
+    "Bleu": "Blue",
+    "Rouge": "Red",
+
+    "Renommer le résultat": "Rename the result",
+    "Nom (la date et l'heure restent ajoutées) :": "Name (the date and time are still appended):",
+
+    'vide':
+        'empty',
+    'Reprendre le dessin':
+        'Take the drawing',
+    'Copie ici la molécule actuellement dessinée en 2D.':
+        'Copies the molecule currently drawn in 2D here.',
+    'Fichier…':
+        'File…',
+    'Structure':
+        'Structure',
+    'Structures (*.xyz *.sdf *.mol *.pdb);;Tous (*)':
+        'Structures (*.xyz *.sdf *.mol *.pdb);;All (*)',
+    '%d atomes (%s)%s':
+        '%d atoms (%s)%s',
+    'repris du dessin':
+        'taken from the drawing',
+    "Rien n'est dessiné pour l'instant.":
+        'Nothing is drawn yet.',
+    'NEB-CI (image grimpante)':
+        'NEB-CI (climbing image)',
+    'NEB (bande simple)':
+        'NEB (plain band)',
+    "L'image grimpante abandonne le ressort au sommet et remonte jusqu'au col : elle rend une géométrie utilisable comme départ d'une recherche d'état de transition. Sans elle, le col tombe entre deux images.":
+        'The climbing image drops the spring at the top and climbs to the saddle point: it returns a geometry you can use as the starting point of a transition-state search. Without it, the saddle point falls between two images.',
+    'Méthode':
+        'Method',
+    'Niveau de théorie':
+        'Level of theory',
+    'Structure initiale':
+        'Initial structure',
+    'Structure finale':
+        'Final structure',
+    'Réglages de la bande':
+        'Band settings',
+    "Nombre d'images le long du chemin, extrémités comprises. Chaque cycle coûte un gradient par image.":
+        'Number of images along the path, endpoints included. Each cycle costs one gradient per image.',
+    "Nombre maximal de cycles d'optimisation de la bande.":
+        'Largest number of band optimisation cycles.',
+    'Raideur du ressort qui garde les images réparties le long du chemin. Trop faible, elles glissent vers les minima ; trop forte, elles coupent le virage au sommet.':
+        'Stiffness of the spring that keeps the images spread along the path. Too soft and they slide into the minima; too stiff and they cut the corner at the top.',
+    'Images':
+        'Images',
+    'Cycles maximum':
+        'Maximum cycles',
+    'Ressort (kcal/mol/Å²)':
+        'Spring (kcal/mol/A2)',
+    'Lancer la bande élastique':
+        'Run the elastic band',
+    'Chemin obtenu':
+        'Path obtained',
+    'Remplis les deux extrémités : la bande relie une structure initiale à une structure finale.':
+        'Fill in both ends: the band links an initial structure to a final one.',
+    "Les deux structures n'ont pas le même nombre d'atomes (%d et %d) : la bande interpole atome par atome.":
+        'The two structures do not have the same number of atoms (%d and %d): the band interpolates atom by atom.',
+    "Les atomes ne sont pas dans le même ordre : le n° %d est %s d'un côté et %s de l'autre. Reprends la structure finale à partir de l'initiale, en la déformant, plutôt que de la redessiner.":
+        'The atoms are not in the same order: number %d is %s on one side and %s on the other. Build the final structure from the initial one by deforming it, rather than drawing it again.',
+    "Les deux structures sont identiques : il n'y a aucun chemin à chercher.":
+        'The two structures are identical: there is no path to look for.',
+    'Prêt : %d images, soit %d gradients par cycle.':
+        'Ready: %d images, that is %d gradients per cycle.',
+    'initiale':
+        'initial',
+    'finale':
+        'final',
+    'Genre de calcul':
+        'Kind of calculation',
+    'Calcul':
+        'Calculation',
+    'RMN':
+        'NMR',
+    'Énergie, optimisation, fréquences, orbitales — tout ce qui porte sur UNE géométrie.':
+        'Energy, optimisation, frequencies, orbitals - everything that bears on ONE geometry.',
+    'Déplacements chimiques calculés sur la géométrie courante.':
+        'Chemical shifts computed on the current geometry.',
+    "Énergie le long d'une ou deux distances qu'on impose.":
+        'Energy along one or two distances that you impose.',
+    'Chemin de moindre énergie entre DEUX géométries, et le col qui les sépare.':
+        'Minimum-energy path between TWO geometries, and the saddle point that separates them.',
+
+    " — reste ≈ %s": " - remaining ~%s",
+    "%.0f s": "%.0f s",
+    "%.0f min": "%.0f min",
+    "%d/%d — %.0f %%%s": "%d/%d - %.0f %%%s",
+
+    "là où la branche bleue s'arrête": "where the blue leg stops",
+    "Couple BLEU": "BLUE pair",
+    "Couple ROUGE": "RED pair",
+
+    "Seconde branche : de %.3f Å (où la première s'est arrêtée) à %.3f Å":
+        "Second leg: from %.3f A (where the first one stopped) to %.3f A",
+
     "Bande élastique : %s : %s": "Elastic band: %s: %s",
     "Bande élastique : ": "Elastic band: ",
     "IRC : %s : %s": "IRC: %s: %s",

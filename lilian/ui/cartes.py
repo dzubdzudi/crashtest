@@ -787,7 +787,8 @@ class VueCarte(QWidget):
     def wheelEvent(self, ev):
         if self.plane is None:
             return
-        pas = ev.angleDelta().y() / 120.0
+        from lilian.ui.zoom import delta_zoom
+        pas = delta_zoom(ev) / 120.0
         if ev.modifiers() & Qt.ShiftModifier:
             self.plane = decaler_plan(self.plane, 0.15 * pas)
             self._img = None

@@ -7,6 +7,11 @@ aux deux instants où l'on regarde la fenêtre.
 """
 
 MD = {
+    "Tester l'environnement": "Test the environment",
+    " • Ligand : %s, %d atomes lourds, %d H": " - Ligand: %s, %d heavy atoms, %d H",
+    " • aucun ligand reconnu dans le fichier": " - no ligand recognised in the file",
+    "Lecture impossible : %s": "Could not read the file: %s",
+
     "construction du système…": "building the system…",
 
     # ---- gabarits du moteur de dynamique, formatés pendant le calcul (lot 69) ----
