@@ -1945,7 +1945,8 @@ class View2D(QWidget):
 
     # ------------------------------------------------------------ molette, clavier
     def wheelEvent(self, e):
-        f = 1.0015 ** e.angleDelta().y()
+        from lilian.ui.zoom import delta_zoom
+        f = 1.0015 ** delta_zoom(e)
         x, y = e.position().x(), e.position().y()
         new = max(8.0, min(150.0, self.scale * f))
         k = new / self.scale

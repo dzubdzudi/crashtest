@@ -413,19 +413,34 @@ def test_la_tache_neb_rend_un_resultat_en_forme_de_scan():
     """Le chemin hérite ainsi de la courbe, de l'animation et des trois exports."""
     pytest.importorskip("rdkit")
     pytest.importorskip("geometric")
+    # LE CHEMIN ÉPROUVÉ EST CELUI QUI PART CHEZ L'UTILISATEUR.
+    #
+    # La bande élastique s'exécute dans un SOUS-PROCESSUS, parce que geomeTRIC n'est pas dans
+    # l'exécutable gelé. L'appeler ici dans le processus de test ne vérifierait donc plus rien du
+    # chemin réel : ni le programme embarqué, ni le fichier d'échange, ni la lecture du gradient.
+    # On lui donne donc un xtb de substitution, qui calcule un vrai gradient MMFF94.
+    import aide_xtb_factice as fx
+    from lilian.engines import manager
     from lilian.qm import tasks, xtb as X
     mol, els, reactif, produit = _ethane()
-    _moteur_de_substitution(mol)
+    boite = pathlib.Path(tempfile.mkdtemp())
+    exe = fx.installer(boite, "CC")
+    ancien = manager.xtb_exe
+    manager.xtb_exe = lambda: exe
+    travail = pathlib.Path(tempfile.mkdtemp())
 
     class _Ctx:
         elements = els
         coords = reactif
-        workdir = pathlib.Path(tempfile.mkdtemp())
+        workdir = travail
         log = staticmethod(lambda s: None)
         progress = staticmethod(lambda *a: None)
         cancel = staticmethod(lambda: False)
         holder = None
-    r = tasks.xtb_neb(_Ctx(), X.XtbSettings(), produit, n_images=9, maxcyc=60)
+    try:
+        r = tasks.xtb_neb(_Ctx(), X.XtbSettings(), produit, n_images=9, maxcyc=60)
+    finally:
+        manager.xtb_exe = ancien
     assert r.get("error") is None, r.get("error")
     assert r["kind"] == "scan", "c'est la forme qui donne la courbe et les exports"
     for champ in ("frames", "energies", "dists"):

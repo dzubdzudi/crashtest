@@ -92,7 +92,7 @@ class MmgbsaNeCompteJamaisLeLigandDeuxFois(unittest.TestCase):
     def test_le_ligand_est_retire_de_la_selection_proteine(self):
         src = source_embarquee()
         i = src.find("def mmgbsa(")
-        bloc = src[i:i + 4000]
+        bloc = src[i:src.index("\ndef ", i)]        # la fonction ENTIÈRE : une tranche fixe se périme
         self.assertIn("ens_lig", bloc)
         self.assertIn('if int(i) not in ens_lig', bloc,
                       "le ligand doit être ôté de la sélection protéine, pas seulement ajouté après")
@@ -107,7 +107,7 @@ class MmgbsaNeCompteJamaisLeLigandDeuxFois(unittest.TestCase):
         """Un ligand paramétré par OpenFF pendant la production doit l'être ici aussi."""
         src = source_embarquee()
         i = src.find("def mmgbsa(")
-        bloc = src[i:i + 7000]
+        bloc = src[i:src.index("\ndef ", i)]        # la fonction ENTIÈRE : une tranche fixe se périme
         self.assertIn("ligand_template_generator", bloc,
                       "sans son générateur, tout ligand réel fait échouer le MM-GBSA")
 

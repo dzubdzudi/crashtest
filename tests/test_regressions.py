@@ -2170,7 +2170,9 @@ class QuantumPanelStartsOnConfiguration(unittest.TestCase):
         pan = CalcPanel(lambda: m, lambda: v, lambda *_a, **_k: str(Path(tempfile.mkdtemp())), lambda *_a: None)
         visible = [pan.tabs.tabText(i) for i in range(pan.tabs.count()) if pan.tabs.isTabVisible(i)]
         # « Scan » reste visible : c'est là qu'on PARAMÈTRE un scan relaxé, pas seulement qu'on le lit.
-        self.assertEqual(visible, ["Résultats", "Scan", "Files"])
+        # « NEB » rejoint « Scan » : ce sont les deux pages de CONFIGURATION, pas des résultats,
+        # et les masquer rendrait leur calcul impossible à lancer.
+        self.assertEqual(visible, ["Résultats", "Scan", "NEB", "Files"])
         pan.show_result_tabs(True)
         self.assertIn("IR", [pan.tabs.tabText(i) for i in range(pan.tabs.count()) if pan.tabs.isTabVisible(i)])
         self.assertIn("2E9E4F", pan.b_run.styleSheet(), "le bouton Lancer doit être vert")
@@ -3828,7 +3830,9 @@ class NewQuantumTabs(unittest.TestCase):
         for want in ("ESP", "Fukui 3D", "QTAIM"):
             self.assertIn(want, titles)
         visible = [pan.tabs.tabText(i) for i in range(pan.tabs.count()) if pan.tabs.isTabVisible(i)]
-        self.assertEqual(visible, ["Résultats", "Scan", "Files"])
+        # « NEB » rejoint « Scan » : ce sont les deux pages de CONFIGURATION, pas des résultats,
+        # et les masquer rendrait leur calcul impossible à lancer.
+        self.assertEqual(visible, ["Résultats", "Scan", "NEB", "Files"])
         pan.show_result_tabs(True)
         visible = [pan.tabs.tabText(i) for i in range(pan.tabs.count()) if pan.tabs.isTabVisible(i)]
         for want in ("ESP", "Fukui 3D", "QTAIM"):

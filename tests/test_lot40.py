@@ -101,7 +101,7 @@ class ChargesDuLigand(unittest.TestCase):
         """AM1-BCC demande AmberTools (pas de binaire Windows) ou OpenEye (licence commerciale)."""
         src = self._src()
         i = src.index("def assign_charges")
-        bloc = src[i:i + 2600]
+        bloc = src[i:src.index("\ndef ", i)]        # la fonction ENTIÈRE : une tranche fixe se périme
         for attendu in ("am1bcc", "NAGLToolkitWrapper", "gasteiger"):
             self.assertIn(attendu, bloc)
         self.assertLess(bloc.index("am1bcc"), bloc.index("NAGLToolkitWrapper"))

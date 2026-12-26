@@ -1976,7 +1976,8 @@ class View3D(QWidget):
         finish_edit(m, pre, layout2d=True, relax3d=self.shaping)
 
     def wheelEvent(self, e):
-        f = 1.0015 ** e.angleDelta().y()
+        from lilian.ui.zoom import delta_zoom
+        f = 1.0015 ** delta_zoom(e)
         self.cam.zoom = max(4.0, min(600.0, self.cam.zoom * f))
         self._begin_interaction()
         self.update()
