@@ -697,7 +697,12 @@ class MainWindow(QMainWindow):
         """Mémorise la molécule affichée dans la session courante (en mémoire et dans le fichier .lilian)."""
         if self.session_id is None:
             return
-        self._sessions[self.session_id] = (self.mol, self.cur_mol_id)
+        # LE CACHE GARDE AUSSI LES IMAGES.
+        #
+        # Il ne retenait que la molécule : en revenant sur un onglet, les images importées avaient
+        # disparu, alors même qu'elles étaient dans le fichier. On les saisit ici, sous la forme
+        # qu'elles prennent dans le projet.
+        self._sessions[self.session_id] = (self.mol, self.cur_mol_id, self._saisir_images())
         if not self.project:
             return
         try:
@@ -712,24 +717,69 @@ class MainWindow(QMainWindow):
     def _load_session_state(self, sid: int):
         """Remet à l'écran la molécule de la session demandée ; écran vide si la session n'a rien."""
         if sid in self._sessions:
-            mol, mol_id = self._sessions[sid]
+            garde = self._sessions[sid]
+            mol, mol_id = garde[0], garde[1]
             self.set_current(mol)
             self.cur_mol_id = mol_id
+            self._reposer_images(garde[2] if len(garde) > 2 else [])
             return
-        mol, mol_id = Molecule(), None
+        mol, mol_id, images = Molecule(), None, []
         d = self.project.draft(sid) if self.project else None
         if d:
-            try:
-                import tempfile
-                f = Path(tempfile.mkdtemp()) / f"draft.{d['fmt']}"
-                f.write_text(d["data"], encoding="utf-8")
-                mol = rb.read_molecule(f)
-                mol_id = d.get("current_mol")
-            except Exception:
-                mol, mol_id = Molecule(), None
+            # LE BROUILLON EST ÉCRIT AU FORMAT NATIF : IL DOIT ÊTRE RELU AINSI.
+            #
+            # Il était enregistré au format natif — celui qui garde les flèches, les traits au
+            # pinceau et les images — mais relu en l'écrivant dans un fichier « draft.lilian »
+            # confié à RDKit, qui ne connaît pas ce format. L'exception était avalée, la molécule
+            # revenait VIDE, et le dessin comme les images disparaissaient : tout était pourtant
+            # bien dans le fichier.
+            if (d.get("fmt") or "") == "lilian":
+                from lilian.chem import etat
+                try:
+                    mol, images = etat.lire(d["data"])
+                    mol_id = d.get("current_mol")
+                except Exception as e:
+                    self.statusBar().showMessage(
+                        _tr("Le dessin enregistré n'a pas pu être relu : %s") % e, 8000)
+                    mol, mol_id, images = Molecule(), None, []
+            else:
+                try:
+                    import tempfile
+                    f = Path(tempfile.mkdtemp()) / f"draft.{d['fmt']}"
+                    f.write_text(d["data"], encoding="utf-8")
+                    mol = rb.read_molecule(f)
+                    mol_id = d.get("current_mol")
+                except Exception:
+                    mol, mol_id = Molecule(), None
         self.set_current(mol)
         self.cur_mol_id = mol_id
-        self._sessions[sid] = (self.mol, self.cur_mol_id)
+        # Les images sont reposées APRÈS la molécule : `set_current` remet la page à neuf.
+        self._reposer_images(images)
+        self._sessions[sid] = (self.mol, self.cur_mol_id, self._saisir_images())
+
+    def _saisir_images(self):
+        """Les images de la page, sous la forme qu'elles prennent dans le projet."""
+        calque = getattr(getattr(self, "view2d", None), "images", None)
+        if calque is None:
+            return []
+        from lilian.chem import etat
+        try:
+            return etat.images_vers_liste(calque)
+        except Exception:
+            return []
+
+    def _reposer_images(self, images):
+        """Remet les images importées sur la page 2D. Rend le nombre reposé."""
+        calque = getattr(getattr(self, "view2d", None), "images", None)
+        if calque is None:
+            return 0
+        from lilian.chem import etat
+        try:
+            n = etat.liste_vers_images(calque, images or [])
+        except Exception:
+            return 0
+        self.view2d.update()
+        return n
 
     def _session_changed(self, sid: int):
         if sid == self.session_id:

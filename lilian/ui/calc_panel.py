@@ -819,6 +819,9 @@ def _wrapped(html: str) -> QLabel:
 class CalcPanel(QWidget):
     def __init__(self, get_mol: Callable, get_view: Callable, make_workdir: Callable, on_result: Optional[Callable] = None, parent=None):
         super().__init__(parent)
+        # APRÈS `super().__init__`, jamais avant : poser un attribut sur un widget Qt dont la part
+        # C++ n'existe pas encore est refusé.
+        self._tabs_resultat = []          # propre à CE panneau, jamais partagée
         self.get_mol, self.get_view, self.make_workdir = get_mol, get_view, make_workdir
         self.on_result = on_result
         self._last = {}
@@ -932,7 +935,7 @@ class CalcPanel(QWidget):
         self._waiting.setWordWrap(True)
         self._waiting.setAlignment(Qt.AlignCenter)
         self._wait_w = self._waiting
-        self.tabs.addTab(self._waiting, "Résultats")
+        self.tabs.addTab(self._waiting, _tr("Résultats"))
         self.logbox = QPlainTextEdit(); self.logbox.setReadOnly(True)
         self.logbox.setFont(QFont("Consolas", 8))
         self.logbox.setStyleSheet("background:#1e2028;color:#d8dce6;border:1px solid #42465a;border-radius:4px;")
@@ -1073,7 +1076,7 @@ class CalcPanel(QWidget):
         l.addWidget(self.orb_info); l.addWidget(self.orb_list); l.addWidget(self.orb_dens)
         l.addLayout(rowq); l.addLayout(rowa); l.addWidget(self.b_lobes); l.addWidget(b)
         self._tabs_resultat.append(w)
-        self.tabs.addTab(w, "Orbitales")
+        self.tabs.addTab(w, _tr("Orbitales"))
         # charges / Fukui
         w = QWidget(); l = QVBoxLayout(w)
         self.ch_type = QComboBox()
@@ -1088,7 +1091,7 @@ class CalcPanel(QWidget):
             b = QPushButton(txt); b.clicked.connect(lambda _=False, f=fn: f()); l.addWidget(b)
         l.addStretch()
         self._tabs_resultat.append(w)
-        self.tabs.addTab(w, "Charges / Fukui")
+        self.tabs.addTab(w, _tr("Charges / Fukui"))
         # ---------------------------------------------------------------- carte ESP
         w = QWidget(); l = QVBoxLayout(w)
         l.addWidget(_wrapped("<b>Potentiel électrostatique</b> peint sur la surface d'isodensité. "
@@ -1184,7 +1187,7 @@ class CalcPanel(QWidget):
         l.addWidget(self.fk_info)
         l.addStretch()
         self._tabs_resultat.append(w)
-        self.tabs.addTab(w, "Fukui 3D")
+        self.tabs.addTab(w, _tr("Fukui 3D"))
 
         # ---------------------------------------------------------------- QTAIM
         w = QWidget(); l = QVBoxLayout(w)
@@ -1433,6 +1436,17 @@ class CalcPanel(QWidget):
                                    "il n'a pas sa place dans une figure.")
         self.b_scan_png.clicked.connect(self._scan_png)
         rs.addWidget(self.b_scan_png)
+        # LA TRAJECTOIRE, pour rejouer l'animation ailleurs.
+        #
+        # Le graphe dit la hauteur de la barrière, mais pas ce que fait la molécule pour y arriver.
+        # Un XYZ multi-images se relit dans n'importe quel visualiseur et sert aussi bien à vérifier
+        # un mécanisme qu'à faire une figure animée.
+        self.b_scan_xyz = QPushButton(_tr("Enregistrer la trajectoire (.xyz)"))
+        self.b_scan_xyz.setToolTip(_tr(
+            "Les géométries de toutes les images à la suite, au format XYZ multi-images : "
+            "la ligne de commentaire de chaque image porte la distance et l'énergie relative."))
+        self.b_scan_xyz.clicked.connect(self._scan_xyz)
+        rs.addWidget(self.b_scan_xyz)
         l.addLayout(rs)
         # ---- surface d'énergie : carte 2D et relief, côte à côte, masqués tant qu'il n'y a pas de grille
         self.pes_box = QWidget()
@@ -1468,12 +1482,18 @@ class CalcPanel(QWidget):
         scan_scroll.setWidget(w)
         scan_scroll.setMinimumHeight(0)
         self._scan_w = scan_scroll          # repère de l'onglet Scan : son INDEX change, pas le widget
-        self.tabs.addTab(scan_scroll, "Scan")
+        self.tabs.addTab(scan_scroll, _tr("Scan"))
         # Les fichiers du calcul, en dernier : on y va quand on veut vérifier ou emporter, pas
         # quand on regarde le résultat.
         from lilian.ui.fichiers import PanneauFichiers
         self.files_tab = PanneauFichiers()
         self.tabs.addTab(self.files_tab, "Files")
+        # CHOISIR L'ONGLET SCAN AMORCE LA DÉSIGNATION DES ATOMES.
+        #
+        # L'onglet s'ouvrait sur une page muette : aucun atome désigné, aucune distance affichée, le
+        # bouton de lancement grisé, et rien pour dire quoi faire. Il fallait repasser par le menu
+        # pour que la désignation commence. Venir sur l'onglet, c'est vouloir faire un scan.
+        self.tabs.currentChanged.connect(self._onglet_change)
         # Onglets de RÉSULTATS masqués tant qu'aucun calcul n'a abouti : à l'ouverture on ne doit voir que la
         # configuration. Ils revenaient sinon vides, et on y cherchait des boutons qui ne servaient à rien.
         # « Scan » n'est PAS un onglet de résultat : c'est là qu'on choisit les deux atomes, la distance et
@@ -1498,6 +1518,12 @@ class CalcPanel(QWidget):
 
     #: Les widgets des onglets de RÉSULTAT, dans l'ordre où ils sont ajoutés. On garde les widgets
     #: et non leurs index : un onglet inséré ou retiré décale les index, pas les widgets.
+    #:
+    #: DÉCLARÉE ICI POUR EXISTER TOUJOURS, MAIS REMPLACÉE PAR INSTANCE dans `__init__`. Une liste
+    #: posée au niveau de la classe est UNIQUE et partagée par tous les panneaux : chacun y ajoutait
+    #: ses onglets, si bien qu'après la fermeture du premier panneau elle contenait encore ses
+    #: widgets détruits. Le panneau suivant demandait alors l'index d'un objet C++ disparu, et Qt
+    #: levait « Internal C++ object already deleted » au beau milieu de sa construction.
     _tabs_resultat: list = []
     _esp_shown = False
     _fukui_shown = False
@@ -1547,6 +1573,80 @@ class CalcPanel(QWidget):
             return
         self.logbox.appendPlainText(_tr("Graphe du scan écrit : %s (%d × %d, 600 dpi)")
                                     % (dest, img.width(), img.height()))
+
+    def _demander_produit(self, n_atomes: int):
+        """Demande la géométrie du produit pour une bande élastique. None si on renonce."""
+        chemin, _f = QFileDialog.getOpenFileName(
+            self, _tr("Géométrie du produit (fin de la réaction)"), "",
+            _tr("Molécules (*.xyz *.mol *.sdf *.pdb)"))
+        if not chemin:
+            return None
+        try:
+            from lilian.chem import rdkit_bridge as _rb
+            m = _rb.read_molecule(Path(chemin))
+        except Exception as e:
+            QMessageBox.warning(self, "NEB", _tr("Le produit n'a pas pu être lu :\n%s") % e)
+            return None
+        if len(m.atoms) != int(n_atomes):
+            # Une bande relie DEUX ÉTATS DU MÊME SYSTÈME : un produit qui n'a pas les mêmes atomes
+            # décrit une autre molécule, et l'interpolation n'aurait aucun sens.
+            QMessageBox.warning(self, "NEB", _tr(
+                "Le produit a %d atomes, le réactif %d : une bande élastique relie deux états du "
+                "MÊME système, dans le même ordre d'atomes.") % (len(m.atoms), int(n_atomes)))
+            return None
+        import numpy as _np
+        return _np.array([[a.x, a.y, a.z] for a in m.atoms], float)
+
+    def _scan_xyz(self):
+        """Écrit la suite des géométries du scan en XYZ multi-images."""
+        frames = list(getattr(self, "scan_frames", []) or [])
+        if not frames:
+            QMessageBox.information(self, "Scan", _tr("Lance d'abord un scan."))
+            return
+        m = self.get_mol() if callable(getattr(self, "get_mol", None)) else None
+        els = [a.el for a in m.atoms] if m is not None else []
+        if len(els) != len(frames[0]):
+            # La molécule affichée a changé depuis le calcul : on ne peut plus nommer les atomes,
+            # et un XYZ aux mauvais éléments serait pire qu'aucun fichier.
+            QMessageBox.warning(self, "Scan", _tr(
+                "La molécule affichée ne correspond plus au scan (%d atomes contre %d) : "
+                "rouvre le résultat du scan avant d'enregistrer sa trajectoire.")
+                % (len(els), len(frames[0])))
+            return
+        dest, _f = QFileDialog.getSaveFileName(self, _tr("Trajectoire du scan"), "scan_trj.xyz",
+                                               _tr("Trajectoire XYZ (*.xyz)"))
+        if not dest:
+            return
+        try:
+            Path(dest).write_text(self._texte_trajectoire(els, frames), encoding="utf-8")
+        except Exception as e:
+            QMessageBox.warning(self, "Scan", _tr("Le fichier n'a pas pu être écrit :\n%s") % e)
+            return
+        self.logbox.appendPlainText(_tr("Trajectoire du scan écrite : %s (%d images)")
+                                    % (dest, len(frames)))
+
+    def _texte_trajectoire(self, els, frames) -> str:
+        """XYZ multi-images : un bloc par image, en ångströms.
+
+        Même disposition que les trajectoires des moteurs courants — nombre d'atomes, ligne de
+        commentaire, puis les atomes — pour qu'un visualiseur l'ouvre sans rien convertir.
+        """
+        d = list(getattr(self.scan_plot, "d", []) or [])
+        e = list(getattr(self.scan_plot, "e", []) or [])
+        out = []
+        for k, fr in enumerate(frames):
+            out.append("%d" % len(els))
+            bout = []
+            if k < len(d):
+                bout.append("d %.4f A" % float(d[k]))
+            if k < len(e):
+                bout.append("E %+.4f kJ/mol" % float(e[k]))
+            out.append("Lilian scan image %d/%d%s"
+                       % (k + 1, len(frames), (" — " + ", ".join(bout)) if bout else ""))
+            for el, xyz in zip(els, fr):
+                out.append("  %-2s %14.6f %14.6f %14.6f"
+                           % (el, float(xyz[0]), float(xyz[1]), float(xyz[2])))
+        return "\n".join(out) + "\n"
 
     def restore(self, record: dict) -> str:
         """Rouvre un résultat déjà calculé à partir de son dossier de travail.
@@ -2300,7 +2400,22 @@ class CalcPanel(QWidget):
                                                              if hasattr(self, "esp_grid") else 64)),
                 "optts": lambda c: tasks.xtb_optts(c, s),
                 "optts_freq": lambda c: tasks.xtb_optts(c, s, verifier=True),
+                # Chemins de réaction : la bande élastique part du couple réactif/produit, l'IRC
+                # d'un col déjà trouvé. Les deux rendent leur résultat sous la forme d'un scan.
+                "neb": lambda c: tasks.xtb_neb(c, s, produit_neb, n_images=int(n_img_neb)),
+                "irc": lambda c: tasks.xtb_irc(c, s, direction="both"),
             }
+            # LE PRODUIT EST DEMANDÉ AVANT DE LANCER, pas pendant.
+            #
+            # Une bande élastique sans produit n'a pas de sens, et s'en apercevoir après coup
+            # gâcherait le calcul. On le demande donc ici, et on renonce proprement s'il manque.
+            produit_neb, n_img_neb = None, 11
+            if self.task == "neb":
+                produit_neb = self._demander_produit(len(els))
+                if produit_neb is None:
+                    return
+                n_img_neb = int(getattr(self, "neb_images", None).value()
+                                if hasattr(self, "neb_images") else 11)
             fn = table.get(self.task)
             if fn is None:
                 QMessageBox.information(
@@ -2323,6 +2438,31 @@ class CalcPanel(QWidget):
     #: configuration du scan choisie dans la fenêtre « Type de scan… »
     scan_cfg: dict = {"mode": "simple"}
 
+    def _replier_journal(self):
+        """Replie la console une fois le scan fini, pour laisser la place à la courbe.
+
+        Pendant le calcul, le journal est ce qu'on regarde. Une fois fini, c'est la courbe — et le
+        journal lui prenait le tiers de la hauteur pour afficher des lignes déjà lues. Il n'est pas
+        perdu : la poignée le ramène d'un geste, et rien n'y est effacé.
+        """
+        s = getattr(self, "split", None)
+        if s is None or s.count() < 3:
+            return
+        tailles = s.sizes()
+        if tailles[2] <= 0:
+            return                               # déjà replié : on ne touche à rien
+        self._journal_avant = list(tailles)
+        h = sum(tailles)
+        s.setSizes([tailles[0], h - tailles[0], 0])
+
+    def _deplier_journal(self):
+        """Ramène la console à la hauteur qu'elle avait avant le repli."""
+        s = getattr(self, "split", None)
+        avant = getattr(self, "_journal_avant", None)
+        if s is None or not avant or s.count() < 3:
+            return
+        s.setSizes(avant)
+
     def _show_scan_config(self, on: bool, en_cours: bool = True):
         """Replie ou déplie les réglages du scan (type, distances, images).
 
@@ -2336,6 +2476,8 @@ class CalcPanel(QWidget):
         une fois le calcul fini — se retrouvait à l'étroit ou hors champ. Le journal n'est pas perdu
         pour autant : celui du bas garde tout, et « Modifier la configuration » ramène la zone.
         """
+        if on:
+            self._deplier_journal()              # on prépare un calcul : le journal reprend sa place
         if hasattr(self, "scan_run"):
             self.scan_run.setVisible((not on) and bool(en_cours))
         # LE JOURNAL DU BAS SE REPLIE PENDANT ET APRÈS LE SCAN.
@@ -2473,6 +2615,37 @@ class CalcPanel(QWidget):
         self.scan_cfg = dict(self.scan_cfg or {}, mode=getattr(self, "scan_mode", "simple"))
         self.begin_scan_pick(two_pairs=(self.scan_mode in ("grid", "seq")))
 
+    def _onglet_change(self, index: int):
+        """Amorce la désignation des atomes quand on vient sur l'onglet Scan.
+
+        UN SIGNAL SURVIT AU PANNEAU QU'IL CONCERNE. `currentChanged` se déclenche encore pendant la
+        destruction d'un panneau, et tout ce qu'on y touche peut déjà avoir disparu côté C++ : Qt
+        lève alors « Internal C++ object already deleted » depuis l'intérieur du signal, ce qui fait
+        tomber ce que l'application était en train de faire par ailleurs. On ne fait donc rien d'un
+        panneau en train de disparaître.
+        """
+        try:
+            if index < 0 or index != self.SCAN_TAB:
+                return
+        except RuntimeError:
+            return
+        # GARDE DE RÉENTRANCE.
+        #
+        # `begin_scan_pick` bascule elle-même sur l'onglet, ce qui rappelle ce gestionnaire AVANT
+        # qu'elle ait posé son drapeau : il relançait donc la désignation en mode un seul couple, et
+        # un scan à deux coordonnées perdait son couple rouge en chemin.
+        if getattr(self, "_scan_en_amorce", False) or getattr(self, "_scan_picking", False):
+            return                       # déjà en cours : on ne réinitialise pas le choix en cours
+        try:
+            m = self.get_mol() if callable(getattr(self, "get_mol", None)) else None
+            if m is None or not m.atoms:
+                self.scan_info.setText(
+                    _tr("Dessine d'abord une molécule, puis reviens sur cet onglet."))
+                return
+            self.begin_scan_pick(two_pairs=False)
+        except RuntimeError:
+            return
+
     def begin_scan_pick(self, two_pairs: bool = False):
         """Demande explicitement de désigner les atomes du scan.
 
@@ -2480,6 +2653,7 @@ class CalcPanel(QWidget):
         s'affiche en direct, comme sur mobile. Le bouton de lancement ne s'active qu'une fois les deux atomes
         choisis — on ne peut donc plus lancer un scan « sur rien » et tomber sur un message d'erreur.
         """
+        self._scan_en_amorce = True
         view = self.get_view()
         view.measure_ids = []
         view.measure_ids2 = []
@@ -2503,6 +2677,7 @@ class CalcPanel(QWidget):
                                    "varier. Ils se cerclent de bleu et la distance actuelle s'affiche ici.")
         self.scan_info.setTextFormat(Qt.RichText)
         self._scan_timer.start(200)
+        self._scan_en_amorce = False
         self._refresh_scan_pick()
 
     def cancel_scan_pick(self):
@@ -3039,6 +3214,7 @@ class CalcPanel(QWidget):
             self.pes_data = res
             self.pes2d.set_data(res["axis1"], res["axis2"], res["energies"])
             self.pes3d.set_data(res["axis1"], res["axis2"], res["energies"])
+            self._replier_journal()
             self.pes_box.setVisible(True)
             self.scan_plot.setVisible(False)
             self.b_csv.setEnabled(True)
@@ -3078,6 +3254,7 @@ class CalcPanel(QWidget):
                 self.logbox.appendPlainText(_tr("\nÀ SAVOIR : ") + note)
             self.scan_plot.set_data(res["dists"], e, res.get("n_imag"), res.get("legs"), leg_labels)
             self._show_scan_config(False, en_cours=False)
+            self._replier_journal()
             self.scan_slider.setRange(0, len(self.scan_frames) - 1)
             self.scan_smooth = self._interpolate(self.scan_frames, 4)
             d0, d1 = res["dists"][0], res["dists"][-1]

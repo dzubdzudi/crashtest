@@ -23,6 +23,80 @@ from typing import Dict
 
 #: Dock QTAIM/MM. Le panneau que l'utilisateur a signalé comme « quasiment tout en français ».
 QTAIMMM: Dict[str, str] = {
+    "Bande élastique : %s : %s": "Elastic band: %s: %s",
+    "Bande élastique : ": "Elastic band: ",
+    "IRC : %s : %s": "IRC: %s: %s",
+    "IRC : ": "IRC: ",
+    "IRC : le chemin ne porte aucune énergie": "IRC: the path carries no energy",
+
+    # ---- chemins de réaction : NEB et IRC (lot 70) ----
+    "Chemin de moindre énergie entre deux minima":
+        "Minimum-energy path between two minima",
+    "Part du réactif ET du produit, et cherche le chemin de moindre énergie qui les relie — donc le col entre eux. C'est l'outil à employer quand on connaît les deux bouts et qu'on cherche ce qu'il y a au milieu : il donne un col APPROCHÉ, à resserrer ensuite par OptTS. Le produit se choisit dans un fichier au moment du lancement. Chaque cycle coûte un gradient par image, ce que GFN2 rend abordable.":
+        "Starts from BOTH the reactant and the product and looks for the minimum-energy path between them, hence the saddle between them. Use it when you know both ends and want what lies in between: it gives an APPROXIMATE saddle, to be tightened afterwards with OptTS. The product is picked from a file when you launch. Each cycle costs one gradient per image, which GFN2 makes affordable.",
+    "Chemin de réaction intrinsèque":
+        "Intrinsic reaction coordinate",
+    "Part d'un col déjà trouvé et descend des DEUX côtés, pour voir à quels minima il mène. C'est la vérification qui compte : une fréquence imaginaire dit qu'on est sur un col, l'IRC dit sur le col de quelle réaction. La géométrie affichée doit donc être celle d'un état de transition. La hessienne de départ coûte 6N gradients.":
+        "Starts from a saddle you already have and goes down BOTH sides, to see which minima it leads to. This is the check that matters: an imaginary frequency says you are on a saddle, the IRC says on the saddle of which reaction. The geometry on screen must therefore be a transition state. The initial Hessian costs 6N gradients.",
+    "Géométrie du produit (fin de la réaction)":
+        "Product geometry (end of the reaction)",
+    "Molécules (*.xyz *.mol *.sdf *.pdb)":
+        "Molecules (*.xyz *.mol *.sdf *.pdb)",
+    "Le produit n'a pas pu être lu :\n%s":
+        "The product could not be read:\n%s",
+    "Le produit a %d atomes, le réactif %d : une bande élastique relie deux états du MÊME système, dans le même ordre d'atomes.":
+        "The product has %d atoms, the reactant %d: an elastic band connects two states of the SAME system, with the atoms in the same order.",
+    "Bande élastique : chemin de moindre énergie…":
+        "Elastic band: minimum-energy path…",
+    "Chemin de réaction intrinsèque (IRC)…":
+        "Intrinsic reaction coordinate (IRC)…",
+    "NEB : %d images, %d cycles au plus — chaque cycle coûte %d gradients":
+        "NEB: %d images, %d cycles at most — each cycle costs %d gradients",
+    "NEB : %d cycle(s) d'optimisation":
+        "NEB: %d optimisation cycle(s)",
+    "chemin de %d images, sommet à l'image %d":
+        "path of %d images, highest point at image %d",
+    "chemin de %d images":
+        "path of %d images",
+    "la bande n'a produit aucune image":
+        "the band produced no image",
+    "Le sommet de la bande est l'image %d : c'est le col approché.":
+        "The highest point of the band is image %d: that is the approximate saddle.",
+    "Le col est à l'image %d ; les deux bouts sont les minima qu'il relie.":
+        "The saddle is at image %d; the two ends are the minima it connects.",
+    "Rappel : la bande donne un col APPROCHÉ. Passe-le en OptTS pour le resserrer, puis vérifie-le par ses fréquences.":
+        "Reminder: the band gives an APPROXIMATE saddle. Run it through OptTS to tighten it, then check it with its frequencies.",
+    "le réactif et le produit n'ont pas le même nombre d'atomes : %d et %d":
+        "the reactant and the product do not have the same number of atoms: %d and %d",
+
+    # ---- exports du scan (lot 70) ----
+    "Enregistrer la trajectoire (.xyz)": "Save the trajectory (.xyz)",
+    "Les géométries de toutes les images à la suite, au format XYZ multi-images : "
+    "la ligne de commentaire de chaque image porte la distance et l'énergie relative.":
+        "The geometries of every frame one after another, as a multi-frame XYZ file: each frame's "
+        "comment line carries the distance and the relative energy.",
+    "Trajectoire du scan": "Scan trajectory",
+    "Trajectoire XYZ (*.xyz)": "XYZ trajectory (*.xyz)",
+    "Lance d'abord un scan.": "Run a scan first.",
+    "Trajectoire du scan écrite : %s (%d images)": "Scan trajectory written: %s (%d frames)",
+    "La molécule affichée ne correspond plus au scan (%d atomes contre %d) : "
+    "rouvre le résultat du scan avant d'enregistrer sa trajectoire.":
+        "The molecule on screen no longer matches the scan (%d atoms against %d): reopen the scan "
+        "result before saving its trajectory.",
+    "Le fichier n'a pas pu être écrit :\n%s": "The file could not be written:\n%s",
+
+    # ---- onglets du panneau de calcul (lot 70) ----
+    "Résultats": "Results",
+    "Orbitales": "Orbitals",
+    "Charges / Fukui": "Charges / Fukui",
+    "Fukui 3D": "Fukui 3D",
+    "Scan": "Scan",
+    "Dessine d'abord une molécule, puis reviens sur cet onglet.":
+        "Draw a molecule first, then come back to this tab.",
+
+    "Le dessin enregistré n'a pas pu être relu : %s":
+        "The saved drawing could not be read back: %s",
+
     # ---- libellés d'un intervalle (lot 69) ----
     "De": "From",
     "À": "To",

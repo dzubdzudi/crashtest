@@ -10,6 +10,23 @@ Ces messages arrivent dans l'interface par `on_log`, qui les traduit à l'affich
 """
 
 MOTEURS = {
+    # ---- recherche du ligand pour MM-GBSA (lot 70) ----
+    "ligand lu depuis le %s": "ligand read from the %s",
+    "réglages": "settings",
+    "dossier de travail": "working folder",
+    "ligand déduit de la structure : %s (charge totale %+d, %d atomes) — AUCUN fichier de ligand "
+    "n'a été fourni, la chimie est donc supposée":
+        "ligand inferred from the structure: %s (total charge %+d, %d atoms) — NO ligand file was "
+        "supplied, so the chemistry is an assumption",
+    "ligand : aucune charge totale essayée (%s) ne donne de molécule cohérente":
+        "ligand: none of the total charges tried (%s) gives a consistent molecule",
+    "ligand : déduction depuis la structure impossible (%s)":
+        "ligand: cannot be inferred from the structure (%s)",
+    "le ligand n'a pas pu être recopié dans le dossier de travail (%s)":
+        "the ligand could not be copied into the working folder (%s)",
+    "MM-GBSA : molécule du ligand indisponible (%s) ; on tentera sans.":
+        "MM-GBSA: ligand molecule unavailable (%s); we will try without it.",
+
     # ---- multiplicité de spin, gabarits (lot 69) ----
     "%d électron(s) célibataire(s) dessiné(s) : multiplicité %d":
         "%d unpaired electron(s) drawn: multiplicity %d",
