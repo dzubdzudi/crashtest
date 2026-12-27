@@ -370,7 +370,13 @@ class LAnalyseMesureCeQuElleAnnonce(unittest.TestCase):
         self.assertEqual(appels, 1, "l'analyse doit avoir UN seul point de passage, pas %d" % appels)
         d = src.index("def analyser(tag, topology):")
         passage = src[d:src.index("\ndef ", d + 1)]
-        self.assertIn("dt_ps=pas_entre_images()", passage)
+        # Le pas ne vient plus des réglages mais de la trajectoire : les réglages pouvaient
+        # annoncer 1 ps quand les rapporteurs en avaient écrit 10, et l'axe affichait alors le
+        # dixième de la durée. On exige ici que `dt_ps` soit transmis ; que la valeur transmise
+        # soit bien celle mesurée est vérifié sur le comportement dans
+        # test_lot75.AxeDuTemps.test_analyser_emploie_le_pas_mesure_et_non_celui_des_reglages.
+        self.assertIn("dt_ps=", passage)
+        self.assertIn("pas_mesure(", passage)
         for cle in ("skip_ns", "contact_nm", "hbond_occ"):
             self.assertIn(cle, passage, "le point de passage doit transmettre %s" % cle)
         self.assertGreaterEqual(src.count("analyser(") - 1, 2,
