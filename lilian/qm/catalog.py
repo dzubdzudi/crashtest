@@ -259,6 +259,19 @@ KEYWORDS: List[Keyword] = [
 KEYWORD_BY_KEY: Dict[str, Keyword] = {k.key: k for k in KEYWORDS}
 
 #: mots-clés qui, à eux seuls, désignent une tâche du moteur
+# ---------------------------------------------------------------- mots-clés retirés de l'interface
+#
+# OptTS et IRC SONT REPORTÉS, PAS SUPPRIMÉS.
+#
+# Leur moteur fonctionne sur banc d'essai, mais aucune recherche d'état de transition n'a encore
+# abouti sur une installation réelle : chaque cause corrigée en découvrait une autre — fenêtre
+# console, encodage, geomeTRIC absent, SCF non convergée, diagonalisation en échec, mémoire. Tant
+# que cette suite n'est pas close, proposer le bouton revient à promettre un calcul qui échoue.
+#
+# Le code reste en place et testé, car NEB emprunte exactement le même chemin d'exécution : seule
+# l'entrée dans l'interface disparaît. Vider cet ensemble les fait revenir, sans autre changement.
+CACHES_INTERFACE = ("optts", "irc")
+
 TASK_KEYWORDS = ("sp", "opt", "optts")
 
 

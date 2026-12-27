@@ -316,6 +316,95 @@ INSPIRED: List[Tuple[str, str]] = [
 # ----------------------------------------------------------------------------- journal des versions
 CHANGELOG: List[Release] = [
     Release(
+        "0.68.0", "2026-12-27",
+        "La vue cesse de montrer autre chose que ce qu'on manipule, le NEB enregistre ce qu'on y "
+        "dessine, et OptTS et IRC attendent la V2",
+        fixed=[
+            "<b>Après un scan, la vue 3D montrait les images du chemin pendant que la molécule "
+            "gardait l'ancienne géométrie.</b> Tout ce qui s'appuyait sur elle travaillait donc "
+            "sur une structure différente de celle qu'on avait sous les yeux : une optimisation "
+            "MMFF94 annonçait « déjà au minimum, rien n'a bougé » sur un hydrogène manifestement "
+            "tiré, et la règle ne mesurait rien là où on cliquait, puisque les atomes étaient "
+            "dessinés ailleurs. Deux symptômes sans rapport apparent, une seule faute. L'image "
+            "affichée devient maintenant la molécule dès qu'on prend un outil qui la touche — si "
+            "l'on édite en regardant l'image 17, c'est l'image 17 qu'on édite — tandis que la "
+            "navigation, elle, ne modifie rien.",
+            "<b>Le volet NEB n'enregistrait pas ce qu'on y dessinait.</b> Seuls « Reprendre le "
+            "dessin » et « Fichier… » renseignaient une extrémité : une structure dessinée à la "
+            "main dans le volet n'existait pour personne, le panneau se croyait vide et réclamait "
+            "en rouge de remplir les deux bouts, alors que les deux molécules étaient à l'écran. "
+            "En ajoutant les outils d'édition à ces vues, leur retour avait été oublié.",
+            "<b>Ouvrir le NEB ouvrait aussi une configuration quantique</b> — fonctionnelle "
+            "B3LYP, base def2-SVP — dont la fenêtre NEB ne se sert pas, puisqu'elle a son propre "
+            "choix de niveau.",
+            "<b>L'onglet Scan redemandait la fonctionnelle et la base</b>, déjà choisies en haut "
+            "du panneau et tenues synchronisées : la rangée n'ajoutait rien et donnait à croire "
+            "qu'un scan se règle à part.",
+            "<b>Une carte ESP calculée avec optimisation ne verrouillait pas la géométrie.</b> La "
+            "règle énumérait des types de calcul et oubliait les combinaisons non prévues ; elle "
+            "tient maintenant à ce que le calcul a produit, et non à son nom.",
+            "<b>La complétion automatique des hydrogènes ignorait un hydrogène seul</b>, ce qui "
+            "rendait le dihydrogène impossible à obtenir. Un H lié reste écarté, sa valence étant "
+            "déjà satisfaite ; un H isolé est désormais complété.",
+            "<b>Un résidu de calcul partait dans la livraison</b> : le fichier caché "
+            "« .tsClimb.xyz », écrit à la racine par un essai de bande élastique, ainsi qu'une "
+            "note de travail qui n'avait plus lieu d'être.",
+        ],
+        added=[
+            "<b>Raccourcis chiffrés pour les outils</b>, en 2D comme en 3D, avec le numéro peint "
+            "dans le coin de chaque bouton. La rangée des chiffres d'un clavier français est "
+            "acceptée telle quelle — « &amp; é \" ' » autant que « 1 2 3 4 » — sans avoir à tenir "
+            "la touche majuscule.",
+            "<b>Réglage de la vitesse d'animation d'un scan</b>, de quatre fois plus lent à quatre "
+            "fois plus rapide, modifiable pendant la lecture : franchir un sommet durait un "
+            "dixième de seconde.",
+            "<b>Avertissement sur une distance de scan hors de portée</b> des deux atomes "
+            "choisis : en deçà de 70 % de leur liaison normale, l'énergie monte à des milliers de "
+            "kcal/mol ou la contrainte cède. Rien n'est interdit, mais on sait ce qu'on demande.",
+        ],
+        changed=[
+            "<b>OptTS et IRC sont retirés de l'interface et reportés.</b> Leur moteur fonctionne "
+            "sur banc d'essai mais aucune recherche d'état de transition n'a encore abouti sur "
+            "une installation réelle. Le code reste en place et testé — la bande élastique "
+            "emprunte exactement le même chemin —, seule l'entrée dans l'interface disparaît.",
+        ],
+    ),
+    Release(
+        "0.67.0", "2026-12-27",
+        "Le ligand est ramené dans sa boîte avant MM-GBSA, les textes déjà formatés sont enfin "
+        "traduits, et une contrainte qui cède le dit",
+        fixed=[
+            "<b>MM-GBSA rendait une énergie d'interaction nulle parce que le ligand avait "
+            "traversé la boîte périodique.</b> Une dynamique périodique laisse les molécules "
+            "sortir d'un côté et rentrer de l'autre : les coordonnées enregistrées plaçaient le "
+            "ligand à plusieurs nanomètres de son site, alors qu'il n'avait pas quitté la poche. "
+            "Le RMSD n'en montrait rien, étant mesuré après superposition. MM-GBSA travaillant en "
+            "solvant implicite, sans périodicité, il lisait ces coordonnées telles quelles : le "
+            "complexe valait exactement la somme de ses parties, d'où un ΔE de 0,009 kcal/mol. Le "
+            "ligand est désormais ramené dans l'image la plus proche de la protéine avant tout "
+            "découpage, d'un bloc, sans que sa géométrie interne bouge.",
+            "<b>Du français subsistait dans l'interface anglaise, et le filet ne l'attrapait "
+            "pas.</b> La cause est unique : un gabarit formaté avant d'être traduit — « %d "
+            "images » une fois rempli — ne correspond plus à aucune entrée de table, et beaucoup "
+            "de ces textes ne passent jamais par un widget, donc le balayage ne les voyait pas "
+            "non plus. Le code en contenait 267. Plutôt que de corriger chaque site, la couche de "
+            "traduction reconnaît maintenant un texte déjà rempli en remontant à son gabarit, et "
+            "y replace les valeurs mesurées : 239 messages ont été réparés d'un coup, sans "
+            "toucher à leur site d'appel, et les messages écrits à l'avenir le seront aussi.",
+            "<b>L'axe du temps dépendait encore d'un fichier et d'un nom.</b> Le pas se mesurait "
+            "en rouvrant la trajectoire par son nom et sa topologie : trois façons de retomber en "
+            "silence sur la valeur fausse. Il se déduit maintenant de la trajectoire déjà "
+            "ouverte — durée produite divisée par nombre d'images — sans rien supposer d'autre.",
+            "<b>Une distance de scan pouvait ne pas être celle demandée.</b> La contrainte est un "
+            "rappel élastique, pas une tenaille : contre la répulsion de deux atomes forcés bien "
+            "en deçà de leur liaison, elle cède — on demande 1,0 Å et la série s'arrête à 2,2 Å, "
+            "le point étant porté au graphe sous une abscisse fausse. L'écart est désormais "
+            "signalé image par image, avec les deux valeurs.",
+            "<b>La distance protéine–ligand ignorait la périodicité</b>, ce qui faisait annoncer "
+            "« ligand parti » pour un ligand resté en place.",
+        ],
+    ),
+    Release(
         "0.66.0", "2026-12-27",
         "L'axe du temps suit la trajectoire, une énergie de liaison nulle dit pourquoi elle est "
         "nulle, et une recherche d'état de transition ne meurt plus sur un seul mauvais pas",

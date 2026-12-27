@@ -719,7 +719,19 @@ def xtb_scan2d(ctx: Ctx, s: xtb.XtbSettings, pairs, targets, mode: str = "grid")
             cur, e, ok = one(cur, da, db, "s%d_%03d" % (leg, k))
             frames.append(np.array(cur))
             energies.append(e if e is not None else float("nan"))
-            dists.append(float(np.linalg.norm(cur[pa] - cur[pb])))
+            obtenue = float(np.linalg.norm(cur[pa] - cur[pb]))
+            # LA DISTANCE OBTENUE N'EST PAS TOUJOURS CELLE DEMANDÉE, ET IL FAUT LE DIRE.
+            #
+            # La contrainte est un rappel harmonique, pas une tenaille : elle tire vers la valeur
+            # visée sans la garantir. Contre la répulsion de deux atomes qu'on force à se
+            # rapprocher bien en deçà de leur liaison, elle cède — on demande 1,0 Å et la série
+            # s'arrête à 2,2 Å. Le point est alors porté au graphe sous une abscisse qui n'est pas
+            # celle qu'on croit lire, ce qui fausse tout le profil en silence.
+            vise = float(d)
+            if abs(obtenue - vise) > 0.05:
+                ctx.log(_tr("Image %d : distance demandée %.3f Å, obtenue %.3f Å — la contrainte "
+                            "n'a pas tenu contre la répulsion.") % (k + 1, vise, obtenue))
+            dists.append(obtenue)
             legs.append(leg)
             nconv += 1 if ok else 0
             done += 1

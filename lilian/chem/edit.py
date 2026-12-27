@@ -131,7 +131,21 @@ def adjust_hydrogens(m: Molecule, atoms: Optional[Sequence[Atom]] = None) -> Lis
     """Retire les H en trop et ajoute les H manquants. Renvoie les nouveaux atomes H."""
     if m.no_h or not getattr(m, "auto_h", True):
         return []
-    targets = [a for a in (atoms if atoms is not None else list(m.atoms)) if a.el != "H" and a in m.atoms]
+    # UN HYDROGÈNE ISOLÉ EST UNE CIBLE, UN HYDROGÈNE LIÉ N'EN EST PAS UNE.
+    #
+    # Les H étaient tous écartés, ce qui est juste tant qu'ils sont accrochés à quelque chose :
+    # leur valence est déjà satisfaite par cette liaison, et les compléter n'aurait pas de sens.
+    # Mais un H posé seul n'a aucune liaison et une valence libre : c'est le dihydrogène qu'on est
+    # en train de dessiner. L'écarter rendait H₂ impossible à obtenir par la complétion, alors que
+    # c'est la molécule la plus simple qui soit.
+    def _a_completer(a):
+        if a not in m.atoms:
+            return False
+        if a.el != "H":
+            return True
+        return not m.neighbors(m.atoms.index(a))
+
+    targets = [a for a in (atoms if atoms is not None else list(m.atoms)) if _a_completer(a)]
     # 1) excès
     dead = []
     for a in targets:

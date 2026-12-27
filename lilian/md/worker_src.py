@@ -1453,6 +1453,7 @@ def analyser(tag, topology):
                               skip_ns=float(S.get("skip_ns", 0.0) or 0.0),
                               view_frames=int(S.get("view_frames", 100) or 100),
                               dt_ps=(reel or pas),
+                              duree_ns=float(S.get("production_ns", 0.0) or 0.0),
                               ligand_resnames=tuple(S.get("ligand_resnames")
                                                     or ("LIG", "UNL", "UNK")))
 
@@ -1479,6 +1480,7 @@ def pas_mesure(tag, defaut=0.0):
 
 
 def analyse_trajectory(tag, topology, contact_nm=0.4, hbond_occ=0.1, skip_ns=0.0, view_frames=100,
+                       duree_ns=0.0,
                        dt_ps=0.0, ligand_resnames=("LIG", "UNL", "UNK")):
     """RMSD, RMSF et rayon de giration à partir de la trajectoire, avec MDTraj si disponible.
 
@@ -1501,8 +1503,18 @@ def analyse_trajectory(tag, topology, contact_nm=0.4, hbond_occ=0.1, skip_ns=0.0
         # pas — c'est-à-dire une picoseconde par image quelle que soit la simulation. Une
         # production d'une nanoseconde écrite toutes les dix picosecondes donnait cent images,
         # donc un axe allant de 0 à 0,1 ns : le dixième de ce qui avait vraiment tourné.
-        pas_ps = float(dt_ps) if dt_ps and dt_ps > 0 else (
-            float(t.time[1] - t.time[0]) if len(t.time) > 1 else 0.0)
+        # LE PAS SE DÉDUIT D'ABORD DE LA TRAJECTOIRE OUVERTE ICI.
+        #
+        # La mesure faite en amont dépendait du nom du fichier, de la présence de « system.pdb » et
+        # d'une clé de réglage : trois façons de retomber silencieusement sur la valeur fausse. Or
+        # la trajectoire est déjà ouverte à cet instant, et son nombre d'images est un fait. Divisé
+        # par la durée produite, il donne le pas sans rien supposer d'autre.
+        pas_ps = 0.0
+        if duree_ns and duree_ns > 0 and t.n_frames > 0:
+            pas_ps = float(duree_ns) * 1000.0 / float(t.n_frames)
+        if pas_ps <= 0:
+            pas_ps = float(dt_ps) if dt_ps and dt_ps > 0 else (
+                float(t.time[1] - t.time[0]) if len(t.time) > 1 else 0.0)
         n_skip = 0
         # Le début de trajectoire demandé est écarté AVANT toute mesure.
         if skip_ns > 0 and t.n_frames > 2:
@@ -1636,6 +1648,18 @@ def mmgbsa(topology, S, max_frames=50):
     log("MM-GBSA : %d images retenues (1 sur %d)" % (sub.n_frames, step))
     sub.save_pdb("mmgbsa_complex.pdb")
     n_prot = len(sel_prot)
+    # LE LIGAND EST RAMENÉ DANS L'IMAGE PÉRIODIQUE LA PLUS PROCHE DE LA PROTÉINE.
+    #
+    # Une dynamique en boîte périodique laisse les molécules sortir d'un côté et rentrer de
+    # l'autre : les coordonnées enregistrées peuvent placer le ligand à l'opposé de la boîte, à
+    # plusieurs nanomètres de son site, alors qu'il n'a pas bougé de la poche. Le RMSD n'en montre
+    # rien, car il est mesuré après superposition.
+    #
+    # MM-GBSA travaille en solvant implicite, sans conditions périodiques : il lit les coordonnées
+    # telles quelles. Un ligand ainsi dépaysé n'interagit avec rien, le complexe vaut exactement la
+    # somme de ses parties, et l'énergie d'interaction ressort nulle — c'est l'origine du ΔE à
+    # 0,009 kcal/mol, et de la contradiction entre « ligand à 3,43 nm » et un RMSD de 0,96 Å.
+    sub = _recentrer_ligand(sub, int(n_prot))
 
     # LE LIGAND A BESOIN DE SES PARAMÈTRES ICI AUSSI.
     #
@@ -1780,6 +1804,39 @@ def mmgbsa(topology, S, max_frames=50):
     return out
 
 
+def _recentrer_ligand(sub, n_prot):
+    """Translate le ligand d'un nombre entier de vecteurs de boîte pour le rapprocher du site.
+
+    Le ligand est déplacé d'un bloc, donc sa géométrie interne est intacte ; seule change l'image
+    périodique choisie, qui n'a aucune signification physique. Sans boîte enregistrée, il n'y a
+    rien à corriger et la trajectoire est rendue telle quelle.
+    """
+    try:
+        if sub.unitcell_lengths is None or n_prot <= 0 or sub.n_atoms <= n_prot:
+            return sub
+        xyz = np.array(sub.xyz)
+        boites = np.asarray(sub.unitcell_lengths, float)
+        bouges = 0
+        for k in range(sub.n_frames):
+            boite = boites[k]
+            if not np.all(np.isfinite(boite)) or np.any(boite <= 0):
+                continue
+            c_prot = xyz[k, :n_prot].mean(axis=0)
+            c_lig = xyz[k, n_prot:].mean(axis=0)
+            saut = np.round((c_lig - c_prot) / boite) * boite
+            if np.any(saut != 0):
+                xyz[k, n_prot:] -= saut
+                bouges += 1
+        if bouges:
+            log("MM-GBSA : ligand ramené dans l'image la plus proche de la protéine sur %d image(s) "
+                "— il avait traversé la boîte périodique." % bouges)
+        sub.xyz = xyz
+        return sub
+    except Exception as exc:
+        log("MM-GBSA : recentrage périodique impossible (%s) — calcul poursuivi tel quel." % exc)
+        return sub
+
+
 def _distance_minimale(sub, n_prot):
     """Plus courte distance protéine–ligand (nm) sur les images retenues, ou None."""
     try:
@@ -1791,7 +1848,8 @@ def _distance_minimale(sub, n_prot):
         if len(paires) == 0:
             return None
         import mdtraj as md
-        return float(md.compute_distances(sub, paires, periodic=False).min())
+        periodique = sub.unitcell_lengths is not None
+        return float(md.compute_distances(sub, paires, periodic=periodique).min())
     except Exception:
         return None
 
