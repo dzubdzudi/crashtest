@@ -394,7 +394,8 @@ class MmgbsaCompteJuste(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.esp = charger(["resume_mmgbsa"])
+        # `resume_mmgbsa` appelle désormais `_entropie_interaction` : les deux voyagent ensemble.
+        cls.esp = charger(["_entropie_interaction", "resume_mmgbsa"])
 
     def test_la_difference_et_sa_dispersion(self):
         import numpy as np

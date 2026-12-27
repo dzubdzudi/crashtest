@@ -94,12 +94,12 @@ class LeMmGbsaFigureAuRapport(unittest.TestCase):
 
     def test_le_rapport_porte_une_carte_et_une_figure_mm_gbsa(self):
         h = self._construire(self._res())
-        self.assertIn("MM-GBSA binding enthalpy", h)
-        self.assertIn("MM-GBSA binding enthalpy per frame", h)
+        self.assertIn("MM-GBSA", h)
+        self.assertIn("MM-GBSA ΔE per frame", h)
 
     def test_sans_mm_gbsa_le_rapport_ne_ment_pas(self):
         h = self._construire(self._res(avec_gb=False))
-        self.assertNotIn("MM-GBSA binding enthalpy per frame", h)
+        self.assertNotIn("MM-GBSA ΔE per frame", h)
 
     def test_le_rmsd_de_la_proteine_a_sa_propre_figure(self):
         h = self._construire(self._res())

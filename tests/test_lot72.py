@@ -329,8 +329,11 @@ class LeNebVitDansSaPropreFenetre(unittest.TestCase):
         for vue in (f.panneau.depart.vue, f.panneau.arrivee.vue):
             self.assertGreater(vue.height(), 380, "les vues 3D doivent être grandes")
             self.assertGreater(vue.width(), 380)
-        self.assertFalse(f.panneau.depart.vue.bar.isVisibleTo(f),
-                         "la barre d'outils de la vue encombrerait la place qu'on vient de donner")
+        # LA BARRE EST REVENUE, à la demande de l'utilisateur : sans elle, on ne pouvait rien
+        # corriger de ce que les deux vues montrent. C'est la sphère armillaire qui est partie.
+        self.assertTrue(f.panneau.depart.vue.bar.isVisibleTo(f),
+                        "sans outils on ne peut rien éditer dans les deux vues")
+        self.assertFalse(f.panneau.depart.vue.gizmo.visible())
 
 
 class LaConfigurationDuScanRevient(unittest.TestCase):
