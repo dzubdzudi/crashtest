@@ -23,6 +23,18 @@ from typing import Dict
 
 #: Dock QTAIM/MM. Le panneau que l'utilisateur a signalé comme « quasiment tout en français ».
 QTAIMMM: Dict[str, str] = {
+    '×4 ralenti': '4x slower',
+    '×2 ralenti': '2x slower',
+    'normal': 'normal',
+    '×2 rapide': '2x faster',
+    '×4 rapide': '4x faster',
+    "Vitesse de l'animation. N'influence que l'affichage.": 'Animation speed. Affects display only.',
+
+    '%.2f Å est très en deçà de la liaison %s–%s habituelle (%.2f Å) : attends-toi à des énergies de plusieurs milliers de kcal/mol, ou à une contrainte qui cède et une distance obtenue différente.':
+        '%.2f Å is far below the usual %s–%s bond (%.2f Å): expect energies of several thousand kcal/mol, or a restraint that gives way and an obtained distance that differs.',
+    '%.2f Å est très au-delà de la liaison %s–%s habituelle (%.2f Å) : les deux fragments seront dissociés sur une bonne partie du profil.':
+        '%.2f Å is far beyond the usual %s–%s bond (%.2f Å): the two fragments will be dissociated over much of the profile.',
+
     'Click the TWO atoms whose distance you want to scan, in the 3D view.':
         'Click the TWO atoms whose distance you want to scan, in the 3D view.',
     'ns skipped':

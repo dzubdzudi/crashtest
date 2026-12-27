@@ -59,7 +59,16 @@ class _Vue(QGroupBox):
         super().__init__(titre)
         self.setStyleSheet("QGroupBox{font-weight:600;color:%s;}" % couleur)
         self._prendre = prendre
-        self.mol: Optional[Molecule] = None
+        self._source = ""
+        # LA VUE A TOUJOURS UNE MOLÉCULE, MÊME VIDE.
+        #
+        # Sans cela, dessiner dans ce volet n'avait nulle part où aller : seuls « Reprendre le
+        # dessin » et « Fichier… » renseignaient la structure, si bien qu'une extrémité dessinée
+        # ici à la main n'était jamais enregistrée. Le panneau se croyait vide, réclamait en rouge
+        # de remplir les deux bouts, et refusait de lancer — alors que les deux molécules étaient
+        # sous les yeux. En ajoutant les outils d'édition à ces vues, j'avais oublié de brancher
+        # leur retour.
+        self.mol: Optional[Molecule] = Molecule()
         v = QVBoxLayout(self)
         v.setContentsMargins(6, 6, 6, 6)
         v.setSpacing(4)
@@ -98,6 +107,34 @@ class _Vue(QGroupBox):
         v.addLayout(h)
         self.b_prendre.clicked.connect(self._depuis_dessin)
         self.b_fichier.clicked.connect(self._depuis_fichier)
+        self.vue.set_molecule(self.mol)
+        self._ecouter(self.mol)
+        self._rafraichir("")
+
+    # -- suivi des modifications faites DANS cette vue ----------------------------------------
+    def _ecouter(self, mol: Optional[Molecule]) -> None:
+        """Fait suivre au panneau toute modification de la molécule affichée."""
+        if mol is not None and self._sur_edition not in mol.listeners:
+            mol.listeners.append(self._sur_edition)
+
+    def _sur_edition(self, *_args) -> None:
+        """Appelé à chaque édition dans la vue : l'état affiché et la validation suivent."""
+        self._rafraichir(self._source)
+        self.change.emit()
+
+    def _rafraichir(self, source: str = "") -> None:
+        """Réécrit la ligne d'état à partir de ce que contient RÉELLEMENT la vue."""
+        mol = self.mol
+        if mol is None or not mol.atoms:
+            self.etat.setText(_tr("vide"))
+            return
+        formule = "".join(sorted({a.el for a in mol.atoms}))
+        self.etat.setText(_tr("%d atomes (%s)%s")
+                          % (len(mol.atoms), formule, (" — " + source) if source else ""))
+
+    def remplie(self) -> bool:
+        """Cette extrémité porte-t-elle une structure utilisable ?"""
+        return bool(self.mol is not None and self.mol.atoms)
 
     # -- remplissage -------------------------------------------------------------------------
     def poser(self, mol: Optional[Molecule], source: str = ""):
@@ -113,16 +150,13 @@ class _Vue(QGroupBox):
         toucher à la molécule ouverte dans Lilian.
         """
         import copy
-        self.mol = copy.deepcopy(mol) if mol is not None else None
-        mol = self.mol
-        if mol is None or not mol.atoms:
-            self.mol = None
-            self.etat.setText(_tr("vide"))
-        else:
-            self.vue.set_molecule(mol)
-            formule = "".join(sorted({a.el for a in mol.atoms}))
-            self.etat.setText(_tr("%d atomes (%s)%s")
-                              % (len(mol.atoms), formule, (" — " + source) if source else ""))
+        # UNE MOLÉCULE VIDE PLUTÔT QUE RIEN : la vue doit rester éditable après un effacement,
+        # et son contenu doit continuer d'être suivi.
+        self.mol = copy.deepcopy(mol) if mol is not None else Molecule()
+        self._source = source
+        self.vue.set_molecule(self.mol)
+        self._ecouter(self.mol)
+        self._rafraichir(source)
         self.change.emit()
 
     def _depuis_dessin(self):
@@ -252,7 +286,14 @@ class PanneauNEB(QWidget):
     def _probleme(self) -> str:
         """Dit ce qui empêche de lancer, ou une chaîne vide si tout va bien."""
         a, b = self.depart.mol, self.arrivee.mol
-        if a is None or b is None:
+        # UNE EXTRÉMITÉ VIDE SE DIT AVANT TOUT LE RESTE.
+        #
+        # Les deux volets portent désormais une molécule dès l'ouverture — vide, mais présente,
+        # pour qu'on puisse y dessiner directement. Deux molécules vides ont le même nombre
+        # d'atomes et les mêmes coordonnées : les contrôles suivants les déclaraient « identiques »
+        # alors que le vrai problème est qu'elles ne contiennent rien. Un message exact vaut mieux
+        # qu'un message qui en dit trop.
+        if a is None or b is None or not a.atoms or not b.atoms:
             return _tr("Remplis les deux extrémités : la bande relie une structure initiale à une "
                        "structure finale.")
         if len(a.atoms) != len(b.atoms):

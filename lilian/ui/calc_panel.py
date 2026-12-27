@@ -1371,7 +1371,20 @@ class CalcPanel(QWidget):
         hb = QHBoxLayout()
         self.b_play = QPushButton("▶ Animer"); self.b_play.clicked.connect(self._scan_play)
         self.b_play.setObjectName("play")        # vert dans les deux thèmes
+        # RÉGLAGE DE VITESSE.
+        #
+        # Vingt-cinq images par seconde conviennent pour saisir l'allure d'ensemble, mais pas pour
+        # regarder franchir un sommet : à cette cadence le passage dure un dixième de seconde. Le
+        # facteur multiplie la durée d'affichage de chaque image, sans rien changer au calcul.
+        self.scan_vitesse = QComboBox()
+        for etiquette, facteur in (("×4 ralenti", 4.0), ("×2 ralenti", 2.0), ("normal", 1.0),
+                                   ("×2 rapide", 0.5), ("×4 rapide", 0.25)):
+            self.scan_vitesse.addItem(_tr(etiquette), facteur)
+        self.scan_vitesse.setCurrentIndex(2)
+        self.scan_vitesse.setToolTip(_tr("Vitesse de l'animation. N'influence que l'affichage."))
+        self.scan_vitesse.currentIndexChanged.connect(self._scan_vitesse_changee)
         b2 = QPushButton("Appliquer cette image"); b2.clicked.connect(self._scan_apply)
+        self.scan_vitesse.setMaximumWidth(110)
         self.b_refine = QPushButton("Affiner autour du maximum")
         self.b_refine.setToolTip("Repart de l'image juste avant le sommet et refait 50 images jusqu'à celle "
                                  "juste après : le maximum est alors connu au millième d'ångström.")
@@ -1380,7 +1393,7 @@ class CalcPanel(QWidget):
         self.b_anim_save.setToolTip("Enregistre le chemin complet en GIF animé, ou en MP4 si le codeur "
                                     "vidéo est présent.")
         self.b_anim_save.clicked.connect(self._export_animation)
-        hb.addWidget(self.b_play); hb.addWidget(b2); hb.addWidget(self.b_refine)
+        hb.addWidget(self.b_play); hb.addWidget(self.scan_vitesse); hb.addWidget(b2); hb.addWidget(self.b_refine)
         hb.addWidget(self.b_anim_save)
         # Blocs de configuration qu'on replie une fois le scan terminé : à ce moment-là on regarde la
         # courbe et on anime, on ne règle plus rien. Un bouton les fait revenir pour relancer.
@@ -1408,7 +1421,15 @@ class CalcPanel(QWidget):
         self.setup.changed.connect(self._setup_level_to_scan)
         self._setup_level_to_scan()
 
-        self.scan_cfg_widgets = [self.scan_level, self.scan_legs[0]["box"], self.scan_legs[1]["box"],
+        # LE NIVEAU N'EST PAS RÉPÉTÉ DANS L'ONGLET SCAN.
+        #
+        # Fonctionnelle et base sont déjà choisies en haut du panneau, et les deux jeux de listes
+        # sont tenus synchronisés dans les deux sens : la rangée d'ici n'ajoutait rien et donnait
+        # à croire qu'un scan se règle à part, voire qu'il faut remplir deux fois la même chose.
+        # Les listes restent construites et branchées, car la synchronisation lit leur contenu ;
+        # seules leur présence à l'écran et leur place dans la configuration disparaissent.
+        self.scan_level.setVisible(False)
+        self.scan_cfg_widgets = [self.scan_legs[0]["box"], self.scan_legs[1]["box"],
                                  self.scan_freq, self.scan_cost]
         self.scan_mode_row = rowm
         self.b_scan_again = QPushButton("Modifier la configuration")
@@ -1442,7 +1463,7 @@ class CalcPanel(QWidget):
         rv.addWidget(self.scan_log)
         self.scan_run.setVisible(False)
 
-        l.addWidget(self.scan_info); l.addWidget(self.scan_level); l.addLayout(rowp); l.addLayout(f)
+        l.addWidget(self.scan_info); l.addLayout(rowp); l.addLayout(f)
         l.addWidget(self.b_scan); l.addWidget(self.b_scan_again); l.addWidget(self.scan_run)
         l.addWidget(self.scan_plot, 1)
         # Les deux sorties d'un scan : les nombres pour les reprendre, l'image pour la figure.
@@ -2637,6 +2658,58 @@ class CalcPanel(QWidget):
         self.scan_legs[1]["box"].setVisible(two)
         self._refresh_scan_cost()
 
+    def _avis_distances(self):
+        """Prévient quand une distance demandée sort de ce que les deux atomes peuvent tenir.
+
+        LE CHERCHEUR DÉCIDE, LE LOGICIEL PRÉVIENT. On n'interdit rien : comprimer une liaison bien
+        au-delà du raisonnable est parfois exactement ce qu'on veut voir. Mais il faut savoir ce
+        qu'on demande, car la contrainte est un rappel élastique et non une tenaille : ou bien elle
+        tient, et l'énergie monte à des milliers de kcal/mol qui écrasent tout le profil ; ou bien
+        elle cède, et la courbe est tracée sous des abscisses qui ne sont pas celles qu'on a
+        choisies. Les deux se sont produits, et rien ne le disait avant le lancement.
+        """
+        try:
+            from lilian.chem.elements import COV
+            mol = self.get_mol() if callable(getattr(self, "get_mol", None)) else None
+            pa, pb = getattr(self, "scan_pair", (None, None))
+            if mol is None or pa is None or pb is None:
+                return ""
+            atomes = getattr(mol, "atoms", [])
+            if not (0 <= pa < len(atomes) and 0 <= pb < len(atomes)):
+                return ""
+            normale = COV.get(atomes[pa].el, 0.8) + COV.get(atomes[pb].el, 0.8)
+            bornes = []
+            for leg in getattr(self, "scan_legs", []):
+                if leg.get("box") is None or not leg["box"].isVisibleTo(self):
+                    continue
+                for cle in ("from", "to"):
+                    champ = leg.get(cle)
+                    # La branche rouge n'a pas de départ saisi : il vient de la branche bleue.
+                    if champ is None or not champ.isVisibleTo(self):
+                        continue
+                    try:
+                        bornes.append(float(champ.value()))
+                    except Exception:
+                        pass
+            if not bornes:
+                return ""
+            serre = min(bornes)
+            # 70 % de la liaison normale : à ce point la répulsion domine déjà franchement, et
+            # c'est le seuil qui attrape une demande à 1,0 Å sur une liaison C–C de 1,52 Å.
+            if serre < 0.70 * normale:
+                return (_tr("%.2f Å est très en deçà de la liaison %s–%s habituelle (%.2f Å) : "
+                            "attends-toi à des énergies de plusieurs milliers de kcal/mol, ou à une "
+                            "contrainte qui cède et une distance obtenue différente.")
+                        % (serre, atomes[pa].el, atomes[pb].el, normale))
+            large = max(bornes)
+            if large > 4.0 * normale:
+                return (_tr("%.2f Å est très au-delà de la liaison %s–%s habituelle (%.2f Å) : "
+                            "les deux fragments seront dissociés sur une bonne partie du profil.")
+                        % (large, atomes[pa].el, atomes[pb].el, normale))
+            return ""
+        except Exception:
+            return ""
+
     def _refresh_scan_cost(self):
         """Nombre d'images annoncé en permanence : une grille coûte le PRODUIT des deux séries, deux
         étapes enchaînées leur SOMME. Confondre les deux fait lancer cent fois trop de calculs."""
@@ -2657,6 +2730,9 @@ class CalcPanel(QWidget):
         if n > 150:
             txt += ("<br><span style='color:#C0392B'>Au-delà d'une centaine d'images, prends un niveau "
                     "semi-empirique : chaque image est une optimisation complète.</span>")
+        avis = self._avis_distances()
+        if avis:
+            txt += "<br><span style='color:#C0392B'>" + avis + "</span>"
         self.scan_cost.setText(txt)
         self.scan_cost.setTextFormat(Qt.RichText)
 
@@ -3253,6 +3329,7 @@ class CalcPanel(QWidget):
         # La durée n'a de sens que pour un calcul qu'on vient de faire. À la relecture d'un
         # résultat ancien, annoncer « Terminé en 0,0 s » laisserait croire qu'on a recalculé.
         lines = [_tr("Terminé en %.1f s.") % dt] if dt > 0 else [_tr("Résultat rouvert.")]
+        geometrie_refaite = False
         if res.get("E") is not None:
             lines.append(f"E = {res['E']:.6f} Eh")
         if res.get("H") is not None:
@@ -3265,6 +3342,7 @@ class CalcPanel(QWidget):
                 m.push_undo()
                 m.set_coords(c)
                 m.changed("geom")
+                geometrie_refaite = True
                 lines.append(_tr("Géométrie mise à jour (Ctrl+Z pour annuler)."))
         if res.get("charges"):
             # UN RÉSULTAT ROUVERT A TRAVERSÉ JSON. Les moteurs écrivent un dictionnaire
@@ -3279,7 +3357,13 @@ class CalcPanel(QWidget):
                 m.charges = dict(self.charges)
             self.ch_type.clear()
             self.ch_type.addItems(list(self.charges.keys()))
-        if self._lock_after(res, kind):
+        # LE CRITÈRE SÛR EST CE QUE LE CALCUL A PRODUIT, PAS SON NOM.
+        #
+        # `_lock_after` énumère des types de calcul et oubliait donc les combinaisons non prévues :
+        # une carte ESP demandée avec une optimisation en GFN2 rendait une géométrie optimisée sans
+        # la verrouiller, et un clic de trop la défaisait. Si la géométrie vient d'être remplacée
+        # par celle qui sort du calcul, elle se verrouille, quel que soit le mot-clé déclencheur.
+        if self._lock_after(res, kind) or geometrie_refaite:
             m.set_locked(True)
             lines.append(_tr("Structure verrouillée après optimisation (bouton rouge pour la déverrouiller)."))
         if res.get("vibs") is not None:
@@ -3876,6 +3960,19 @@ class CalcPanel(QWidget):
         QMessageBox.information(self, "Animation",
                                 _tr("%d images enregistrées dans %s.") % (len(frames), Path(path).name))
 
+    def _pas_animation(self):
+        """Durée d'affichage d'une image, en millisecondes : 40 ms (25 i/s) au facteur choisi."""
+        try:
+            facteur = float(self.scan_vitesse.currentData() or 1.0)
+        except Exception:
+            facteur = 1.0
+        return max(8, int(round(40.0 * facteur)))
+
+    def _scan_vitesse_changee(self):
+        """Change la cadence SANS interrompre l'animation en cours."""
+        if getattr(self, "_play_timer", None) is not None and self._play_timer.isActive():
+            self._play_timer.setInterval(self._pas_animation())
+
     def _scan_play(self):
         """Joue le chemin comme une vidéo : la 3D, le curseur et le point sur la courbe avancent ensemble.
 
@@ -3908,7 +4005,7 @@ class CalcPanel(QWidget):
         view.stop_frames()
         view.dynamic_bonds = True                 # les liaisons suivent les distances de chaque image
         self.b_play.setText("■ Arrêter l'animation")
-        self._play_timer.start(40)                # 25 images par seconde
+        self._play_timer.start(self._pas_animation())
 
     def _scan_stop_play(self):
         self._play_timer.stop()

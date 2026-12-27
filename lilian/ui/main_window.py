@@ -475,8 +475,15 @@ class MainWindow(QMainWindow):
         self.calc.begin_scan_pick()
 
     def open_neb(self):
-        """Bande élastique : sa propre fenêtre, au centre de l'écran, assez grande pour les deux vues."""
-        self.calc_dock.show()
+        """Bande élastique : sa propre fenêtre, au centre de l'écran, assez grande pour les deux vues.
+
+        LE PANNEAU DE CALCUL N'EST PAS OUVERT AVEC ELLE.
+        #
+        Il l'était, et cela faisait surgir une configuration quantique — fonctionnelle B3LYP, base
+        def2-SVP — dont la fenêtre NEB ne se sert pas : elle a son propre choix de niveau. Deux
+        réglages visibles en même temps pour un seul calcul, dont un seul compte, ne peuvent que
+        tromper.
+        """
         return self.calc.ouvrir_neb()
 
     def _nmr_result(self, res):

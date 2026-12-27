@@ -18,7 +18,7 @@ de molécule ne risquent donc rien.
 from __future__ import annotations
 
 import re
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple, Any
 
 from lilian import i18n
 
@@ -63,6 +63,115 @@ def _decouper(s: str):
     return avant, t, apres
 
 
+# ---------------------------------------------------------------- textes déjà formatés
+#
+# LA CAUSE PROFONDE DU FRANÇAIS QUI PASSE ENTRE LES MAILLES.
+#
+# Un gabarit formaté avant d'être traduit — « Résultat : %d atomes » % 12 — arrive ici sous la
+# forme « Résultat : 12 atomes ». Aucune table ne peut contenir cette chaîne : il en faudrait une
+# par valeur possible. La correspondance exacte échoue donc toujours, et le texte traverse en
+# français. Le balayage d'interface ne les voit pas davantage, car beaucoup ne sont jamais posés
+# dans un widget : ce sont des lignes de journal et des messages d'erreur.
+#
+# Le code source en contient plus de deux cent cinquante. Les corriger un par un en déplaçant la
+# traduction avant le formatage réparerait les sites connus et laisserait revenir le défaut au
+# premier message écrit ensuite — c'est d'ailleurs ce qui s'est produit trois fois de suite.
+#
+# On répare donc le mécanisme : chaque gabarit français des tables devient un motif, et un texte
+# inconnu est confronté à ces motifs. Reconnu, il est reconstruit à partir du gabarit anglais en y
+# replaçant les valeurs mesurées. Le site d'appel n'a plus rien à faire de particulier.
+
+_SPEC = re.compile(r"%[-+ #0]*[0-9]*(?:\.[0-9]+)?[a-zA-Z]")
+_NOMBRE = re.compile(r"\s*[-+]?[0-9][0-9\s.,eE+-]*\s*\Z")
+_MOTIFS: List[Tuple[Any, str, int]] = []
+_MOTIFS_PRETS = False
+
+
+def _motif_depuis(gabarit: str) -> Optional[Any]:
+    """Transforme « Il reste %d images sur %d » en une expression régulière qui la reconnaît."""
+    bouts = _SPEC.split(gabarit)
+    specs = _SPEC.findall(gabarit)
+    if not specs:
+        return None
+    # Sans assez de texte fixe, le motif reconnaîtrait n'importe quoi : on s'abstient.
+    if sum(len(b) for b in bouts) < 12:
+        return None
+    morceaux = []
+    for i, bout in enumerate(bouts):
+        morceaux.append(re.escape(bout).replace("\\%\\%", "%"))
+        if i < len(specs):
+            # Un nombre est capturé étroitement ; %s peut tout contenir, donc non gourmand.
+            # Un nombre ne contient ni espace ni signe après son premier caractère : sans cette
+            # rigueur, « %d + %d » avalait « 30 + 30 » d'un seul tenant et le motif échouait.
+            morceaux.append(r"([-+]?[0-9][0-9.,]*(?:[eE][-+]?[0-9]+)?)"
+                            if specs[i][-1] in "dioxXeEfFgGu" else r"(.+?)")
+    try:
+        return re.compile("".join(morceaux) + r"\Z", re.DOTALL)
+    except re.error:
+        return None
+
+
+def _preparer_motifs() -> None:
+    global _MOTIFS_PRETS
+    if _MOTIFS_PRETS:
+        return
+    _MOTIFS_PRETS = True
+    for fr, en in FR_EN.items():
+        if "%" not in fr or not isinstance(en, str):
+            continue
+        if len(_SPEC.findall(fr)) != len(_SPEC.findall(en)):
+            continue              # gabarits désaccordés : on ne tente rien
+        motif = _motif_depuis(fr)
+        if motif is not None:
+            _MOTIFS.append((motif, en, len(fr)))
+    # Le gabarit le plus long d'abord : le plus spécifique gagne.
+    _MOTIFS.sort(key=lambda x: -x[2])
+
+
+def _valeur_traduite(v: Optional[str]) -> Optional[str]:
+    """Traduit une valeur capturée si on la connaît, la rend intacte sinon.
+
+    On regarde les phrases entières puis les morceaux : un %s porte souvent un seul mot
+    (« activée », « eau »), qui vit dans la table des morceaux et non dans celle des phrases. Un
+    chemin, un nom de molécule ou un nom propre n'est dans aucune des deux et traverse tel quel.
+    """
+    if not v:
+        return v
+    noyau = v.strip()
+    for table in (FR_EN, MORCEAUX):
+        trouve = table.get(v) or table.get(noyau)
+        if trouve:
+            return v.replace(noyau, trouve) if noyau != v else trouve
+    return v
+
+
+def _par_gabarit(s: str) -> Optional[str]:
+    """Reconnaît un texte déjà formaté et le reconstruit en anglais, ou rend None."""
+    _preparer_motifs()
+    for motif, anglais, _ in _MOTIFS:
+        m = motif.match(s)
+        if m is None:
+            continue
+        # LA VALEUR CAPTURÉE PEUT ÊTRE ELLE-MÊME DU FRANÇAIS.
+        #
+        # « Air : %d molécule(s) ajoutée(s) — %s » % (3, "eau") donne un %s qui vaut « eau ». Le
+        # gabarit traduit, ce mot resterait français au milieu d'une phrase anglaise. On repasse
+        # donc chaque valeur textuelle par le traducteur ; un nombre, un chemin ou un nom propre
+        # n'y est pas connu et traverse intact, ce qui est exactement le comportement voulu.
+        valeurs = [v if _NOMBRE.match(v or "") else _valeur_traduite(v) for v in m.groups()]
+        sortie, reste = [], anglais
+        for valeur in valeurs:
+            trouve = _SPEC.search(reste)
+            if trouve is None:
+                break
+            sortie.append(reste[:trouve.start()])
+            sortie.append(valeur)
+            reste = reste[trouve.end():]
+        sortie.append(reste)
+        return "".join(sortie)
+    return None
+
+
 def tr(s: Optional[str]) -> Optional[str]:
     """Traduit un texte s'il est connu, le rend inchangé sinon."""
     if not s or i18n.lang() != "en":
@@ -74,6 +183,14 @@ def tr(s: Optional[str]) -> Optional[str]:
     v = FR_EN.get(noyau)
     if v is not None:
         return avant + v + _ponctuation_anglaise(apres)
+    if "%" not in s:
+        par_gabarit = _par_gabarit(s)
+        if par_gabarit is not None:
+            return par_gabarit
+        if noyau and noyau != s:
+            par_gabarit = _par_gabarit(noyau)
+            if par_gabarit is not None:
+                return avant + par_gabarit + _ponctuation_anglaise(apres)
     return s
 
 

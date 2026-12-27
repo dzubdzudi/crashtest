@@ -10,6 +10,37 @@ Ces messages arrivent dans l'interface par `on_log`, qui les traduit à l'affich
 """
 
 MOTEURS = {
+    "MM-GBSA : ligand ramené dans l'image la plus proche de la protéine sur %d image(s) — il avait traversé la boîte périodique.":
+        'MM-GBSA: ligand moved back into the periodic image nearest the protein on %d frame(s) — it had crossed the periodic box.',
+    'MM-GBSA : recentrage périodique impossible (%s) — calcul poursuivi tel quel.':
+        'MM-GBSA: periodic re-centring not possible (%s) — calculation continued as is.',
+
+    "Image %d : distance demandée %.3f Å, obtenue %.3f Å — la contrainte n'a pas tenu contre la répulsion.":
+        'Image %d: requested distance %.3f Å, obtained %.3f Å — the restraint did not hold against the repulsion.',
+
+    '%s : préparation du récepteur (pdbfixer, pH %.1f)':
+        '%s: receptor preparation (pdbfixer, pH %.1f)',
+    "Impossible d'obtenir la structure %s.\n":
+        'Could not obtain structure %s.\n',
+    "xtb n'a pas pu finir : %s":
+        'xtb could not finish: %s',
+    'Dossier       : %s':
+        'Folder        : %s',
+    'image illisible : %s':
+        'unreadable image: %s',
+    'Image illisible : %s':
+        'Unreadable image: %s',
+    'Air : %d molécule(s) ajoutée(s) — %s':
+        'Air: %d molecule(s) added — %s',
+    'Point critique n° %d — %s · %s · ρ = %.4f · ∇²ρ = %+.4f · E ≈ %.2f kcal/mol':
+        'Critical point no. %d — %s · %s · ρ = %.4f · ∇²ρ = %+.4f · E ≈ %.2f kcal/mol',
+    '# bloc %d : %s (difficulté %s/5) — %d molécule(s) écartée(s)':
+        '# block %d: %s (difficulty %s/5) — %d molecule(s) discarded',
+    "Mémoire insuffisante pendant les intégrales sur grille%s. Cette version taille les blocs sur la mémoire et non sur le nombre de points, ce qui supprime la cause : si le message revient, c'est qu'il reste vraiment trop peu de place. Réduis le nombre de fils de calcul dans « Extras », prends une base plus petite, ou ferme les autres applications. Pour un scan, un niveau semi-empirique (GFN2-xTB) fait le même travail sans ce coût.":
+        'Not enough memory during the grid integrals%s. This version sizes the blocks on available memory rather than on the number of points, which removes that cause: if the message comes back, there really is too little room left. Reduce the number of compute threads in “Extras”, choose a smaller basis set, or close other applications. For a scan, a semi-empirical level (GFN2-xTB) does the same job without this cost.',
+    "Mémoire insuffisante%s. Le système a refusé une allocation et le calcul s'est arrêté. Trois parades, de la plus simple à la plus radicale : réduire le nombre de fils de calcul dans « Extras » (chaque fil réserve sa propre place), prendre une base plus petite — c'est elle qui fixe la taille des tableaux, qui croissent comme sa quatrième puissance —, ou fermer les autres applications. Pour un scan, un niveau semi-empirique (GFN2-xTB) fait le même travail sans ce coût.":
+        'Not enough memory%s. The system refused an allocation and the calculation stopped. Three remedies, from the simplest to the most drastic: reduce the number of compute threads in “Extras” (each thread reserves its own room), choose a smaller basis set — it sets the size of the arrays, which grow as its fourth power —, or close other applications. For a scan, a semi-empirical level (GFN2-xTB) does the same job without this cost.',
+
     'Zéro est correct : le ligand a quitté la poche (%.2f nm).':
         'Zero is correct: the ligand has left the pocket (%.2f nm).',
     'Résultat faux, à ne pas utiliser : ligand au contact (%.2f nm).':
@@ -442,6 +473,16 @@ MOTEURS = {
 #: Aucune clé exacte ne peut les attraper, puisque la ligne affichée contient la valeur. Ils sont
 #: donc traduits comme fragments, à l'intérieur de la ligne composée.
 MORCEAUX_MOTEURS = {
+    'activée': 'enabled',
+    'désactivée': 'disabled',
+    'activé': 'enabled',
+    'désactivé': 'disabled',
+    'eau': 'water',
+    'aucune': 'none',
+    'aucun': 'none',
+    'inconnu': 'unknown',
+    'inconnue': 'unknown',
+
     # les noms d'étape, tels que le worker les écrit dans ses phrases
     "chauffage NVT": "NVT heating", "équilibrage NPT": "NPT equilibration",
     "chauffage": "heating", "équilibrage": "equilibration",

@@ -136,7 +136,9 @@ class QmSetup(QWidget):
         # décrivent qu'une, elle n'avait aucun endroit où recevoir la seconde, et le lancement
         # finissait par réclamer un fichier sans dire lequel ni dans quel ordre d'atomes. Elle se
         # choisit désormais dans la page NEB, qui montre les deux bouts côte à côte.
-        pastilles = [k for k in C.KEYWORDS if k.key != "neb"]
+        # NEB a sa propre fenêtre ; OptTS et IRC sont reportés (voir C.CACHES_INTERFACE).
+        masques = {"neb"} | set(getattr(C, "CACHES_INTERFACE", ()))
+        pastilles = [k for k in C.KEYWORDS if k.key not in masques]
         for i, kw in enumerate(pastilles):
             b = QToolButton()
             b.setText(kw.label)
