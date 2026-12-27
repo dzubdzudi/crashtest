@@ -16,7 +16,7 @@ from typing import Dict, List, Optional
 
 from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPen
-from PySide6.QtWidgets import (QDialog, QFileDialog, QHBoxLayout, QLabel, QMessageBox,
+from PySide6.QtWidgets import (QDoubleSpinBox, QDialog, QFileDialog, QHBoxLayout, QLabel, QMessageBox,
                                QPushButton, QScrollArea, QVBoxLayout, QWidget)
 
 from lilian.traduction import tr_texte as _tr
@@ -56,16 +56,36 @@ class RapportMd(QDialog):
         self.setWindowState(self.windowState() | Qt.WindowMaximized)
 
         dehors = QVBoxLayout(self)
-        barre = QHBoxLayout()
+        # LE TITRE A SA PROPRE LIGNE.
+        #
+        # Sur la même ligne que les commandes, il les repoussait hors du cadre dès que la fenêtre
+        # rétrécissait : on perdait le bouton de fermeture et celui du rapport HTML, c'est-à-dire
+        # les deux qui permettent d'en sortir.
         titre = QLabel("<b>%s</b>" % _tr("Molecular dynamics report"))
-        titre.setStyleSheet("font-size:17px")
-        barre.addWidget(titre)
-        barre.addStretch(1)
+        titre.setStyleSheet("font-size:17px;padding:2px 4px")
+        dehors.addWidget(titre)
+        barre = QHBoxLayout()
 
         # PLEIN ÉCRAN COMMANDABLE.
         #
         # La fenêtre s'ouvrait agrandie, et rien ne permettait d'y revenir : une fois réduite, on
         # se débattait avec les bords pour retrouver la place qu'il faut aux courbes.
+        # LE DÉBUT ÉCARTÉ SE RÈGLE ICI, SANS REFAIRE LE MOINDRE CALCUL.
+        #
+        # Il ne se réglait qu'AVANT la simulation : juger que les premières nanosecondes sont à
+        # jeter demande justement d'avoir vu la courbe, et corriger coûtait de tout relancer. Les
+        # points sont déjà là : les recouper et refaire les moyennes est immédiat.
+        barre.addWidget(QLabel(_tr("ns skipped")))
+        self.sp_skip = QDoubleSpinBox()
+        self.sp_skip.setDecimals(3)
+        self.sp_skip.setSingleStep(0.05)
+        self.sp_skip.setMaximum(1.0e6)
+        self.sp_skip.setToolTip(_tr("Drop the beginning of the trajectory from the averages and "
+                                    "the curves. Nothing is recomputed: the frames are already "
+                                    "here."))
+        self.sp_skip.valueChanged.connect(self._reglage_skip)
+        barre.addWidget(self.sp_skip)
+
         self.b_grand = QPushButton(_tr("Full screen"))
         self.b_grand.setCheckable(True)
         self.b_grand.setChecked(True)
@@ -79,6 +99,7 @@ class RapportMd(QDialog):
         self.b_aide.clicked.connect(self._aide)
         barre.addWidget(self.b_aide)
 
+        barre.addStretch(1)
         self.b_png = QPushButton(_tr("Save the whole report (PNG 600 dpi)"))
         self.b_png.clicked.connect(self._enregistrer_png)
         barre.addWidget(self.b_png)
@@ -104,8 +125,8 @@ class RapportMd(QDialog):
         pile.setContentsMargins(0, 0, 0, 10)
         pile.setSpacing(2)
         cartes = self.donnees.get("cards") or []
-        if cartes:
-            pile.addWidget(BandeCartes(cartes))
+        self.bande = BandeCartes(cartes)
+        pile.addWidget(self.bande)
         for texte in (self.donnees.get("warning") or "", self.donnees.get("hbonds_text") or ""):
             if texte:
                 etiq = QLabel(texte)
@@ -113,12 +134,30 @@ class RapportMd(QDialog):
                 etiq.setContentsMargins(16, 2, 16, 2)
                 etiq.setStyleSheet("color:#666677;font-size:11px")
                 pile.addWidget(etiq)
+        # DEUX COLONNES, comme avant.
+        #
+        # Étalées sur toute la largeur, les courbes deviennent des bandes basses et larges où les
+        # variations s'aplatissent, et il faut défiler pour en voir deux. Côte à côte, on les
+        # compare d'un coup d'œil — c'est ainsi qu'on lit un RMSD contre un nombre de contacts.
+        from PySide6.QtWidgets import QGridLayout
+        grille = QGridLayout()
+        grille.setContentsMargins(8, 4, 8, 4)
+        grille.setHorizontalSpacing(10)
+        grille.setVerticalSpacing(4)
         self.cartes_graphes = []
-        for cfg in (self.donnees.get("charts") or []):
+        for i, cfg in enumerate(self.donnees.get("charts") or []):
             carte = CarteGraphe(cfg, self.dossier, dedans)
-            pile.addWidget(BandeauFigure(carte, dedans))
-            pile.addWidget(carte)
+            bloc = QWidget(dedans)
+            bl = QVBoxLayout(bloc)
+            bl.setContentsMargins(0, 0, 0, 0)
+            bl.setSpacing(0)
+            bl.addWidget(BandeauFigure(carte, bloc))
+            bl.addWidget(carte)
+            grille.addWidget(bloc, i // 2, i % 2)
             self.cartes_graphes.append(carte)
+        grille.setColumnStretch(0, 1)
+        grille.setColumnStretch(1, 1)
+        pile.addLayout(grille)
         pile.addStretch(1)
         zone = QScrollArea()
         zone.setWidgetResizable(True)
@@ -126,6 +165,38 @@ class RapportMd(QDialog):
         dehors.addWidget(zone, 1)
 
     # ------------------------------------------------------------------ actions
+    def _reglage_skip(self, ns: float):
+        """Recoupe les courbes et refait les moyennes à partir des points DÉJÀ chargés."""
+        ns = float(ns)
+        for carte in self.cartes_graphes:
+            carte.poser_skip(ns)
+        self._refaire_cartes(ns)
+
+    def _refaire_cartes(self, ns: float):
+        """Refait les chiffres clés sur la portion gardée.
+
+        Les cartes arrivent sous forme de texte déjà mis en forme : on les RECALCULE depuis les
+        séries, seule source qui porte encore les nombres.
+        """
+        gardees = []
+        for cfg in (self.donnees.get("charts") or []):
+            if not cfg.get("skippable") and "MM-GBSA" not in str(cfg.get("title", "")):
+                continue
+            for s in cfg.get("series") or []:
+                ys = [y for x, y in zip(s.get("x") or [], s.get("y") or [])
+                      if y is not None and float(x) >= ns]
+                if len(ys) < 2:
+                    continue
+                moy = sum(ys) / len(ys)
+                ec = (sum((v - moy) ** 2 for v in ys) / (len(ys) - 1)) ** 0.5
+                unite = str(cfg.get("unit", "")).strip() or ""
+                gardees.append([str(s.get("name", "")),
+                                "%.2f ± %.2f %s" % (moy, ec, unite),
+                                _tr("%d frames kept · max %.2f") % (len(ys), max(ys))])
+        if gardees:
+            self.bande.cartes = gardees
+            self.bande.update()
+
     def _plein_ecran(self, on: bool):
         if on:
             self.setWindowState(self.windowState() | Qt.WindowMaximized)
@@ -438,6 +509,29 @@ class CarteGraphe(QWidget):
         return img
 
     # -- curseur de lecture ------------------------------------------------------------------
+    def poser_skip(self, ns: float):
+        """Ne garde que les points au-delà de `ns`, et redessine.
+
+        La configuration d'origine est conservée telle quelle : un réglage ramené à zéro doit
+        rendre EXACTEMENT la figure de départ, et non une approximation refaite.
+        """
+        if not hasattr(self, "_cfg_origine"):
+            import copy
+            self._cfg_origine = copy.deepcopy(self.cfg)
+        base = self._cfg_origine
+        if ns <= 0:
+            self.cfg = base
+        else:
+            coupe = dict(base)
+            coupe["series"] = []
+            for s in base.get("series") or []:
+                xs, ys = s.get("x") or [], s.get("y") or []
+                paires = [(x, y) for x, y in zip(xs, ys) if float(x) >= ns]
+                coupe["series"].append(dict(s, x=[a for a, _ in paires], y=[b for _, b in paires]))
+            self.cfg = coupe
+        self._survol = None
+        self.update()
+
     def mouseMoveEvent(self, e):
         self._survol = float(e.position().x())
         self.update()
@@ -499,17 +593,51 @@ class BandeauFigure(QWidget):
 
 
 class BandeCartes(QWidget):
-    """Les chiffres clés, en haut du rapport."""
+    """Les chiffres clés, en haut du rapport.
+
+    `_cartes` est emprunté à `VueRapport`, qui lit `self.H_CARTE` : la constante est donc reprise
+    ici, sans quoi la peinture échoue dès la première carte.
+    """
+
+    H_CARTE = VueRapport.H_CARTE
+    MARGE = getattr(VueRapport, "MARGE", 16)
+    LARGEUR_MIN = 215          # en deçà, le texte d'une carte est tronqué
 
     def __init__(self, cartes, parent=None):
         super().__init__(parent)
         self.cartes = cartes or []
-        self.setMinimumHeight(VueRapport.H_CARTE + 12)
-        self.setMaximumHeight(VueRapport.H_CARTE + 12)
+        self._ajuster()
+
+    def _rangees(self) -> int:
+        """Nombre de rangées nécessaires pour que chaque carte reste lisible.
+
+        Toutes serrées sur une ligne, les cartes rétrécissent jusqu'à couper leur titre et leur
+        valeur — « MM-GBSA ΔE (no enti… », « -9.1 ± 0.1 kc… ». Mieux vaut une seconde rangée
+        qu'un chiffre coupé : c'est le chiffre qu'on vient lire.
+        """
+        n = max(1, len(self.cartes))
+        par_rangee = max(1, int((self.width() - 2 * self.MARGE) // self.LARGEUR_MIN) or 1)
+        return (n + par_rangee - 1) // par_rangee
+
+    def _ajuster(self):
+        h = self._rangees() * (self.H_CARTE + 10) + 4
+        self.setMinimumHeight(h)
+        self.setMaximumHeight(h)
+
+    def resizeEvent(self, e):
+        self._ajuster()
+        super().resizeEvent(e)
 
     def paintEvent(self, _e):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         p.fillRect(self.rect(), QColor(*FOND))
-        VueRapport._cartes(self, p, self.cartes, self.width(), 6)
+        rangees = self._rangees()
+        par_rangee = (len(self.cartes) + rangees - 1) // max(1, rangees)
+        y = 4
+        for k in range(rangees):
+            lot = self.cartes[k * par_rangee:(k + 1) * par_rangee]
+            if lot:
+                VueRapport._cartes(self, p, lot, self.width(), y)
+            y += self.H_CARTE + 10
         p.end()

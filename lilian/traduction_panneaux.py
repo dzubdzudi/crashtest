@@ -23,6 +23,15 @@ from typing import Dict
 
 #: Dock QTAIM/MM. Le panneau que l'utilisateur a signalé comme « quasiment tout en français ».
 QTAIMMM: Dict[str, str] = {
+    'Click the TWO atoms whose distance you want to scan, in the 3D view.':
+        'Click the TWO atoms whose distance you want to scan, in the 3D view.',
+    'ns skipped':
+        'ns skipped',
+    'Drop the beginning of the trajectory from the averages and the curves. Nothing is recomputed: the frames are already here.':
+        'Drop the beginning of the trajectory from the averages and the curves. Nothing is recomputed: the frames are already here.',
+    '%d frames kept · max %.2f':
+        '%d frames kept · max %.2f',
+
     'Structures biologiques':
         'Biological structures',
     'Carbones :':

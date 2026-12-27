@@ -12,7 +12,12 @@ CLE_VALENCE = "montrer_valence"
 
 def montrer_valence() -> bool:
     """Vrai si les atomes à valence inhabituelle sont cerclés et le pictogramme affiché."""
-    v = QSettings("Lilian", "Lilian").value(CLE_VALENCE, True)
+    # COUPÉ PAR DÉFAUT.
+    #
+    # Il signale un écart qui est le plus souvent VOULU — une forme limite, un intermédiaire, une
+    # valence étendue qu'on dessine exprès — et un repère qui se déclenche surtout à bon escient
+    # finit par être un bruit permanent. Qui le veut l'allume dans Réglages.
+    v = QSettings("Lilian", "Lilian").value(CLE_VALENCE, False)
     if isinstance(v, str):
         return v.strip().lower() not in ("false", "0", "no")
     return bool(v)

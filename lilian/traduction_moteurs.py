@@ -10,6 +10,49 @@ Ces messages arrivent dans l'interface par `on_log`, qui les traduit à l'affich
 """
 
 MOTEURS = {
+    "xtb n'a pas produit de gradient (code %s).%s Dernières lignes :\n%s":
+        'xtb produced no gradient (exit code %s).%s Last lines:\n%s',
+    "\nLa SCF n'a pas convergé, même en relâchant les réglages. Cela vient presque toujours de la géométrie de départ (atomes trop proches, liaison à moitié dessinée) ou d'une charge ou d'une multiplicité qui ne correspondent pas à la molécule.":
+        '\nThe SCF did not converge, even with the settings relaxed. This almost always comes from the starting geometry (atoms too close, a half-drawn bond) or from a charge or a multiplicity that does not match the molecule.',
+
+    '  %d gradients calculés':
+        '  %d gradients computed',
+    'Chemin de réaction intrinsèque : hessienne initiale (%d gradients)…':
+        'Intrinsic reaction coordinate: initial Hessian (%d gradients)…',
+    "Bande élastique : %d cycle(s) d'optimisation":
+        'Elastic band: %d optimisation cycle(s)',
+    'point selle atteint en %d pas et %d gradients':
+        'saddle point reached in %d steps and %d gradients',
+    'chemin de %d images':
+        'path of %d images',
+    'ESP GFN2 : de %.1f à %.1f kcal/mol sur la grille':
+        'GFN2 ESP: from %.1f to %.1f kcal/mol over the grid',
+    "Rappel : GFN2 est semi-empirique. La carte situe correctement les régions riches et pauvres en électrons ; ses valeurs absolues ne valent pas celles d'une DFT.":
+        'Reminder: GFN2 is semi-empirical. The map places the electron-rich and electron-poor regions correctly; its absolute values do not match those of a DFT calculation.',
+    "Rappel : un col GFN2 donne la TOPOLOGIE du chemin — quel col relie quels minima — pas une barrière de référence. Refais le point en DFT avant d'annoncer une énergie d'activation.":
+        'Reminder: a GFN2 saddle point gives the TOPOLOGY of the path - which saddle links which minima - not a reference barrier. Redo the point in DFT before quoting an activation energy.',
+    "Rappel : la bande donne un col APPROCHÉ. Passe-le en OptTS pour le resserrer, puis en fréquences pour vérifier qu'il n'a qu'une seule fréquence imaginaire.":
+        'Reminder: the band gives an APPROXIMATE saddle point. Refine it with OptTS, then run frequencies to check that it has exactly one imaginary frequency.',
+    "départ demandé %.3f Å ; la molécule est à %.3f Å : elle est d'abord amenée au départ":
+        'requested start %.3f A; the molecule is at %.3f A: it is first brought to the start',
+    'optimisation initiale terminée ; distance %.3f Å (imposée : %.3f Å)':
+        'initial optimisation done; distance %.3f A (constrained to %.3f A)',
+    'optimisation initiale sans résultat exploitable : scan lancé sur la géométrie telle quelle':
+        'initial optimisation gave nothing usable: the scan starts from the geometry as it is',
+    "départ demandé %.3f Å ; la molécule est à %.3f Å : la première image l'y amène":
+        'requested start %.3f A; the molecule is at %.3f A: the first image brings it there',
+    "recherche d'état de transition : %d atomes, hessienne « %s », au plus %d pas":
+        'transition-state search: %d atoms, Hessian « %s », at most %d steps',
+    "la hessienne de départ coûte %d gradients ; c'est ce que GFN2 rend abordable":
+        'the initial Hessian costs %d gradients; that is what GFN2 makes affordable',
+    'IRC %s : la hessienne de départ coûte %d gradients':
+        'IRC %s: the initial Hessian costs %d gradients',
+    'NEB : %d images, %d cycles au plus — chaque cycle coûte %d gradients':
+        'NEB: %d images, at most %d cycles - each cycle costs %d gradients',
+
+    'SCF non convergée : reprise avec %s':
+        'SCF did not converge: retrying with %s',
+
     "ATTENTION : charges du ligand calculées par Gasteiger directement avec RDKit. AM1-BCC (%s), NAGL (%s) et Gasteiger via OpenFF (%s) ont tous échoué. Gasteiger ignore la conformation : l'électrostatique du ligand n'est qu'approchée, bon pour dégrossir, pas pour un résultat publiable.":
         'WARNING: ligand charges computed by Gasteiger directly with RDKit. AM1-BCC (%s), NAGL (%s) and Gasteiger through OpenFF (%s) all failed. Gasteiger ignores the conformation: the ligand electrostatics is only approximate, fine for a first look, not for a publishable result.',
     "MM-GBSA : l'ordre des atomes du ligand ne correspond pas : liaisons non reposées.":

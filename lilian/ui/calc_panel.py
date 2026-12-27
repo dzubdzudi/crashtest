@@ -2727,6 +2727,13 @@ class CalcPanel(QWidget):
         # la fenêtre du scan paraissait avoir disparu.
         if hasattr(self, "scan_cfg_widgets"):
             self._show_scan_config(True)
+        # ON FORCE LA PAGE DU SCAN, et l'on dit quoi faire.
+        #
+        # Arriver sur la page du calcul après avoir demandé un scan relaxé laisse croire que la
+        # commande n'a rien fait. Le changement d'onglet est donc forcé — c'est une demande
+        # explicite de la personne — et l'instruction est écrite là où elle regarde.
+        if self.SCAN_TAB >= 0:
+            self._goto_tab(self.SCAN_TAB, force=True)
         view = self.get_view()
         view.measure_ids = []
         view.measure_ids2 = []

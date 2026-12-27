@@ -65,14 +65,17 @@ class _Vue(QGroupBox):
         v.setSpacing(4)
         from lilian.ui.view3d import View3D
         self.vue = View3D(QColor(255, 255, 255))
-        # LA BARRE D'OUTILS DE LA VUE EST MASQUÉE ICI.
+        # LA BARRE D'OUTILS RESTE : ON ÉDITE ICI.
         #
-        # Ces deux vues servent à REGARDER les extrémités du chemin, pas à les retravailler : la
-        # molécule se modifie dans Lilian, puis se reprend par le bouton ci-dessous. Garder la
-        # barre donnait deux jeux d'outils concurrents sur un même écran, et mangeait la hauteur
-        # qu'on vient justement de donner aux vues.
-        if getattr(self.vue, "bar", None) is not None:
-            self.vue.bar.setVisible(False)
+        # Je l'avais masquée en pensant que ces vues servaient seulement à REGARDER les deux
+        # extrémités. C'était faux : régler un chemin, c'est déplacer un atome, en retirer un,
+        # corriger un angle — et sans outils on ne pouvait rien faire de ce qu'on voit.
+        #
+        # LA SPHÈRE ARMILLAIRE, elle, part. Ce globe translucide occupe un coin de chaque vue pour
+        # donner une orientation qu'on lit déjà sur la molécule, et sur deux vues côte à côte il
+        # prend deux fois la place pour deux fois la même chose.
+        if getattr(self.vue, "gizmo", None) is not None:
+            self.vue.gizmo.size = 0
         # LES DEUX VUES SONT LE CŒUR DE LA PAGE, PAS UNE VIGNETTE.
         #
         # On règle un NEB en regardant les deux géométries et en les tournant : à deux cents
