@@ -193,11 +193,36 @@ def construire(report: Dict, reglages: Optional[Dict] = None, titre: str = "") -
     if sc:
         cards.append(["Ligand\u2013protein contacts", "%.1f \u00b1 %.1f" % (sc["mean"], sc["sd"]),
                       "contact distance %.2f nm" % float(report.get("contact_nm") or 0.0)])
-    if mg:
+    if mg and mg.get("frames"):
+        # L'INCERTITUDE EST CELLE QUE LE CALCUL REND.
+        #
+        # La carte lisait « sem_kj », une clé que le calcul n'écrit pas : l'incertitude affichée
+        # valait donc 0,0 quoi qu'il arrive, ce qui donnait à une moyenne bruitée l'allure d'une
+        # valeur sûre. Le calcul rend `dG_sd` (écart-type, en kJ/mol) et le nombre d'images : on
+        # en tire l'erreur sur la moyenne.
+        sd_kcal = float(mg.get("dG_sd", 0.0) or 0.0) / 4.184
+        n_img = max(1, int(mg.get("frames", 0)))
+        sem = float(mg.get("sem_kj", 0.0) or 0.0) / 4.184 or sd_kcal / (n_img ** 0.5)
+        sous = "mean \u00b1 standard error \u00b7 %d frames \u00b7 spread %.1f kcal/mol" % (n_img, sd_kcal)
+        # UN RÉSULTAT PROCHE DE ZÉRO EST MONTRÉ AVEC SES TROIS TERMES.
+        #
+        # Une différence de trois grandes énergies qui tombe à zéro ne veut pas dire « pas
+        # d'affinité » : elle veut presque toujours dire que l'un des trois systèmes n'a pas été
+        # construit comme on croit. Affiché seul, ce zéro n'apprend rien ; avec les termes, on voit
+        # tout de suite lequel cloche.
+        if abs(float(mg.get("dG_kcal", 0.0))) < 0.5 and mg.get("e_complex") is not None:
+            sous = ("complex %.1f \u2212 receptor %.1f \u2212 ligand %.1f kJ/mol \u00b7 %d frames"
+                    % (mg.get("e_complex", 0.0), mg.get("e_receptor", 0.0),
+                       mg.get("e_ligand", 0.0), n_img))
         cards.append(["MM-GBSA \u0394E (no entropy term)",
-                      "%.1f \u00b1 %.1f kcal/mol"
-                      % (mg.get("dG_kcal", 0.0), (mg.get("sem_kj", 0.0)) / 4.184),
-                      "mean \u00b1 standard error \u00b7 %d frames" % int(mg.get("frames", 0))])
+                      "%.1f \u00b1 %.1f kcal/mol" % (mg.get("dG_kcal", 0.0), sem), sous])
+        if mg.get("TdS_kcal") is not None:
+            dg = float(mg["dG_kcal"]) - float(mg["TdS_kcal"])
+            cards.append(["Binding free energy \u0394G", "%.1f kcal/mol" % dg,
+                          "\u0394E minus T\u00b7\u0394S = %.1f \u2212 (%.1f)"
+                          % (mg.get("dG_kcal", 0.0), mg.get("TdS_kcal", 0.0))])
+    elif mg.get("error"):
+        cards.append(["MM-GBSA", "not computed", str(mg.get("error"))[:110]])
 
     charts = []
     if rmsd_prot or rmsd_lig:
@@ -207,10 +232,50 @@ def construire(report: Dict, reglages: Optional[Dict] = None, titre: str = "") -
         if rmsd_lig:
             series.append({"name": "Ligand (protein-fitted)", "x": temps_ns, "y": rmsd_lig})
         charts.append({"title": "RMSD over time", "xlabel": "Time (ns)", "ylabel": "RMSD (\u00c5)",
-                       "xname": "t =", "unit": " \u00c5", "frames": True, "series": series})
+                       "xname": "t =", "unit": " \u00c5", "frames": True, "series": series,
+                       "help": "Each frame is superposed on the first by fitting the protein "
+                               "backbone. A plateau means the structure has settled; a steady "
+                               "rise means it has not.",
+                       "skippable": True})
+    if rmsd_prot and rmsd_lig:
+        # LE RMSD DE LA PROTÉINE A SA PROPRE FIGURE.
+        #
+        # Sur les mêmes axes que celui du ligand il s'écrase : le ligand bouge de plusieurs
+        # ångströms là où le squelette varie de quelques dixièmes, et la courbe de la protéine
+        # devient une ligne plate collée à l'axe — ce qui revient à ne pas l'avoir.
+        charts.append({"title": "Protein RMSD over time", "xlabel": "Time (ns)",
+                       "ylabel": "RMSD (\u00c5)", "xname": "t =", "unit": " \u00c5", "frames": True,
+                       "signed": True, "skippable": True,
+                       "help": "The protein backbone alone, on its own scale. Read the plateau: "
+                               "its height says how far the fold has settled, its flatness says "
+                               "whether it has settled at all.",
+                       "series": [{"name": "Protein (backbone)", "x": temps_ns, "y": rmsd_prot}]})
+    serie_gb = [float(x) for x in (mg.get("dG_frames_kcal") or [])]
+    if serie_gb:
+        # Le MM-GBSA n'a pas forcément une valeur par image de trajectoire : on étale sa série sur
+        # la même durée plutôt que de supposer une correspondance qui n'existe pas.
+        if len(serie_gb) == len(temps_ns):
+            xs = temps_ns
+        elif len(temps_ns) > 1:
+            pas = (temps_ns[-1] - temps_ns[0]) / max(1, len(serie_gb) - 1)
+            xs = [temps_ns[0] + i * pas for i in range(len(serie_gb))]
+        else:
+            xs = list(range(len(serie_gb)))
+        charts.append({"title": "MM-GBSA \u0394E per frame", "xlabel": "Time (ns)",
+                       "ylabel": "\u0394E (kcal/mol)", "xname": "t =", "unit": " kcal/mol",
+                       "frames": True, "signed": True,
+                       "help": "Complex minus receptor minus ligand, each in implicit GBn2 "
+                               "solvent, frame by frame. Judge the mean by the SPREAD: a value "
+                               "that drifts across the trajectory is not converged. There is no "
+                               "entropy term unless you asked for one, so this ranks ligands on "
+                               "one protein rather than giving an absolute affinity.",
+                       "series": [{"name": "\u0394E", "x": xs, "y": serie_gb}]})
     if contacts:
         charts.append({"title": "Ligand\u2013protein contacts", "xlabel": "Time (ns)",
                        "ylabel": "Protein heavy atoms", "xname": "t =", "yd": 0, "frames": True,
+                       "help": "Protein heavy atoms within the contact distance of a ligand "
+                               "heavy atom. A count that collapses to zero means the ligand "
+                               "has left the pocket.",
                        "series": [{"name": "Contacts", "x": temps_ns, "y": contacts}]})
     if rg:
         # « signed » veut dire : garder l'étendue des données au lieu de partir de zéro. Un rayon de
@@ -220,11 +285,15 @@ def construire(report: Dict, reglages: Optional[Dict] = None, titre: str = "") -
         charts.append({"title": "Radius of gyration", "xlabel": "Time (ns)",
                        "ylabel": "Rg (\u00c5)", "xname": "t =", "unit": " \u00c5", "frames": True,
                        "signed": True,
+                       "help": "Overall compactness of the protein. A sudden rise means the "
+                               "fold is opening up; a slow drift may simply be the box settling.",
                        "series": [{"name": "Rg", "x": temps_ns, "y": rg}]})
     if rmsf:
         residus = [float(r) for r in (report.get("residues") or range(1, len(rmsf) + 1))]
         charts.append({"title": "C\u03b1 RMSF", "xlabel": "Residue", "ylabel": "RMSF (\u00c5)",
                        "xname": "residue", "xd": 0, "unit": " \u00c5",
+                       "help": "How much each C-alpha moves around its own mean position. "
+                               "Peaks are loops and chain ends; a rigid core stays low.",
                        "series": [{"name": "C\u03b1 RMSF", "x": residus, "y": rmsf}]})
 
     hb = report.get("hbonds") or []
@@ -268,6 +337,10 @@ def construire(report: Dict, reglages: Optional[Dict] = None, titre: str = "") -
             "entropy of the solute nor the cost of immobilising the ligand \u2014 so it is not a "
             "binding free energy and its absolute value carries no meaning. Use it to RANK ligands "
             "on the same protein and the same protocol.")
+    # COMMENT LES LIAISONS HYDROGÈNE SONT DÉTECTÉES : une occupation sans son critère ne se
+    # compare à rien, ni d'une étude à l'autre, ni avec la littérature.
+    method += (" Hydrogen bonds are detected with the criterion of Baker-Hubbard, kept when "
+               "present in at least %d %% of the frames." % round(100 * seuil))
 
     avert = report.get("skip_warning") or ""
     if report.get("analysis_error"):

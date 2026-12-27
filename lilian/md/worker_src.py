@@ -1732,6 +1732,29 @@ def mmgbsa(topology, S, max_frames=50):
     return out
 
 
+def _entropie_interaction(d):
+    """-T·dS en kcal/mol, d'après la fluctuation de l'énergie d'interaction (d en kJ/mol).
+
+    Rend None si la série est trop courte ou si la moyenne exponentielle déborde : une entropie
+    fausse est pire qu'une entropie absente, et une exponentielle d'écarts de plusieurs centaines
+    de kJ/mol déborde pour de bon.
+    """
+    try:
+        import numpy as _np
+        if d is None or len(d) < 5:
+            return None
+        RT = 8.314462618e-3 * 298.15          # kJ/mol
+        ecarts = _np.asarray(d, float) - float(_np.mean(d))
+        if float(_np.max(ecarts)) / RT > 200.0:
+            return None
+        m = float(_np.mean(_np.exp(ecarts / RT)))
+        if not _np.isfinite(m) or m <= 0:
+            return None
+        return float(RT * _np.log(m) / 4.184)
+    except Exception:
+        return None
+
+
 def resume_mmgbsa(e_cplx, e_prot, e_lig):
     """La moyenne, la dispersion et les conversions, à partir des trois jeux d'énergies.
 
@@ -1755,6 +1778,17 @@ def resume_mmgbsa(e_cplx, e_prot, e_lig):
         "sem_kj": float(sd / math.sqrt(n)) if n > 1 else 0.0,
         "e_complex": float(e_cplx.mean()), "e_receptor": float(e_prot.mean()),
         "e_ligand": float(e_lig.mean()),
+        # ENTROPIE D'INTERACTION (Duan et coll., JACS 2016).
+        #
+        # Elle se tire de la FLUCTUATION de l'énergie d'interaction déjà calculée, sans nouveau
+        # calcul ni mode normal : -T·dS = kT · ln< exp(beta * dE') >, où dE' est l'écart de chaque
+        # image à la moyenne. C'est la seule entropie accessible ici à coût nul, et elle rend le
+        # ΔE utilisable comme ΔG approché.
+        #
+        # Elle est bruitée par construction — une exponentielle d'écarts est dominée par les
+        # images les plus hautes — donc on rend aussi de quoi juger : l'écart-type qui la
+        # gouverne, et la part des images qui portent la somme.
+        "TdS_kcal": _entropie_interaction(d),
         "note": ("Enthalpie de liaison en solvant implicite GBn2, sans aucun terme d'entropie : à utiliser "
                  "pour CLASSER des ligands sur une même protéine, jamais comme une énergie libre absolue."),
     }

@@ -1,9 +1,8 @@
 # À FAIRE SUR GITHUB — le fichier du workflow n'arrive pas quand tu envoies tes fichiers
 
-> **Étape 16** : le workflow a changé — les deux étapes de la table RMN empirique ont disparu avec la fonction
-> elle-même. Ce n'est pas urgent : si tu gardes l'ancien workflow, la compilation marche quand même (le script
-> `tools/build_nmr_table.py` est conservé exprès, il ne fait plus rien et sort en succès). Recoller le fichier
-> ci-dessous fait juste gagner une étape inutile.
+> **Ce fichier sert toujours**, et le bloc qu'il contient est régénéré à chaque envoi : c'est toujours le workflow
+> exact de la version que tu viens de recevoir. Tant que GitHub ignorera le dossier `.github` au glisser-déposer,
+> il faudra recoller ce fichier à la main — c'est la seule chose qui ne peut pas être automatisée de mon côté.
 
 ## Le problème
 

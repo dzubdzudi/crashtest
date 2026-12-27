@@ -178,14 +178,42 @@ def moteur(molecule, dossier):
             # `creationflags`, Windows ouvrirait autant de fenêtres de console clignotantes. Et
             # sans `encoding`, la sortie de xtb serait décodée avec l'encodage de la console,
             # qui casse au premier octet venu d'ailleurs.
-            p = subprocess.run([JOB["xtb"]] + list(JOB["args"]) + ["mol.xyz"], cwd=str(travail),
-                               env=env, capture_output=True, text=True, encoding="utf-8",
-                               errors="replace", stdin=subprocess.DEVNULL,
-                               creationflags=SANS_FENETRE)
+            def lancer(extra):
+                return subprocess.run([JOB["xtb"]] + list(JOB["args"]) + list(extra) + ["mol.xyz"],
+                                      cwd=str(travail), env=env, capture_output=True, text=True,
+                                      encoding="utf-8", errors="replace",
+                                      stdin=subprocess.DEVNULL, creationflags=SANS_FENETRE)
+
+            p = lancer([])
             f = travail / "gradient"
+            # UNE SCF QUI NE CONVERGE PAS N'ARRÊTE PLUS TOUT.
+            #
+            # Une recherche d'état de transition promène la molécule dans des géométries tendues :
+            # liaisons à moitié rompues, charges mal réparties. Sur l'une d'elles, le cycle
+            # auto-cohérent de xtb peut ne pas converger en 250 itérations — et comme CHAQUE
+            # gradient est indispensable, cet unique échec tuait la recherche entière après des
+            # minutes de calcul, avec pour seul message « did not converge ».
+            #
+            # On réessaie donc la même géométrie en laissant plus d'itérations, puis en relâchant
+            # la précision, puis en amorçant la densité autrement. Ces trois reprises coûtent
+            # quelques secondes là où l'échec coûtait toute la recherche.
+            if (p.returncode != 0 or not f.exists()) and "converge" in (p.stdout or ""):
+                for reprise in (["--iterations", "500"],
+                                ["--iterations", "1000", "--acc", "1.0"],
+                                ["--iterations", "1000", "--acc", "2.0", "--etemp", "1500"]):
+                    log("SCF non convergée : reprise avec %s" % " ".join(reprise))
+                    p = lancer(reprise)
+                    if p.returncode == 0 and f.exists():
+                        break
             if p.returncode != 0 or not f.exists():
-                raise RuntimeError("xtb n'a pas produit de gradient (code %s). Dernières lignes :\n%s"
-                                   % (p.returncode,
+                indice = ""
+                if "converge" in (p.stdout or ""):
+                    indice = ("\nLa SCF n'a pas convergé, même en relâchant les réglages. Cela "
+                              "vient presque toujours de la géométrie de départ (atomes trop "
+                              "proches, liaison à moitié dessinée) ou d'une charge ou d'une "
+                              "multiplicité qui ne correspondent pas à la molécule.")
+                raise RuntimeError("xtb n'a pas produit de gradient (code %s).%s Dernières lignes :\n%s"
+                                   % (p.returncode, indice,
                                       "\n".join((p.stdout or "").splitlines()[-8:])))
             e, g = lire_gradient(f.read_text(encoding="utf-8", errors="replace"))
             if len(g) != len(coords):

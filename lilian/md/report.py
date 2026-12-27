@@ -108,139 +108,23 @@ def _stats(xs: List[float]):
 
 
 def build(res: Dict, params: Dict, out_path) -> str:
-    """Écrit le rapport et renvoie son chemin."""
-    t_ns = [x / 1000.0 for x in (res.get("time_ps") or [])]
-    prot = [x * 10.0 for x in (res.get("rmsd_nm") or [])]            # nm -> Å
-    lig = [x * 10.0 for x in (res.get("rmsd_ligand_nm") or [])]
-    rg = [x * 10.0 for x in (res.get("rg_nm") or [])]
-    contacts = res.get("contacts") or []
-    rmsf = [x * 10.0 for x in (res.get("rmsf_nm") or [])]
-    resid = res.get("residues") or list(range(1, len(rmsf) + 1))
-    sp, sl, sc = _stats(prot), _stats(lig), _stats([float(x) for x in contacts])
+    """Écrit le rapport et renvoie son chemin.
 
-    cards = []
-    if sl:
-        cards.append(_card("Ligand RMSD", "%.2f ± %.2f Å" % (sl["mean"], sl["sd"]),
-                           "maximum %.2f Å · second half %.2f Å" % (sl["max"], sl["second_half"])))
-    if sp:
-        cards.append(_card("Protein RMSD", "%.2f ± %.2f Å" % (sp["mean"], sp["sd"]),
-                           "maximum %.2f Å" % sp["max"]))
-    if sc:
-        cards.append(_card("Ligand-protein contacts", "%.1f ± %.1f" % (sc["mean"], sc["sd"]),
-                           "heavy atoms within 4.0 A"))
-    cards.append(_card("Analysed duration", "%.3f ns" % (t_ns[-1] if t_ns else 0.0),
-                       "%d frames saved" % len(t_ns)))
-
-    charts = []
-    if t_ns and (prot or lig):
-        series = []
-        if prot:
-            series.append({"name": "Protein (backbone)", "x": t_ns, "y": prot})
-        if lig:
-            series.append({"name": "Ligand (fitted on the protein)", "x": t_ns, "y": lig})
-        charts.append({"title": "RMSD over time", "xlabel": "Time (ns)",
-                       "ylabel": "RMSD (Å)", "xname": "t =", "unit": " Å", "series": series,
-                       "help": "Each frame is superposed on the first by fitting the protein "
-                               "backbone. A plateau means the structure has settled; a steady "
-                               "rise means it has not."})
-    if t_ns and prot and lig:
-        # LE RMSD DE LA PROTÉINE A SA PROPRE FIGURE.
-        #
-        # Tracé sur les mêmes axes que celui du ligand, il s'écrase : le ligand bouge de plusieurs
-        # ångströms là où le squelette varie de quelques dixièmes, et la courbe de la protéine
-        # devenait une ligne plate collée à l'axe, illisible — ce qui revenait à ne pas l'avoir.
-        charts.append({"title": "Protein RMSD over time", "xlabel": "Time (ns)",
-                       "ylabel": "RMSD (Å)", "xname": "t =", "unit": " Å",
-                       "help": "The protein backbone alone, on its own scale. Read the plateau: "
-                               "its height says how far the fold has settled from the starting "
-                               "structure, and its flatness says whether it has settled at all.",
-                       "series": [{"name": "Protein (backbone)", "x": t_ns, "y": prot}]})
-    if t_ns and contacts:
-        charts.append({"title": "Ligand-protein contacts", "xlabel": "Time (ns)",
-                       "ylabel": "Number of atoms", "xname": "t =", "yd": 0,
-                       "help": "Protein heavy atoms within 4.0 Å of a ligand heavy atom. A contact count that collapses to zero means the ligand has left the pocket.",
-                       "series": [{"name": "Contacts", "x": t_ns, "y": [float(x) for x in contacts]}]})
-    if rmsf:
-        charts.append({"title": "Per-residue fluctuation (RMSF)", "xlabel": "Residue", "ylabel": "RMSF (Å)",
-                       "xname": "residue", "xd": 0, "unit": " Å",
-                       "help": "How much each C-alpha moves around its own mean position. Peaks are loops and chain ends; a rigid core should stay low.",
-                       "series": [{"name": "Cα", "x": [float(x) for x in resid], "y": rmsf}]})
-    if t_ns and rg:
-        charts.append({"title": "Radius of gyration", "xlabel": "Time (ns)", "ylabel": "Rg (Å)",
-                       "xname": "t =", "unit": " Å", "series": [{"name": "Rg", "x": t_ns, "y": rg}],
-                       "help": "Overall compactness of the protein. A sudden rise means the "
-                               "fold is opening up; a slow drift may simply be the box settling."})
-
-    # ---- MM-GBSA : IL N'EN FIGURAIT RIEN -----------------------------------------------------
-    #
-    # Le calcul tournait et rendait sa moyenne, mais le rapport n'en portait NI CARTE NI FIGURE :
-    # on lisait un zéro par défaut venu d'ailleurs, sans savoir si le calcul avait abouti, ni si
-    # la valeur était stable ou dérivait d'un bout à l'autre de la trajectoire.
-    gb = res.get("mmgbsa") or {}
-    if gb and gb.get("frames"):
-        cards.append(_card("MM-GBSA binding enthalpy", "%.1f ± %.1f kcal/mol"
-                           % (gb.get("dG_kcal", 0.0), (gb.get("dG_sd", 0.0) or 0.0) / 4.184),
-                           "%d frames · no entropy term" % int(gb.get("frames", 0))))
-        serie = [float(x) for x in (gb.get("dG_frames_kcal") or [])]
-        if serie:
-            # L'axe des temps du MM-GBSA est celui de la portion analysée : il n'y a pas forcément
-            # une image MM-GBSA par image de trajectoire.
-            if len(serie) == len(t_ns):
-                xs = t_ns
-            else:
-                pas = (t_ns[-1] - t_ns[0]) / max(1, len(serie) - 1) if len(t_ns) > 1 else 1.0
-                base = t_ns[0] if t_ns else 0.0
-                xs = [base + i * pas for i in range(len(serie))]
-            charts.append({"title": "MM-GBSA binding enthalpy per frame", "xlabel": "Time (ns)",
-                           "ylabel": "ΔH (kcal/mol)", "xname": "t =", "unit": " kcal/mol",
-                           "help": "Complex minus receptor minus ligand, each in implicit GBn2 "
-                                   "solvent, frame by frame. Use the SPREAD to judge the mean: a "
-                                   "value that drifts across the trajectory is not converged. "
-                                   "There is no entropy term, so this ranks ligands on one "
-                                   "protein — it is not an absolute free energy.",
-                           "series": [{"name": "ΔH", "x": xs, "y": serie}]})
-    elif gb.get("error") or gb.get("note_echec"):
-        cards.append(_card("MM-GBSA", "not computed",
-                           str(gb.get("error") or gb.get("note_echec"))[:120]))
-
-    hb = res.get("hbonds") or []
-    hb_txt = ("Ligand-protein hydrogen bonds present in at least 10 % of the frames: " + " ; ".join(hb)
-              if hb else "No ligand-protein hydrogen bond above the occupancy threshold.")
-
-    rows = [("Production duration", "%g ns" % params.get("production_ns", 0)),
-            ("Integration time step", "%g fs" % params.get("timestep_fs", 0)),
-            ("Temperature", "%g K" % params.get("temperature", 0)),
-            ("Protein force field", str(params.get("protein_ff", ""))),
-            ("Water model", str(params.get("water_model", ""))),
-            ("Ligand force field", str(params.get("ligand_ff", "")) or "—"),
-            ("Box shape", str(params.get("box_shape", ""))),
-            ("Solvation padding", "%g nm" % params.get("box_padding", 0)),
-            ("Ionic strength", "%g mol/L" % params.get("ion_concentration", 0)),
-            ("Random seed", str(params.get("seed", "")))]
-    table = "".join("<tr><td>%s</td><td>%s</td></tr>" % (_html.escape(a), _html.escape(b)) for a, b in rows)
-
-    method = (
-        "RMSD: each frame is superposed on the first one by fitting the protein backbone. The ligand is "
-        "NOT fitted again afterwards, so the reported value answers \u201chas the ligand moved inside "
-        "the pocket\u201d, not \u201chas its shape changed\u201d. Contacts: protein heavy atoms within "
-        "4.0 A of a ligand heavy atom. RMSF: fluctuation of each C-alpha around its mean position, "
-        "over the whole production. Hydrogen bonds are detected with the criterion of "
-        "Baker-Hubbard, with an occupancy threshold of 10 % of the frames.")
-
-    data = json.dumps({"charts": charts}, ensure_ascii=False)
-    sub = ("%s · %s / %s · %s" % (res.get("system_note", ""), params.get("protein_ff", ""),
-                                  params.get("water_model", ""), res.get("generated", "")))
-    doc = (
-        "<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'>"
-        "<meta name='viewport' content='width=device-width, initial-scale=1'>"
-        "<title>Molecular dynamics report</title><style>%s</style></head><body>"
-        "<h1>Molecular dynamics report</h1><div class='sub'>%s</div>"
-        "<div class='cards'>%s</div><div class='note'>%s</div>"
-        "<h2>Charts <span class='note'>(hover to read the values frame by frame)</span></h2>"
-        "<div class='grid' id='charts'></div>"
-        "<h2>Settings</h2><table>%s</table>"
-        "<h2>Method</h2><div class='note'>%s</div>"
-        "<script id='data' type='application/json'>%s</script><script>%s</script></body></html>"
-        % (CSS, _html.escape(sub), "".join(cards), _html.escape(hb_txt), table, _html.escape(method), data, JS))
-    Path(out_path).write_text(doc, encoding="utf-8")
-    return str(out_path)
+    UN SEUL CONSTRUCTEUR, DÉSORMAIS. Deux modules bâtissaient le rapport en parallèle : celui-ci,
+    et `rapport_html`, qui est celui que la fenêtre du logiciel emploie. Ils ont divergé — un
+    MM-GBSA, un RMSD de protéine à part et des explications par figure ajoutés ici ne sont jamais
+    apparus à l'écran, puisque l'écran lisait l'autre. Cette fonction n'est plus qu'une façade :
+    ce qui s'affiche dans le logiciel et ce qui part dans le fichier viennent du même endroit, et
+    ne peuvent plus se contredire.
+    """
+    from lilian.md import rapport_html
+    sous = []
+    if params.get("protein_ff"):
+        sous.append(str(params["protein_ff"]).replace("-all.xml", ""))
+    if params.get("water_model"):
+        sous.append(str(params["water_model"]))
+    if params.get("production_ns"):
+        sous.append("%g ns production" % float(params["production_ns"]))
+    if res.get("generated"):
+        sous.append(str(res["generated"]))
+    return rapport_html.ecrire(out_path, res, params, sous_titre=" \u00b7 ".join(sous))

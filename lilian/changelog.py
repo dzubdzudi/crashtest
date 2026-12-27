@@ -316,6 +316,49 @@ INSPIRED: List[Tuple[str, str]] = [
 # ----------------------------------------------------------------------------- journal des versions
 CHANGELOG: List[Release] = [
     Release(
+        "0.65.0", "2026-12-26",
+        "Un seul rapport de dynamique, et il porte enfin tout : MM-GBSA, RMSD de la protéine, "
+        "entropie, et un début de trajectoire qu'on écarte sans rien relancer",
+        added=[
+            "<b>Le début écarté se règle DANS le rapport.</b> Juger que les premières "
+            "nanosecondes sont à jeter demande justement d'avoir vu la courbe — et corriger "
+            "coûtait de tout relancer. Le réglage est maintenant dans la fenêtre : les courbes se "
+            "recoupent et les moyennes se refont à l'instant, puisque les images sont déjà là.",
+            "<b>Entropie d'interaction.</b> Elle se tire de la FLUCTUATION de l'énergie "
+            "d'interaction déjà calculée, sans mode normal ni calcul supplémentaire, et donne une "
+            "enthalpie libre de liaison ΔG à côté du ΔE. Elle refuse de répondre plutôt que "
+            "d'inventer quand la série est trop courte ou trop dispersée.",
+            "<b>Les figures reviennent sur deux colonnes</b>, comme avant.",
+        ],
+        fixed=[
+            "<b>IL Y AVAIT DEUX RAPPORTS.</b> Deux modules bâtissaient les figures en parallèle, "
+            "et la fenêtre du logiciel lisait l'autre : le MM-GBSA, le RMSD de la protéine seul "
+            "et les explications par figure ajoutés la version précédente n'ont jamais pu "
+            "apparaître. Il n'y en a plus qu'un ; ce qui s'affiche et ce qui part dans le fichier "
+            "viennent du même endroit.",
+            "<b>L'incertitude du MM-GBSA valait toujours 0,0.</b> La carte lisait une clé que le "
+            "calcul n'écrit pas. Et quand le ΔE tombe près de zéro — ce qui veut presque toujours "
+            "dire qu'un des trois systèmes n'a pas été construit comme on croit — la carte montre "
+            "désormais les trois énergies, au lieu d'un zéro qui n'apprend rien.",
+            "<b>Une SCF non convergée tuait toute une recherche d'état de transition.</b> Une "
+            "géométrie tendue sur cinquante suffisait : « Self consistent charge iterator did not "
+            "converge », et des minutes de calcul perdues. La même géométrie est reprise avec "
+            "plus d'itérations, puis une précision relâchée, puis une température électronique "
+            "plus haute — et si rien n'y fait, le message dit où chercher.",
+            "<b>Les vues du NEB sont éditables.</b> Je leur avais retiré leur barre d'outils en "
+            "pensant qu'elles ne servaient qu'à regarder : on ne pouvait plus rien corriger de ce "
+            "qu'on voyait. La sphère armillaire, elle, est partie : deux globes pour deux fois la "
+            "même information.",
+            "<b>Le repère de valence est coupé par défaut.</b> Il signale un écart le plus souvent "
+            "voulu ; qui le veut l'allume dans Réglages.",
+            "<b>Anglais.</b> Le journal des chemins de réaction — gradients, hessienne, point "
+            "selle, reprises — et les rappels sur la portée d'un résultat GFN2.",
+            "<b>Le titre du rapport a sa ligne</b> : sur celle des commandes, il poussait hors du "
+            "cadre les boutons qui permettent d'en sortir. Et les chiffres clés passent à la "
+            "ligne au lieu de se tronquer.",
+        ],
+    ),
+    Release(
         "0.64.0", "2026-12-26",
         "Le rapport d'une dynamique dit enfin ce qui s'est passé : la bonne durée, le ligand, le "
         "MM-GBSA, et une figure à la fois",
