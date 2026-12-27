@@ -159,6 +159,9 @@ class View3D(QWidget):
             self.tool_group.addButton(b)
             self.tool_buttons[key] = b
             lay.addWidget(b)
+        # RACCOURCIS CHIFFRÉS : changer d'outil sans quitter la molécule des yeux.
+        from lilian.ui import raccourcis_outils
+        raccourcis_outils.numeroter(self, [k for k, _ic, _tip in TOOLS], taille=21)
         # LISTE DES ÉLÉMENTS : le tableau périodique passe EN BAS de la liste, après tous les éléments.
         # En bouton séparé il prenait une place que l'écran 3D n'a pas, et on finissait par ne plus voir le
         # choix d'élément lui-même.
@@ -744,6 +747,33 @@ class View3D(QWidget):
         self._anim_timer.stop()
         self.update()
 
+    def adopter_image_affichee(self) -> bool:
+        """Écrit dans la molécule les coordonnées de l'image affichée, puis quitte le défilement.
+
+        Rend True si quelque chose a été adopté. Sans image affichée, ou si le nombre d'atomes ne
+        correspond pas — une image venue d'une autre structure —, rien n'est touché : mieux vaut
+        laisser la molécule intacte que lui coller des coordonnées qui ne sont pas les siennes.
+        """
+        images = getattr(self, "_anim", None)
+        if not images or self.mol is None or not self.mol.atoms:
+            return False
+        try:
+            i = int(getattr(self, "_anim_i", 0) or 0)
+            coords = np.asarray(images[min(i, len(images) - 1)], float).reshape(-1, 3)
+        except Exception:
+            return False
+        if len(coords) != len(self.mol.atoms):
+            self.stop_frames()
+            return False
+        if self._locked():
+            return False
+        self.mol.push_undo()
+        for a, (x, y, z) in zip(self.mol.atoms, coords):
+            a.x, a.y, a.z = float(x), float(y), float(z)
+        self.stop_frames()
+        self.mol.changed("geom")
+        return True
+
     def stop_frames(self):
         self._anim_timer.stop()
         self._anim = None
@@ -1241,6 +1271,8 @@ class View3D(QWidget):
         import time
         if not self.mol.atoms or self._locked():
             return
+        # On optimise ce qui est à l'écran, pas ce qui était là avant le scan.
+        self.adopter_image_affichee()
         avant = np.array([[a.x, a.y, a.z] for a in self.mol.atoms], float)
         self.mol.push_undo()
         t0 = time.time()
@@ -1782,6 +1814,19 @@ class View3D(QWidget):
     def mousePressEvent(self, e):
         x, y = e.position().x(), e.position().y()
         self.setFocus()
+        # TOUCHER LA STRUCTURE, C'EST SORTIR DU DÉFILEMENT D'IMAGES.
+        #
+        # Après un scan, la vue n'affiche plus la molécule mais les images du chemin, rangées dans
+        # `_anim` : la molécule, elle, garde la géométrie d'avant le calcul. Tout ce qui s'appuie
+        # sur elle travaille alors sur une structure différente de celle qu'on a sous les yeux —
+        # une optimisation déclarait « déjà au minimum, rien n'a bougé » parce qu'elle portait sur
+        # l'ancienne géométrie, et la règle ne trouvait rien à mesurer là où on cliquait, puisque
+        # les atomes étaient dessinés ailleurs. C'est le même défaut, vu de deux côtés.
+        #
+        # L'image affichée devient donc la molécule dès qu'on prend un outil qui la touche : si on
+        # édite en regardant l'image 17, c'est l'image 17 qu'on veut éditer.
+        if self.tool != "nav":
+            self.adopter_image_affichee()
         w, h = self.width(), self.height()
         self._moved = False
         self._last = (x, y)

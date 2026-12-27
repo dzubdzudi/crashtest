@@ -102,6 +102,12 @@ class View2D(QWidget):
         self.setMouseTracking(True)
         self.tool_buttons = {}
         self._build_ui()
+        # RACCOURCIS CHIFFRÉS, dans l'ordre de la rangée principale : les outils de dessin
+        # d'abord, puisque ce sont ceux qu'on alterne sans arrêt.
+        from lilian.ui import raccourcis_outils
+        raccourcis_outils.numeroter(
+            self, ["select", "hand", "draw", "wedge", "hash", "erase", "brush", "image"],
+            taille=ICON)
         self.set_molecule(mol or Molecule())
 
     # ------------------------------------------------------------ interface

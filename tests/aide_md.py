@@ -33,8 +33,25 @@ def charger(noms, journal=None):
 
     import numpy as np
 
+    # LES AUXILIAIRES APPELÉS PAR LES FONCTIONS DEMANDÉES SONT CHARGÉS AUSSI.
+    #
+    # Un test nomme la fonction qu'il éprouve, pas la liste de celles qu'elle appelle — il ne peut
+    # pas la connaître, et elle change avec le code. Sans cela, ajouter un auxiliaire dans le
+    # moteur fait tomber d'anciens tests sur un NameError qui ne dit rien du défaut cherché : le
+    # test échoue parce que son bac à sable est incomplet, pas parce que le logiciel a régressé.
     arbre = ast.parse(source_embarquee())
-    voulues = [n for n in arbre.body if isinstance(n, ast.FunctionDef) and n.name in set(noms)]
+    toutes = {n.name: n for n in arbre.body if isinstance(n, ast.FunctionDef)}
+    besoin, a_voir = set(noms), list(noms)
+    while a_voir:
+        courant = toutes.get(a_voir.pop())
+        if courant is None:
+            continue
+        for n in ast.walk(courant):
+            if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) \
+                    and n.func.id in toutes and n.func.id not in besoin:
+                besoin.add(n.func.id)
+                a_voir.append(n.func.id)
+    voulues = [n for nom, n in toutes.items() if nom in besoin]
     manquantes = set(noms) - {n.name for n in voulues}
     assert not manquantes, "fonctions absentes du programme embarqué : %s" % sorted(manquantes)
     espace = {"np": np, "math": math, "json": json, "os": os, "sys": sys, "time": time,
@@ -46,6 +63,13 @@ def charger(noms, journal=None):
     except Exception:
         pass
     exec(compile(ast.Module(body=voulues, type_ignores=[]), "<worker>", "exec"), espace)
+    # LE JOURNAL DU TEST REPREND LA MAIN APRÈS L'EXÉCUTION.
+    #
+    # Le moteur définit lui-même une fonction `log`, et le chargement des dépendances peut
+    # l'amener ici : elle écraserait alors celle du test, qui n'observerait plus rien. On la
+    # repose donc en dernier, car c'est souvent la seule trace de ce que le code a décidé.
+    if journal is not None:
+        espace["log"] = journal.append
     return espace
 
 
