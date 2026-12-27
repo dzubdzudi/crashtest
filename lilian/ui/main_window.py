@@ -451,13 +451,27 @@ class MainWindow(QMainWindow):
         self.nmr_dock.raise_()
         self.nmr_panel.raise_()
 
+    def _montrer_la_3d(self):
+        """S'assure que la vue 3D est à l'écran : c'est dans elle qu'on désigne les atomes.
+
+        En mode « 2D » seul, l'instruction « désigne deux atomes dans la vue 3D » parle d'une vue
+        qui n'est pas affichée. On clique dans le dessin, rien ne se passe, et la commande paraît
+        sans effet — le panneau s'ouvre, mais le scan reste impossible à lancer.
+        """
+        if not self.view3d.isVisible():
+            self.set_view_mode(1)                 # 2D/3D : le dessin reste sous les yeux
+            for b in getattr(self, "view_btns", []) or []:
+                b.setChecked(b.text() == "2D/3D")
+
     def relaxed_scan(self):
         """Scan relaxé depuis le menu DFT : ouvre le panneau de calcul et demande les deux atomes."""
         if not self.mol.atoms:
-            self.view3d.say("Dessine d'abord une molécule.")
+            self.view3d.say(_tr("Dessine d'abord une molécule."))
             return
         self.calc_dock.show()
+        self.calc_dock.raise_()
         self.calc.raise_()
+        self._montrer_la_3d()
         self.calc.begin_scan_pick()
 
     def open_neb(self):

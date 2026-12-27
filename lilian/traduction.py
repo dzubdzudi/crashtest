@@ -1477,14 +1477,9 @@ FR_EN.update({
         "<b>Single point</b><br>Energy at the current geometry, moving nothing. The shortest "
         "calculation.",
     "<b>Potentiel électrostatique</b> peint sur la surface d'isodensité. Rouge : potentiel négatif, "
-    "riche en électrons — attaqué par un électrophile. Bleu : potentiel positif.<br>"
-    "<span style='color:#FFB74D'>Demande un niveau PySCF (HF, DFT…). Les méthodes GFN-xtb ne "
-    "calculent pas de potentiel électrostatique : choisis le mot-clé « Carte ESP » avec un niveau "
-    "PySCF.</span>":
+    "riche en électrons — attaqué par un électrophile. Bleu : potentiel positif.":
         "<b>Electrostatic potential</b> painted on the isodensity surface. Red: negative potential, "
-        "electron-rich — attacked by an electrophile. Blue: positive potential.<br>"
-        "<span style='color:#FFB74D'>Requires a PySCF level (HF, DFT…). GFN-xtb methods do not "
-        "compute an electrostatic potential: choose the “ESP map” keyword with a PySCF level.</span>",
+        "electron-rich — attacked by an electrophile. Blue: positive potential.",
     "<b>Potentiel électrostatique</b><br>Carte du potentiel sur la surface d'isodensité : où la "
     "molécule est riche et où elle est pauvre en électrons. Indisponible en semi-empirique.":
         "<b>Electrostatic potential</b><br>A map of the potential on the isodensity surface: where "

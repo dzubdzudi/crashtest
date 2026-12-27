@@ -10,6 +10,31 @@ Ces messages arrivent dans l'interface par `on_log`, qui les traduit à l'affich
 """
 
 MOTEURS = {
+    'Zéro est correct : le ligand a quitté la poche (%.2f nm).':
+        'Zero is correct: the ligand has left the pocket (%.2f nm).',
+    'Résultat faux, à ne pas utiliser : ligand au contact (%.2f nm).':
+        'Wrong result, do not use: ligand in contact (%.2f nm).',
+
+    'Résultat inexploitable : distance protéine–ligand non mesurable.':
+        'Unusable result: protein-ligand distance could not be measured.',
+    "Zéro est ici correct : le ligand a quitté la poche (au plus près %.2f nm), il n'y a plus d'interaction à mesurer.":
+        'Zero is correct here: the ligand has left the pocket (closest approach %.2f nm), there is no interaction left to measure.',
+    "Résultat faux, à ne pas utiliser : le ligand est au contact (%.2f nm) et l'énergie d'interaction ressort pourtant nulle.":
+        'Wrong result, do not use: the ligand is in contact (%.2f nm) yet the interaction energy comes out as zero.',
+
+    "L'énergie d'interaction est nulle et la distance protéine–ligand n'a pas pu être mesurée : ce résultat n'est pas exploitable.":
+        'The interaction energy is zero and the protein-ligand distance could not be measured: this result cannot be used.',
+    "Le ligand s'est éloigné de la protéine (au plus près : %.2f nm) : il n'y a plus d'interaction à mesurer, et une énergie nulle est ici le résultat correct, non une panne de calcul.":
+        'The ligand has moved away from the protein (closest approach: %.2f nm): there is no interaction left to measure, and a zero energy is the correct result here, not a failed calculation.',
+    "Le ligand est au contact de la protéine (au plus près : %.2f nm) et l'énergie d'interaction ressort pourtant nulle : ce résultat est faux, il ne faut pas s'en servir.":
+        'The ligand is in contact with the protein (closest approach: %.2f nm) yet the interaction energy comes out as zero: this result is wrong and must not be used.',
+
+    "Géométrie non calculable (%d/12) : l'optimiseur est repoussé vers une zone calculable.":
+        'Geometry cannot be computed (%d/12): the optimiser is pushed back towards a computable region.',
+
+    "Axe du temps : les réglages annoncent %.3f ps entre images, la trajectoire en montre %.3f ps. C'est la trajectoire qui fait foi.":
+        'Time axis: the settings announce %.3f ps between frames, the trajectory shows %.3f ps. The trajectory is what counts.',
+
     "xtb n'a pas produit de gradient (code %s).%s Dernières lignes :\n%s":
         'xtb produced no gradient (exit code %s).%s Last lines:\n%s',
     "\nLa SCF n'a pas convergé, même en relâchant les réglages. Cela vient presque toujours de la géométrie de départ (atomes trop proches, liaison à moitié dessinée) ou d'une charge ou d'une multiplicité qui ne correspondent pas à la molécule.":

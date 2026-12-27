@@ -101,7 +101,20 @@ class _Vue(QGroupBox):
 
     # -- remplissage -------------------------------------------------------------------------
     def poser(self, mol: Optional[Molecule], source: str = ""):
-        self.mol = mol
+        """Pose une COPIE de la molécule dans cette vue.
+
+        POURQUOI UNE COPIE. « Reprendre le dessin » rend l'objet molécule du logiciel lui-même.
+        Posé tel quel dans les deux vues, c'est le MÊME objet des deux côtés : déplacer un atome
+        à gauche le déplaçait à droite, et les deux extrémités du chemin restaient identiques
+        quoi qu'on fasse — ce qui rend la bande élastique sans objet, puisqu'elle relie deux
+        géométries différentes.
+
+        La copie isole aussi le dessin principal : on peut retravailler une extrémité ici sans
+        toucher à la molécule ouverte dans Lilian.
+        """
+        import copy
+        self.mol = copy.deepcopy(mol) if mol is not None else None
+        mol = self.mol
         if mol is None or not mol.atoms:
             self.mol = None
             self.etat.setText(_tr("vide"))

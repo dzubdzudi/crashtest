@@ -1099,12 +1099,14 @@ class CalcPanel(QWidget):
         self.tabs.addTab(w, _tr("Charges / Fukui"))
         # ---------------------------------------------------------------- carte ESP
         w = QWidget(); l = QVBoxLayout(w)
+        # L'AVERTISSEMENT « IL FAUT PySCF » A ÉTÉ RETIRÉ.
+        #
+        # Il datait d'avant la carte ESP calculée par GFN2 : il annonçait que xtb ne sait pas la
+        # faire, alors que le calcul tourne et rend sa carte. Un message qui contredit ce que le
+        # logiciel vient de produire fait conclure à un échec.
         l.addWidget(_wrapped("<b>Potentiel électrostatique</b> peint sur la surface d'isodensité. "
                              "Rouge : potentiel négatif, riche en électrons — attaqué par un "
-                             "électrophile. Bleu : potentiel positif.<br>"
-                             "<span style='color:#FFB74D'>Demande un niveau PySCF (HF, DFT…). Les méthodes "
-                             "GFN-xtb ne calculent pas de potentiel électrostatique : choisis le mot-clé "
-                             "« Carte ESP » avec un niveau PySCF.</span>"))
+                             "électrophile. Bleu : potentiel positif."))
         f = QFormLayout()
         self.esp_iso = QDoubleSpinBox(); self.esp_iso.setDecimals(4); self.esp_iso.setRange(0.0002, 0.05)
         self.esp_iso.setSingleStep(0.0005); self.esp_iso.setValue(surfaces.DEFAULT_ISO)
@@ -2719,6 +2721,15 @@ class CalcPanel(QWidget):
         choisis — on ne peut donc plus lancer un scan « sur rien » et tomber sur un message d'erreur.
         """
         self._scan_en_amorce = True
+        # LA ZONE RÉSULTATS DOIT ÊTRE VISIBLE : LA CONFIGURATION DU SCAN EST DEDANS.
+        #
+        # Cette zone reste masquée tant qu'aucun calcul n'a abouti, pour laisser toute la place à
+        # la configuration. Mais l'onglet « Scan » en fait partie : sur une session neuve, demander
+        # un scan relaxé sélectionnait un onglet à l'intérieur d'un widget masqué. Le panneau
+        # s'ouvrait sur la configuration de calcul, la consigne « désigne deux atomes » n'était
+        # affichée nulle part, et aucun scan ne pouvait être préparé — ce qu'il fallait comprendre
+        # comme « cliquer sur scan ouvre l'onglet calcul ».
+        self._give_room_to_results()
         # LA CONFIGURATION REVIENT, PUISQU'ON PRÉPARE UN NOUVEAU SCAN.
         #
         # Après un scan, `_show_scan_config(False)` replie les réglages pour laisser la place à la
