@@ -57,6 +57,23 @@ HARTREE_KCAL = 627.509474
 # Windows ouvre une fenêtre de console pour chaque processus lancé sans ce drapeau.
 SANS_FENETRE = 0x08000000 if sys.platform.startswith("win") else 0
 
+# En deçà de cette distance (ångströms), aucune méthode électronique ne tient : la matrice de
+# recouvrement devient singulière et la diagonalisation échoue au lieu de rendre une énergie haute.
+SEUIL_CONTACT = 0.55
+
+
+def _trop_proches(xyz_ang):
+    """Rend la paire la plus rapprochée si elle est sous le seuil, sinon None."""
+    n = len(xyz_ang)
+    pire, d_pire = None, 1.0e9
+    for i in range(n):
+        for j in range(i + 1, n):
+            d = float(np.linalg.norm(xyz_ang[i] - xyz_ang[j]))
+            if d < d_pire:
+                pire, d_pire = (i, j, d), d
+    return pire if (pire is not None and d_pire < SEUIL_CONTACT) else None
+
+
 JOB = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
 DOSSIER = Path(JOB["workdir"])
 JOURNAL = DOSSIER / "journal_chemin.txt"
@@ -160,8 +177,33 @@ def moteur(molecule, dossier):
         def __init__(self, mol):
             super().__init__(mol)
             self.appels = 0
+            self.secours = 0
             self.dossier = Path(dossier)
             self.els = list(mol.elem)
+
+        def _repulsion(self, xyz_ang, paire):
+            """Énergie haute et gradient qui écarte les atomes trop proches.
+
+            Ce n'est pas de la chimie : c'est un mur. L'optimiseur reçoit une valeur franchement
+            mauvaise et une pente qui l'en éloigne, donc il rebrousse chemin — exactement ce
+            qu'on attend d'un pas qui mène dans une géométrie impossible.
+            """
+            n = len(xyz_ang)
+            g = np.zeros((n, 3))
+            e = 0.0
+            for i in range(n):
+                for j in range(i + 1, n):
+                    v = xyz_ang[i] - xyz_ang[j]
+                    d = float(np.linalg.norm(v))
+                    if d < SEUIL_CONTACT and d > 1e-9:
+                        manque = SEUIL_CONTACT - d
+                        e += 10.0 * manque ** 2
+                        f = -20.0 * manque * v / d          # hartree par ångström
+                        g[i] += f
+                        g[j] -= f
+            self.energy = float(e) + 1.0
+            # geomeTRIC attend un gradient en hartree/bohr : on reconvertit.
+            return {"energy": self.energy, "gradient": (g * BOHR).ravel()}
 
         def calc_new(self, coords, dirname):
             if interrompu():
@@ -170,6 +212,16 @@ def moteur(molecule, dossier):
             travail = self.dossier / ("grad_%05d" % self.appels)
             travail.mkdir(parents=True, exist_ok=True)
             xyz_ang = np.asarray(coords, float).reshape(-1, 3) * BOHR
+            # UNE GÉOMÉTRIE IMPOSSIBLE EST ÉCARTÉE AVANT D'ATTEINDRE xtb.
+            #
+            # Une recherche d'état de transition explore ; il lui arrive de proposer un pas qui
+            # superpose deux atomes. xtb n'y échoue pas proprement : la diagonalisation de
+            # l'hamiltonien casse — « mctc_lapack_dsygvd_fact_subspace: Failed to compute
+            # eigenvalues » — et aucune relance d'itérations n'y change rien, puisque le problème
+            # n'est pas le nombre d'itérations mais la géométrie elle-même.
+            trop = _trop_proches(xyz_ang)
+            if trop is not None:
+                return self._repulsion(xyz_ang, trop)
             (travail / "mol.xyz").write_text(bloc_xyz(self.els, xyz_ang, "gradient"),
                                              encoding="utf-8")
             env = dict(os.environ)
@@ -212,6 +264,16 @@ def moteur(molecule, dossier):
                               "vient presque toujours de la géométrie de départ (atomes trop "
                               "proches, liaison à moitié dessinée) ou d'une charge ou d'une "
                               "multiplicité qui ne correspondent pas à la molécule.")
+                # DERNIER RECOURS AVANT D'ABANDONNER : on rend à l'optimiseur une énergie très
+                # haute et une force qui écarte les atomes. Il voit une région infranchissable et
+                # recule de lui-même, au lieu que toute la recherche s'arrête sur un pas unique.
+                # Au-delà de quelques substitutions, c'est que la géométrie de départ ne tient pas
+                # debout, et il faut le dire plutôt que de tourner en rond.
+                self.secours += 1
+                if self.secours <= 12:
+                    log("Géométrie non calculable (%d/12) : l'optimiseur est repoussé vers une "
+                        "zone calculable." % self.secours)
+                    return self._repulsion(xyz_ang, None)
                 raise RuntimeError("xtb n'a pas produit de gradient (code %s).%s Dernières lignes :\n%s"
                                    % (p.returncode, indice,
                                       "\n".join((p.stdout or "").splitlines()[-8:])))

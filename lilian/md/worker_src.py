@@ -1430,14 +1430,52 @@ def analyser(tag, topology):
     étaient donc saisis dans l'interface, enregistrés dans le code de reproductibilité… et sans
     aucun effet, sans que rien ne le dise.
     """
+    # LE PAS EST DÉDUIT DE CE QUI A RÉELLEMENT TOURNÉ, pas de ce qui a été demandé.
+    #
+    # `pas_entre_images()` le calcule depuis les réglages — intervalle de rapport × pas
+    # d'intégration. Ce produit peut ne pas correspondre à ce que les rapporteurs ont écrit : une
+    # production menée par tranches, une reprise, un intervalle rectifié en cours de route, et
+    # l'axe du temps annonce le dixième de la durée vraie. C'est ce qui faisait lire « 0 à
+    # 0,1 ns » sur une nanoseconde, trois versions de suite.
+    #
+    # La durée produite et le nombre d'images écrites, eux, sont des FAITS. Leur quotient est le
+    # pas, quelles que soient les intentions des réglages. On compare les deux et, en cas de
+    # désaccord, on suit les faits — en le disant, car ce désaccord est lui-même un défaut à
+    # corriger ailleurs.
+    pas = pas_entre_images()
+    reel = pas_mesure(tag, pas)
+    if pas > 0 and reel > 0 and abs(reel - pas) / max(pas, reel) > 0.05:
+        log("Axe du temps : les réglages annoncent %.3f ps entre images, la trajectoire en montre "
+            "%.3f ps. C'est la trajectoire qui fait foi." % (pas, reel))
     return analyse_trajectory(tag, topology,
                               contact_nm=float(S.get("contact_nm", 0.4) or 0.4),
                               hbond_occ=float(S.get("hbond_occ", 0.1) or 0.1),
                               skip_ns=float(S.get("skip_ns", 0.0) or 0.0),
                               view_frames=int(S.get("view_frames", 100) or 100),
-                              dt_ps=pas_entre_images(),
+                              dt_ps=(reel or pas),
                               ligand_resnames=tuple(S.get("ligand_resnames")
                                                     or ("LIG", "UNL", "UNK")))
+
+
+def pas_mesure(tag, defaut=0.0):
+    """Écart entre images déduit de la durée produite et du nombre d'images écrites.
+
+    Rend 0.0 si l'un des deux manque : mieux vaut retomber sur les réglages que sur un quotient
+    bâti sur une inconnue.
+    """
+    try:
+        import mdtraj as md
+        total_ps = float(S.get("production_ns", 0.0) or 0.0) * 1000.0
+        if total_ps <= 0 or not os.path.exists("%s.dcd" % tag):
+            return float(defaut) if defaut else 0.0
+        n = int(md.load("%s.dcd" % tag, top="system.pdb").n_frames)
+        if n < 2:
+            return float(defaut) if defaut else 0.0
+        # Les rapporteurs écrivent à l'intervalle, puis 2×, … : la première image n'est pas à
+        # t = 0, donc la durée se partage en n intervalles et non n-1.
+        return total_ps / float(n)
+    except Exception:
+        return float(defaut) if defaut else 0.0
 
 
 def analyse_trajectory(tag, topology, contact_nm=0.4, hbond_occ=0.1, skip_ns=0.0, view_frames=100,
@@ -1729,7 +1767,48 @@ def mmgbsa(topology, S, max_frames=50):
     e_prot = energies("mmgbsa_receptor.pdb", np.arange(n_prot))
     e_lig = energies("mmgbsa_ligand.pdb", np.arange(n_prot, sub.n_atoms))
     out["mmgbsa"] = resume_mmgbsa(e_cplx, e_prot, e_lig)
+
+    # UN ΔE NUL EST SOIT LE BON RÉSULTAT, SOIT UN DÉFAUT : LA DISTANCE TRANCHE.
+    #
+    # Si le ligand a quitté la poche pendant la dynamique, il n'interagit plus avec la protéine et
+    # zéro est la réponse juste — il faut alors le dire, pas laisser croire à une panne. S'il est
+    # au contact et que ΔE vaut quand même zéro, le calcul est en faute. Sans cette distance, les
+    # deux cas sont indiscernables, et c'est exactement la question posée par un rapport qui
+    # affiche trois énergies et une différence nulle.
+    out["mmgbsa"]["contact_min_nm"] = _distance_minimale(sub, n_prot)
+    _juger_mmgbsa(out["mmgbsa"])
     return out
+
+
+def _distance_minimale(sub, n_prot):
+    """Plus courte distance protéine–ligand (nm) sur les images retenues, ou None."""
+    try:
+        if n_prot <= 0 or sub.n_atoms <= n_prot:
+            return None
+        import itertools
+        paires = np.array(list(itertools.product(range(n_prot), range(n_prot, sub.n_atoms))),
+                          dtype=np.int32)
+        if len(paires) == 0:
+            return None
+        import mdtraj as md
+        return float(md.compute_distances(sub, paires, periodic=False).min())
+    except Exception:
+        return None
+
+
+def _juger_mmgbsa(r):
+    """Ajoute le verdict qui explique un ΔE nul, ou signale qu'il est anormal."""
+    d = r.get("contact_min_nm")
+    if abs(float(r.get("dG_kj") or 0.0)) >= 0.5:
+        return
+    if d is None:
+        r["alerte"] = "Résultat inexploitable : distance protéine–ligand non mesurable."
+    elif d > 0.6:
+        r["alerte"] = "Zéro est correct : le ligand a quitté la poche (%.2f nm)." % d
+    else:
+        r["alerte"] = "Résultat faux, à ne pas utiliser : ligand au contact (%.2f nm)." % d
+    log(r["alerte"])
+    return
 
 
 def _entropie_interaction(d):

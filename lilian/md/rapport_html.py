@@ -214,6 +214,17 @@ def construire(report: Dict, reglages: Optional[Dict] = None, titre: str = "") -
             sous = ("complex %.1f \u2212 receptor %.1f \u2212 ligand %.1f kJ/mol \u00b7 %d frames"
                     % (mg.get("e_complex", 0.0), mg.get("e_receptor", 0.0),
                        mg.get("e_ligand", 0.0), n_img))
+        elif mg.get("contact_min_nm") is not None:
+            sous += (" \u00b7 closest protein\u2013ligand approach %.2f nm"
+                     % float(mg["contact_min_nm"]))
+        # LE VERDICT SUR UN ΔE NUL PASSE AVANT LES TROIS ÉNERGIES.
+        #
+        # Une différence nulle lue sans explication ressemble à une panne. Le moteur a mesuré la
+        # distance protéine–ligand, qui dit laquelle des deux lectures est la bonne : ligand parti
+        # (zéro est juste) ou ligand au contact (zéro est faux). C'est cela qu'il faut lire en
+        # premier, et non le détail des trois énergies.
+        if mg.get("alerte"):
+            sous = str(mg["alerte"])
         cards.append(["MM-GBSA \u0394E (no entropy term)",
                       "%.1f \u00b1 %.1f kcal/mol" % (mg.get("dG_kcal", 0.0), sem), sous])
         if mg.get("TdS_kcal") is not None:

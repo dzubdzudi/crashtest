@@ -316,6 +316,36 @@ INSPIRED: List[Tuple[str, str]] = [
 # ----------------------------------------------------------------------------- journal des versions
 CHANGELOG: List[Release] = [
     Release(
+        "0.66.0", "2026-12-27",
+        "L'axe du temps suit la trajectoire, une énergie de liaison nulle dit pourquoi elle est "
+        "nulle, et une recherche d'état de transition ne meurt plus sur un seul mauvais pas",
+        fixed=[
+            "<b>L'axe du temps des rapports de dynamique était faux d'un facteur dix.</b> Il se "
+            "déduisait des réglages — intervalle de rapport multiplié par le pas d'intégration — "
+            "alors que les images écrites ne suivaient pas toujours ce produit. Une nanoseconde "
+            "s'affichait comme un dixième de nanoseconde. Le pas se déduit désormais de la durée "
+            "produite divisée par le nombre d'images écrites, deux faits et non deux intentions ; "
+            "en cas de désaccord, le journal le signale.",
+            "<b>Une énergie d'interaction MM-GBSA nulle ne disait pas si elle était juste.</b> "
+            "Zéro est la bonne réponse quand le ligand a quitté la poche, et une faute quand il "
+            "est au contact — sans la distance, les deux cas se ressemblent. La plus courte "
+            "distance protéine–ligand est maintenant mesurée et affichée avec le résultat, qui "
+            "porte son verdict : résultat correct, ou résultat à ne pas utiliser.",
+            "<b>Une recherche d'état de transition s'arrêtait sur une géométrie impossible.</b> "
+            "En explorant, l'optimiseur propose parfois un pas qui superpose deux atomes ; xtb "
+            "n'échoue pas proprement dessus — la diagonalisation de l'hamiltonien casse. Ces "
+            "géométries sont écartées avant d'atteindre xtb, et un échec résiduel renvoie une "
+            "énergie haute avec une force qui écarte les atomes : l'optimiseur recule au lieu que "
+            "toute la recherche s'arrête.",
+            "<b>Le scan relaxé semblait n'ouvrir que l'onglet de calcul.</b> En mode « 2D » seul, "
+            "la consigne invitait à désigner deux atomes dans une vue 3D qui n'était pas "
+            "affichée : on cliquait, rien ne se passait. La vue 3D revient désormais à l'écran "
+            "quand le scan la réclame.",
+            "<b>L'onglet ESP affirmait encore que GFN-xtb ne calcule pas de potentiel "
+            "électrostatique</b>, sous une carte que GFN2 venait de produire. Message retiré.",
+        ],
+    ),
+    Release(
         "0.65.0", "2026-12-26",
         "Un seul rapport de dynamique, et il porte enfin tout : MM-GBSA, RMSD de la protéine, "
         "entropie, et un début de trajectoire qu'on écarte sans rien relancer",
