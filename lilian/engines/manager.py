@@ -581,6 +581,9 @@ SONDE_VERSIONS = (
     # Noms pointés et paquets sans `__version__`, qui restaient tous à « ? ».
     "openff.toolkit", "openff.interchange", "openff.nagl", "openmmforcefields",
     "lxml", "tinydb", "validators", "importlib_resources", "pyscf_properties",
+    # psutil : c'est le Python des moteurs qui s'en sert pour mesurer la mémoire disponible, donc
+    # c'est sa version à lui qui compte, pas celle de l'interface.
+    "psutil",
 )
 
 

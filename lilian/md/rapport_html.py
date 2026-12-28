@@ -205,6 +205,18 @@ def construire(report: Dict, reglages: Optional[Dict] = None, titre: str = "") -
     mg = report.get("mmgbsa") or {}
 
     cards = []
+    # UN RAPPORT QUI OMET DOIT DIRE QU'IL OMET.
+    #
+    # Sans ligand identifié, trois sections disparaissaient — écart du ligand, contacts, liaisons
+    # hydrogène — et la page paraissait seulement incomplète : rien n'indiquait s'il n'y avait pas
+    # de ligand, si l'analyse avait échoué, ou si le logiciel était en défaut. On le dit.
+    if report.get("ligand_absent"):
+        cards.append(["Ligand", "not identified",
+                      "no separate molecule found beside the receptor, so ligand RMSD, contacts "
+                      "and hydrogen bonds do not apply to this system"])
+    elif report.get("ligand_resname"):
+        cards.append(["Ligand", str(report["ligand_resname"]),
+                      "identified as the separate molecule next to the receptor"])
     if sl:
         cards.append(["Ligand RMSD (protein-fitted)", _ms(sl) + " \u00c5",
                       "max %.2f \u00c5 \u00b7 2nd half %.2f \u00c5" % (sl["max"], sl["mean_2nd_half"])])

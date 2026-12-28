@@ -86,6 +86,7 @@ ROLES_EN: dict = {
     "TinyDB": "dependency of Meeko",
     "validators": "dependency of Meeko",
     "importlib_resources": "dependency of Meeko",
+    "psutil": "available memory and physical cores: what the engine can promise without failing",
 }
 
 
@@ -189,6 +190,9 @@ SOFTWARE: List[Software] = [
     Software("xtb", "6.8.0", "LGPL-3.0", "Stefan Grimme, Christoph Bannwarth, Sebastian Ehlert et collaborateurs",
              "C. Bannwarth et al., WIREs Comput. Mol. Sci. 2021, 11, e1493 ; GFN2-xTB : J. Chem. Theory Comput. "
              "2019, 15, 1652–1671", "méthodes semi-empiriques GFN-FF, GFN1-xTB, GFN2-xTB ; solvatation ALPB"),
+    Software("psutil", "voir Info", "BSD-3-Clause", "Giampaolo Rodola",
+             "G. Rodola, psutil, https://github.com/giampaolo/psutil",
+             "mémoire disponible et cœurs physiques : ce que le moteur peut promettre sans échouer"),
     Software("PySCF", "2.15.1", "Apache-2.0", "Qiming Sun et collaborateurs",
              "Q. Sun et al., J. Chem. Phys. 2020, 153, 024109",
              "HF, DFT, MP2, CCSD(T), fréquences, thermochimie, écrans RMN GIAO, solvatation PCM/COSMO"),
@@ -273,6 +277,7 @@ SOURCES = {
     "SciPy": "https://github.com/scipy/scipy",
     "xtb": "https://github.com/grimme-lab/xtb",
     "PySCF": "https://github.com/pyscf/pyscf",
+    "psutil": "https://github.com/giampaolo/psutil",
     "pyscf-properties": "https://github.com/pyscf/properties",
     "simple-dftd3": "https://github.com/dftd3/simple-dftd3",
     "geomeTRIC": "https://github.com/leeping/geomeTRIC",
@@ -315,6 +320,75 @@ INSPIRED: List[Tuple[str, str]] = [
 
 # ----------------------------------------------------------------------------- journal des versions
 CHANGELOG: List[Release] = [
+    Release(
+        "0.73.0", "2026-12-28",
+        "Le ligand du rapport MD, la mémoire promise à PySCF, les cœurs, et un panneau de scan qui "
+        "tient dans son volet",
+        fixed=[
+            "<b>Le rapport de dynamique prenait la protéine pour le ligand.</b> Le ligand était "
+            "choisi comme « le plus gros résidu non protéique » — une règle qui suppose que la "
+            "protéine a été reconnue et mise de côté. Quand elle ne l'est pas (résidus non "
+            "standard, complexe assemblé à la main, fichier sans gabarit connu), le plus gros "
+            "candidat EST la protéine : le rapport mesurait son écart par rapport à elle-même et "
+            "annonçait une distance de contact de 1,6 Å, la longueur d'une liaison covalente, "
+            "parce que les deux groupes comparés étaient le même objet. Le ligand est maintenant "
+            "reconnu à ce qui le définit : une molécule qui ne partage aucune liaison avec le "
+            "récepteur.",
+            "<b>Trois sections du rapport MD disparaissaient en silence.</b> L'écart du ligand, "
+            "les contacts et les liaisons hydrogène dépendaient tous d'une sélection « protéine et "
+            "squelette » : vide, ils tombaient ensemble. Or les contacts et les liaisons hydrogène "
+            "sont des distances mesurées image par image et n'ont aucun besoin de superposition. "
+            "Ils sont calculés dans tous les cas ; la superposition se rabat sur les atomes lourds "
+            "puis sur tout ce qui n'est ni le ligand ni le solvant, et le rapport dit sur quoi "
+            "elle a porté. Faute de ligand, il le dit aussi, au lieu d'omettre.",
+            "<b>Les liaisons hydrogène ne retenaient qu'un résidu nommé « LIG ».</b> Tout le "
+            "travail de reconnaissance du ligand ne servait à rien à cet endroit : pour un ligand "
+            "nommé autrement — le cas général — la liste sortait vide, sans erreur.",
+            "<b>Le garde-fou mémoire de PySCF ne limitait rien sous Windows.</b> Il mesurait la "
+            "mémoire libre par psutil, absent de la build, puis par un appel système qui n'existe "
+            "pas sous Windows : faute de mesure, il rendait la totalité demandée. PySCF se croyait "
+            "donc autorisé à quatre gigaoctets et tentait l'allocation d'un seul bloc qui échoue, "
+            "après des minutes de calcul perdues. La mémoire est désormais mesurée par l'appel "
+            "natif de Windows, psutil part avec l'exécutable, et sans mesure la promesse reste "
+            "modeste.",
+            "<b>Une allocation refusée ne coûte plus tout le calcul</b> : le moteur reprend une "
+            "fois de lui-même avec la moitié de la mémoire promise, et le dit. Le message d'échec "
+            "ne parle plus d'« intégrales sur grille » — ce n'en sont pas — et n'annonce plus une "
+            "correction qui n'opérait pas sur la plateforme visée.",
+            "<b>Les scans n'utilisaient que la moitié du processeur.</b> Le nombre de fils proposé "
+            "au premier lancement valait la moitié des cœurs LOGIQUES. Cette règle vise en réalité "
+            "les cœurs physiques, et les deux coïncident sur une machine à hyperthreading — mais "
+            "sur une machine qui n'en a pas, elle laissait la moitié du processeur inutilisée.",
+            "<b>Pourquoi un scan xtb de vingt images paraît lent.</b> Chaque image fait deux "
+            "appels au moteur : l'optimisation sous contrainte, puis un point simple sans "
+            "contrainte qui donne l'énergie de la molécule et non celle du dispositif qui la "
+            "maintient. Sur une molécule de cinq atomes, c'est le lancement du processus qui pèse, "
+            "pas le calcul — d'où une dizaine de secondes pour un travail en soi minuscule. Le "
+            "second appel reste : l'éviter supposerait que le ressort soit le seul terme ajouté "
+            "par le moteur, et la fausseté de cette hypothèse redonnerait un profil faux en "
+            "silence. Le vrai levier était ailleurs : les cœurs, ci-dessus.",
+            "<b>Le bouton de la bande élastique paraissait cassé.</b> Grisé quand quelque chose "
+            "manquait, il ne répondait pas au clic, et le motif s'écrivait en onze pixels ailleurs "
+            "dans la page : on ne pouvait pas distinguer un refus d'une panne. Il reste cliquable "
+            "et répond sur place.",
+            "<b>Le panneau de scan était plus large que son volet.</b> Un bouton refuse de "
+            "descendre sous la largeur de son libellé : trois côte à côte imposaient leur taille à "
+            "tout le panneau, et le troisième mode sortait de l'écran. Les libellés se raccourcissent "
+            "maintenant quand la place manque — l'infobulle garde le texte entier — et reviennent "
+            "dès qu'elle revient.",
+            "<b>Les noms des deux couples et l'axe des énergies restaient en français</b> dans le "
+            "résultat d'un scan 2D : des textes peints, rangés dans une donnée avant d'être tracés, "
+            "que le parcours des widgets ne voyait pas.",
+        ],
+        added=[
+            "<b>Fin de scan : la 3D seule, et moitié-moitié avec le résultat.</b> Un scan se lit en "
+            "regardant le profil et la géométrie ensemble ; l'éditeur 2D n'a plus rien à montrer. "
+            "Rien n'est verrouillé : les boutons de mode et la poignée du volet restent libres.",
+            "<b>Le pincement du pavé tactile grossit le graphe</b>, et le zoom suit l'amplitude du "
+            "geste au lieu d'un facteur fixe : un cran de molette grossit d'environ 9 % au lieu de "
+            "25 %, de sorte qu'on peut s'arrêter où l'on veut.",
+        ],
+    ),
     Release(
         "0.72.1", "2026-12-28",
         "Le graphe fusionné dit enfin ce qu'il montre : couleur par série, numéros d'images, et "

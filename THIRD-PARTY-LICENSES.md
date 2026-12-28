@@ -57,7 +57,7 @@ publie une release de Lilian — à commencer par son auteur.
 | GPL | Open Babel, smina | **le texte complet de la GPL-2.0** et **la source correspondante** de la version exacte embarquée — ou une offre écrite de la fournir, valable trois ans. Joindre l'archive source à la release est plus simple et clôt la question. |
 | LGPL | MDTraj, Meeko, OpenMM, Qt for Python (PySide6), simple-dftd3, xtb | le texte de la licence, et la possibilité pour l'utilisateur de **remplacer la bibliothèque** par une autre version. Satisfait tel quel : ces composants sont livrés comme bibliothèques séparées, remplaçables sur place. |
 | GPL avec exception | PyInstaller | le texte de la licence et de son exception. L'exception autorise expressément la distribution des exécutables produits, y compris non libres ; aucune obligation de source pour Lilian. |
-| permissive | AutoDock Vina, Inno Setup, NumPy, OpenFF Interchange, OpenFF NAGL, OpenFF Toolkit, PDBFixer, PySCF, RDKit, SciPy, TinyDB, Vinardo (fonction de score), geomeTRIC, importlib_resources, lxml, micromamba / conda-forge, openmmforcefields, pyscf-properties, validators | le texte de la licence et les mentions de copyright. Pour Apache-2.0, également le fichier NOTICE s'il existe, et la mention des modifications le cas échéant. |
+| permissive | AutoDock Vina, Inno Setup, NumPy, OpenFF Interchange, OpenFF NAGL, OpenFF Toolkit, PDBFixer, PySCF, RDKit, SciPy, TinyDB, Vinardo (fonction de score), geomeTRIC, importlib_resources, lxml, micromamba / conda-forge, openmmforcefields, psutil, pyscf-properties, validators | le texte de la licence et les mentions de copyright. Pour Apache-2.0, également le fichier NOTICE s'il existe, et la mention des modifications le cas échéant. |
 
 Et dans tous les cas : **ne jamais retirer les mentions de copyright** des composants.
 
@@ -102,6 +102,7 @@ calcul.
 | OpenMM | 8.6.1 | MIT (API, plateformes Reference et CPU) ; LGPL-3.0-or-later (plateformes CUDA, OpenCL, HIP — ce sont celles que Lilian emploie pour la dynamique sur carte graphique) | Peter Eastman, Vijay S. Pande et collaborateurs | dynamique moléculaire, SMD, umbrella sampling | [source](https://github.com/openmm/openmm) |
 | openmmforcefields | 0.16.0 | MIT | John D. Chodera, Peter Eastman et collaborateurs | générateur de modèle de résidu SMIRNOFF pour le ligand dans OpenMM | [source](https://github.com/openmm/openmmforcefields) |
 | PDBFixer | 1.12.0 | MIT | Peter Eastman et le projet OpenMM | complétion des structures, résidus non standard, protonation au pH demandé | [source](https://github.com/openmm/pdbfixer) |
+| psutil | voir Info | BSD-3-Clause | Giampaolo Rodola | mémoire disponible et cœurs physiques : ce que le moteur peut promettre sans échouer | [source](https://github.com/giampaolo/psutil) |
 | PyInstaller | — | GPL-2.0 avec exception | le projet PyInstaller | fabrication de l'exécutable Windows | [source](https://github.com/pyinstaller/pyinstaller) |
 | PySCF | 2.15.1 | Apache-2.0 | Qiming Sun et collaborateurs | HF, DFT, MP2, CCSD(T), fréquences, thermochimie, écrans RMN GIAO, solvatation PCM/COSMO | [source](https://github.com/pyscf/pyscf) |
 | pyscf-properties | 0.1.0 | Apache-2.0 | projet PySCF | écrans RMN GIAO (module nmr) | [source](https://github.com/pyscf/properties) |
@@ -126,6 +127,7 @@ Un logiciel scientifique se cite. Les articles correspondants, repris de la mêm
 - **Open Babel** — N. M. O'Boyle et al., J. Cheminform. 2011, 3, 33
 - **OpenFF Toolkit** — S. Boothroyd et al., J. Chem. Theory Comput. 2023, 19, 3251–3275
 - **OpenMM** — P. Eastman et al., PLoS Comput. Biol. 2017, 13, e1005659
+- **psutil** — G. Rodola, psutil, https://github.com/giampaolo/psutil
 - **PySCF** — Q. Sun et al., J. Chem. Phys. 2020, 153, 024109
 - **RDKit** — G. Landrum et al., RDKit: Open-source cheminformatics, https://www.rdkit.org
 - **SciPy** — P. Virtanen et al., Nat. Methods 2020, 17, 261–272

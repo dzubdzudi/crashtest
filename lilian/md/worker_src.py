@@ -1524,8 +1524,60 @@ def trouver_ligand(topologie, noms=()):
         candidats[nom] = candidats.get(nom, []) + indices
     if not candidats:
         return np.array([], dtype=int), ""
-    # Le plus gros candidat : devant plusieurs molécules non protéiques, celle qui compte le plus
-    # d'atomes est celle qu'on étudie, les autres étant des additifs de cristallisation.
+    # ---- LE LIGAND EST UNE MOLÉCULE SÉPARÉE, PAS « LE PLUS GROS RÉSIDU RESTANT ».
+    #
+    # La règle précédente retenait le candidat le plus fourni. Elle suppose que la protéine a été
+    # reconnue et mise de côté — et quand elle ne l'est pas (résidus non standard, complexe
+    # assemblé à la main, fichier sans gabarit connu), le plus gros candidat EST la protéine.
+    # Le rapport mesurait alors l'écart de la protéine par rapport à elle-même, et sa « distance
+    # de contact » tombait à 1,6 Å : la longueur d'une liaison covalente, parce que les deux
+    # groupes comparés étaient en réalité le même objet. C'est le défaut signalé trois fois.
+    #
+    # Un ligand ne partage aucune liaison avec son récepteur. On découpe donc le système en
+    # morceaux reliés par des liaisons : le plus gros est le récepteur, et le ligand est le plus
+    # gros des autres. Ce critère-là est chimique, et il ne dépend d'aucun gabarit de résidu.
+    parent = {}
+
+    def racine(i):
+        while parent.get(i, i) != i:
+            parent[i] = parent.get(parent[i], parent[i])
+            i = parent[i]
+        return i
+
+    for a in topologie.atoms:
+        parent.setdefault(a.index, a.index)
+    liaisons = 0
+    for b in topologie.bonds:
+        i, j = racine(int(b[0].index)), racine(int(b[1].index))
+        liaisons += 1
+        if i != j:
+            parent[i] = j
+    if liaisons:
+        morceaux = {}
+        for a in topologie.atoms:
+            morceaux.setdefault(racine(a.index), []).append(a.index)
+
+        def utile(indices):
+            """Un morceau qu'on pourrait étudier : ni solvant, ni ion, et assez gros."""
+            noms_m = {(topologie.atom(i).residue.name or "").upper() for i in indices}
+            if noms_m <= PAS_LE_LIGAND:
+                return False
+            lourds_m = [i for i in indices
+                        if getattr(topologie.atom(i).element, "symbol", "") not in ("H", "VS", "D")]
+            return len(lourds_m) >= 3
+
+        gardes = [ind for ind in morceaux.values() if utile(ind)]
+        if len(gardes) >= 2:
+            gardes.sort(key=len, reverse=True)
+            # Le premier est le récepteur ; le ligand est le plus gros de ceux qui restent.
+            choisi = gardes[1]
+            nom = (topologie.atom(choisi[0]).residue.name or "").upper()
+            return np.asarray(sorted(choisi), dtype=int), nom
+        if len(gardes) == 1 and len(morceaux) == 1:
+            # Tout est lié : il n'y a pas de ligand séparé à mesurer.
+            return np.array([], dtype=int), ""
+    # Sans liaisons dans la topologie, on ne peut pas découper : on reprend la règle par taille,
+    # qui reste juste dès que la protéine a bien été reconnue.
     nom = max(candidats, key=lambda k: len(candidats[k]))
     return np.asarray(sorted(candidats[nom]), dtype=int), nom
 
@@ -1618,15 +1670,46 @@ def analyse_trajectory(tag, topology, contact_nm=0.4, hbond_occ=0.1, skip_ns=0.0
         out["ligand_resname"] = nom_lig
         log("Ligand retenu pour l'analyse : résidu %s, %d atomes."
             % (nom_lig or "aucun", len(lig)))
+        # ---- SUR QUOI SUPERPOSER : le squelette s'il existe, sinon ce qui en tient lieu.
+        #
+        # On superposait sur « protein and backbone », et tout ce qui suit en dépendait. Quand
+        # mdtraj ne reconnaît pas de protéine dans la topologie — complexe assemblé à la main,
+        # résidus non standard, fichier venu d'ailleurs — cette sélection est vide, et le rapport
+        # sortait SANS écart du ligand, SANS contacts et SANS liaisons hydrogène, sans un mot
+        # pour le dire. C'est le même silence que pour le nom du ligand, à un étage au-dessus.
         bb = t.topology.select("protein and backbone")
-        if len(lig) and len(bb):
+        repere = "squelette de la protéine"
+        if not len(bb):
+            bb = t.topology.select("protein and element != H")
+            repere = "atomes lourds de la protéine"
+        if not len(bb) and len(lig):
+            ens_lig = set(int(i) for i in lig)
+            bb = np.array([a.index for a in t.topology.atoms
+                           if a.index not in ens_lig
+                           and getattr(a.element, "symbol", "") not in ("H", "VS", "D")
+                           and (a.residue.name or "").upper() not in PAS_LE_LIGAND], dtype=int)
+            repere = "tout ce qui n'est ni le ligand, ni le solvant"
+        if len(lig) and not len(bb):
+            log("Aucun repère de superposition : le système ne contient que le ligand. "
+                "L'écart du ligand dans la poche n'a pas de sens ici ; le reste est calculé.")
+        elif len(lig):
+            log("Superposition sur : %s (%d atomes)." % (repere, len(bb)))
+        if not len(lig):
+            # Le rapport doit pouvoir DIRE qu'il n'a pas trouvé de ligand, au lieu de se contenter
+            # d'omettre trois sections et de paraître incomplet.
+            out["ligand_absent"] = True
+            log("Aucun ligand identifié : écart du ligand, contacts et liaisons hydrogène sont "
+                "sans objet pour ce système.")
+        if len(lig):
             # On superpose sur le SQUELETTE de la protéine, puis on mesure le ligand sans le réajuster :
             # c'est la question « le ligand a-t-il bougé DANS la poche », et non « sa forme a-t-elle changé ».
-            ref = t[0]
             t3 = t[:]
-            t3.superpose(ref, atom_indices=bb)
-            L = t3.xyz[:, lig, :]
-            out["rmsd_ligand_nm"] = [float(x) for x in np.sqrt(((L - L[0]) ** 2).sum(axis=2).mean(axis=1))]
+            if len(bb):
+                t3.superpose(t[0], atom_indices=bb)
+                L = t3.xyz[:, lig, :]
+                out["rmsd_ligand_nm"] = [float(x) for x in
+                                         np.sqrt(((L - L[0]) ** 2).sum(axis=2).mean(axis=1))]
+                out["rmsd_repere"] = repere
             # DEUX QUESTIONS DIFFÉRENTES, DEUX COURBES.
             #
             # Superposé sur la protéine, le RMSD du ligand répond à « a-t-il bougé dans la
@@ -1650,10 +1733,22 @@ def analyse_trajectory(tag, topology, contact_nm=0.4, hbond_occ=0.1, skip_ns=0.0
             except Exception as exc:
                 log("RMSD interne du ligand non calculé (%s) ; le reste de l'analyse est intact."
                     % exc)
+            # CONTACTS ET LIAISONS HYDROGÈNE NE DÉPENDENT PAS DE LA SUPERPOSITION.
+            #
+            # Ce sont des distances mesurées image par image : les ranger derrière le repère de
+            # superposition les faisait disparaître avec lui, alors qu'ils restent parfaitement
+            # calculables. C'est la moitié du rapport qui tombait pour une raison sans rapport.
             prot = t.topology.select("protein and element != H")
+            if not len(prot):
+                ens_lig = set(int(i) for i in lig)
+                prot = np.array([a.index for a in t.topology.atoms
+                                 if a.index not in ens_lig
+                                 and getattr(a.element, "symbol", "") not in ("H", "VS", "D")
+                                 and (a.residue.name or "").upper() not in PAS_LE_LIGAND], dtype=int)
             pairs = np.array([(a, b) for a in lig for b in prot], dtype=np.int32)
             if len(pairs):
-                d = md.compute_distances(t3, pairs)
+                d = md.compute_distances(t3, pairs,
+                                         periodic=t3.unitcell_lengths is not None)
                 # Le seuil de contact est celui qu'on a demandé, et non 0,40 nm figé : c'est tout
                 # l'objet d'une étape d'analyse qu'on puisse relancer avec un autre seuil.
                 out["contacts"] = [int(x) for x in
@@ -1661,10 +1756,18 @@ def analyse_trajectory(tag, topology, contact_nm=0.4, hbond_occ=0.1, skip_ns=0.0
             try:
                 hb = md.baker_hubbard(t3, freq=0.1, periodic=False)
                 names = []
+                # LE LIGAND EST CELUI QU'ON A TROUVÉ, pas un résidu nommé « LIG ».
+                #
+                # Ce filtre testait le nom littéral « LIG ». Toute la recherche par exclusion
+                # au-dessus ne servait donc à rien ici : pour un ligand nommé autrement — et
+                # c'est le cas général —, la liste des liaisons hydrogène sortait vide, sans
+                # erreur. On compare sur les indices d'atomes, qui ne mentent pas.
+                ens_lig = set(int(i) for i in lig)
                 for don, h, acc in hb:
+                    if int(don) not in ens_lig and int(acc) not in ens_lig:
+                        continue
                     ra, rb = t.topology.atom(int(don)).residue, t.topology.atom(int(acc)).residue
-                    if "LIG" in (ra.name, rb.name):
-                        names.append("%s%s — %s%s" % (ra.name, ra.resSeq, rb.name, rb.resSeq))
+                    names.append("%s%s — %s%s" % (ra.name, ra.resSeq, rb.name, rb.resSeq))
                 out["hbonds"] = sorted(set(names))
             except Exception:
                 pass

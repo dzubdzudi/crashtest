@@ -386,19 +386,64 @@ def _usable_memory_mb(asked_mb: float) -> float:
     On garde une réserve : l'interface, les tableaux de géométries et le système ont aussi besoin de
     place, et une allocation refusée au milieu d'une SCF perd tout le calcul.
     """
-    free = 0.0
+    free = _memoire_libre_mb()
+    if free <= 0:
+        # SANS MESURE, ON NE PROMET PAS CE QU'ON NE SAIT PAS TENIR.
+        #
+        # On rendait alors la totalité demandée. Sous Windows c'était le cas GÉNÉRAL — psutil n'est
+        # pas toujours là et `os.sysconf` n'existe pas — si bien que ce garde-fou ne servait à rien
+        # sur la plateforme même où il devait servir : PySCF se croyait autorisé à quatre gigaoctets
+        # et tentait l'allocation d'un seul bloc qui échoue, « malloc(1600136696) failed », après
+        # des minutes de calcul perdues. Faute de mesure, on s'en tient à une promesse modeste et
+        # sûre : un calcul un peu plus lent vaut mieux qu'un calcul qui meurt à la fin.
+        return max(400.0, min(asked_mb, 1500.0))
+    return max(400.0, min(asked_mb, free * 0.6))
+
+
+def _memoire_libre_mb() -> float:
+    """Mémoire réellement disponible, en mégaoctets ; 0 si la machine ne veut pas le dire.
+
+    Trois sources, de la plus précise à la plus répandue. La dernière est l'appel natif de Windows :
+    sans elle, aucune des deux premières ne répond sur cette plateforme.
+    """
     try:
         import psutil
-        free = psutil.virtual_memory().available / 1e6
+        return float(psutil.virtual_memory().available) / 1e6
     except Exception:
-        try:
-            import os
-            free = os.sysconf("SC_AVPHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") / 1e6
-        except (ValueError, AttributeError, OSError):
-            free = 0.0
-    if free <= 0:
-        return max(400.0, asked_mb)
-    return max(400.0, min(asked_mb, free * 0.6))
+        pass
+    try:
+        import os
+        return os.sysconf("SC_AVPHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") / 1e6
+    except (ValueError, AttributeError, OSError):
+        pass
+    return _memoire_windows_mb()
+
+
+def _memoire_windows_mb() -> float:
+    """Mémoire libre vue par Windows, en mégaoctets ; 0 ailleurs ou en cas d'échec.
+
+    Séparée pour être vérifiable : c'est la SEULE voie disponible sur la plateforme visée quand
+    psutil n'est pas du voyage, et c'est donc elle qu'il faut pouvoir éprouver.
+    """
+    try:
+        import ctypes
+
+        class _ETAT(ctypes.Structure):
+            _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong),
+                        ("ullTotalPhys", ctypes.c_ulonglong), ("ullAvailPhys", ctypes.c_ulonglong),
+                        ("ullTotalPageFile", ctypes.c_ulonglong),
+                        ("ullAvailPageFile", ctypes.c_ulonglong),
+                        ("ullTotalVirtual", ctypes.c_ulonglong),
+                        ("ullAvailVirtual", ctypes.c_ulonglong),
+                        ("ullAvailExtendedVirtual", ctypes.c_ulonglong)]
+
+        etat = _ETAT()
+        etat.dwLength = ctypes.sizeof(_ETAT)
+        if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(etat)):
+            return float(etat.ullAvailPhys) / 1e6
+    except Exception:
+        pass
+    return 0.0
 
 
 def make_mf(mol, job):
@@ -1029,6 +1074,14 @@ def build_job(s: PyscfSettings, elements: List[str], coords, extra: Optional[dic
     return job
 
 
+def _manque_de_memoire(lignes) -> bool:
+    """Le moteur s'est-il arrêté faute de place ? C'est la seule panne qu'on sache reprendre seul."""
+    bas = "\n".join(str(l) for l in lignes).lower()
+    return (("malloc" in bas and "failed" in bas)
+            or "cvhfallocate" in bas or "bad_alloc" in bas
+            or "not enough memory" in bas or "memoryerror" in bas)
+
+
 def explain_failure(lines, code: int, job: dict) -> str:
     """Transforme la fin du journal en une phrase qui dit QUOI FAIRE.
 
@@ -1051,12 +1104,20 @@ def explain_failure(lines, code: int, job: dict) -> str:
         # mémoire ordinaires : le bloc d'intégrales était taillé en NOMBRE DE POINTS et non en
         # mémoire, si bien qu'une grande base le faisait enfler sans limite. Corrigé depuis ; le
         # message reste pour les calculs relancés depuis un dossier plus ancien.
-        return ("Mémoire insuffisante pendant les intégrales sur grille%s. Cette version taille les "
-                "blocs sur la mémoire et non sur le nombre de points, ce qui supprime la cause : si "
-                "le message revient, c'est qu'il reste vraiment trop peu de place. Réduis le nombre "
-                "de fils de calcul dans « Extras », prends une base plus petite, ou ferme les autres "
-                "applications. Pour un scan, un niveau semi-empirique (GFN2-xTB) fait le même travail "
-                "sans ce coût." % nao_hint)
+        # LE MESSAGE DIT CE QUI S'EST PASSÉ, et rien de plus.
+        #
+        # Il annonçait « intégrales sur grille » — ce n'en sont pas, c'est la construction des
+        # termes de Coulomb et d'échange — puis affirmait que la version en cours supprimait la
+        # cause. C'était faux là où le problème se pose : la mesure de mémoire disponible reposait
+        # sur un appel absent de Windows, et le garde-fou n'y limitait rien. Promettre une
+        # correction qu'on n'a pas faite envoie chercher ailleurs.
+        return ("Mémoire insuffisante pendant la construction des termes de Coulomb et d'échange%s. "
+                "Le calcul a déjà été repris une fois avec une promesse de mémoire réduite, sans "
+                "succès. Trois parades, de la plus simple à la plus radicale : réduire le nombre de "
+                "fils de calcul dans « Extras » — chaque fil réserve sa propre place —, prendre une "
+                "base plus petite, dont la taille des tableaux suit la quatrième puissance, ou "
+                "fermer les autres applications. Pour un scan, un niveau semi-empirique (GFN2-xTB) "
+                "fait le même travail sans ce coût." % nao_hint)
     if "malloc" in low and "failed" in low:
         return ("Mémoire insuffisante%s. Le système a refusé une allocation et le calcul s'est arrêté. "
                 "Trois parades, de la plus simple à la plus radicale : réduire le nombre de fils de "
@@ -1123,6 +1184,26 @@ def run(workdir: Path, job: dict, log: Callable[[str], None], cancel: Optional[C
         pass
     code = manager.run_stream([str(py), "worker.py"], garder, cwd=str(workdir), env=env, cancel=cancel,
                               holder=holder)
+    # ---- UNE ALLOCATION REFUSÉE NE DOIT PAS COÛTER TOUT LE CALCUL.
+    #
+    # Le moteur s'arrêtait net, après parfois plusieurs minutes, et il fallait tout relancer à la
+    # main avec d'autres réglages — en devinant lesquels. Or la parade est connue et mécanique :
+    # promettre moins. PySCF choisit alors des algorithmes qui travaillent par blocs, un peu plus
+    # lents mais qui tiennent dans la place disponible. On reprend donc une fois, de nous-mêmes,
+    # avec la moitié de la mémoire et en le disant. Le chercheur décide de ce qu'il calcule ; il
+    # n'a pas à deviner les réglages internes d'une bibliothèque.
+    if not rf.exists() and not (cancel and cancel()) and _manque_de_memoire(lignes):
+        reduit = max(1, int(job.get("memory_gb", 4)) // 2)
+        if reduit < int(job.get("memory_gb", 4)):
+            garder("Mémoire refusée par le système : on reprend le calcul en promettant %d Go "
+                   "au lieu de %d." % (reduit, int(job["memory_gb"])))
+            job = dict(job, memory_gb=reduit)
+            (workdir / "job.json").write_text(json.dumps(job), encoding="utf-8")
+            env = manager.child_env({"OMP_NUM_THREADS": str(job["threads"]),
+                                     "PYSCF_MAX_MEMORY": str(int(job["memory_gb"]) * 1000),
+                                     "PYSCF_TMPDIR": str(workdir)})
+            code = manager.run_stream([str(py), "worker.py"], garder, cwd=str(workdir), env=env,
+                                      cancel=cancel, holder=holder)
     if not rf.exists():
         raison = explain_failure(lignes, code, job)
         return {"ok": False,

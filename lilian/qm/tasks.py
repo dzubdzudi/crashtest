@@ -689,6 +689,9 @@ def xtb_scan2d(ctx: Ctx, s: xtb.XtbSettings, pairs, targets, mode: str = "grid")
         # On reprend donc l'énergie par un POINT SIMPLE sur la géométrie obtenue, sans contrainte :
         # c'est la seule valeur qui décrive la molécule et non le dispositif qui la maintient. Un
         # point simple coûte une fraction d'une optimisation, donc le profil reste rapide.
+        # On le fait à CHAQUE image. L'éviter quand la contrainte est satisfaite ferait l'économie
+        # d'un appel sur deux, mais supposerait le ressort seul terme ajouté par le moteur — une
+        # hypothèse invérifiable d'ici, et dont la fausseté redonnerait un profil faux en silence.
         e = _energie_sans_contrainte(ctx, s, geom, tag)
         if e is None:
             e = xtb.grab(r.out, "TOTAL ENERGY")
