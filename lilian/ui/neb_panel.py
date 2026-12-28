@@ -263,6 +263,21 @@ class PanneauNEB(QWidget):
         bas.addWidget(self.b_run)
         v.addLayout(bas)
 
+        # ---- LE JOURNAL DU CALCUL, ICI MÊME.
+        #
+        # Il n'y en avait pas : une fois la bande lancée depuis cette fenêtre, tout se passait dans
+        # le panneau de calcul de la fenêtre principale — cachée derrière celle-ci, puisqu'elle en
+        # occupe tout l'écran. On ne voyait donc rien : ni le démarrage, ni l'avancement image par
+        # image, ni la raison d'un arrêt. Un calcul qui dure sans donner signe de vie ne se
+        # distingue pas d'un calcul qui n'a pas démarré.
+        from PySide6.QtWidgets import QPlainTextEdit
+        self.journal = QPlainTextEdit()
+        self.journal.setReadOnly(True)
+        self.journal.setMaximumHeight(130)
+        self.journal.setPlaceholderText(_tr("Les messages du calcul s'afficheront ici."))
+        self.journal.setStyleSheet("font-family:Consolas,monospace;font-size:11px;")
+        v.addWidget(self.journal)
+
         # ---- résultat : la courbe, et les deux extrémités dessinées en 2D
         self.res = QGroupBox(_tr("Chemin obtenu"))
         rv = QVBoxLayout(self.res)
@@ -327,6 +342,24 @@ class PanneauNEB(QWidget):
         if d < 1e-6:
             return _tr("Les deux structures sont identiques : il n'y a aucun chemin à chercher.")
         return ""
+
+    def dire(self, ligne: str):
+        """Ajoute une ligne au journal de la fenêtre, et garde la vue sur la dernière.
+
+        Appelée par le panneau de calcul, qui est le seul à savoir ce que fait le moteur.
+        """
+        try:
+            self.journal.appendPlainText(str(ligne).rstrip())
+            b = self.journal.verticalScrollBar()
+            b.setValue(b.maximum())
+        except Exception:
+            pass
+
+    def vider_journal(self):
+        try:
+            self.journal.clear()
+        except Exception:
+            pass
 
     def _verifier(self):
         p = self._probleme()

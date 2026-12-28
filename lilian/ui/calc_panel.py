@@ -3004,6 +3004,7 @@ class CalcPanel(QWidget):
         pour autant : celui du bas garde tout, et « Modifier la configuration » ramène la zone.
         """
         if on:
+            self._proposer_xtb_pour_le_scan()
             self._deplier_journal()              # on prépare un calcul : le journal reprend sa place
             # ET ON REMONTE EN HAUT DE LA PAGE.
             #
@@ -3038,6 +3039,29 @@ class CalcPanel(QWidget):
         self.b_scan_again.setVisible(not on)
 
     _level_sync = False
+
+    def _proposer_xtb_pour_le_scan(self):
+        """Propose GFN2-xTB la première fois qu'on ouvre les réglages d'un scan.
+
+        POURQUOI CHANGER LE DÉFAUT ICI, ET ICI SEULEMENT. Le défaut du logiciel est B3LYP-D3 avec
+        une base def2 : c'est le bon choix pour UN point, et le mauvais pour un scan, qui en
+        enchaîne des dizaines — une grille de 30 × 12 fait 360 optimisations complètes. Le niveau
+        semi-empirique donne le même profil pour une fraction du coût, et c'est ce qu'on veut en
+        explorant une surface. On ne touche pas au défaut général, qui sert ailleurs.
+
+        PROPOSÉ, PAS IMPOSÉ : une seule fois par session, et jamais par-dessus un choix fait à la
+        main. Le chercheur décide, le logiciel suit.
+        """
+        if getattr(self, "_xtb_propose_au_scan", False):
+            return
+        self._xtb_propose_au_scan = True
+        try:
+            f = self.setup.functional()
+            if f is not None and f.engine == "xtb":
+                return                      # déjà sur un niveau semi-empirique : rien à proposer
+            self.setup.set_state(functional="gfn2")
+        except Exception:
+            pass
 
     def _scan_level_to_setup(self):
         """Le niveau choisi dans l'onglet Scan devient celui de la configuration."""
@@ -3392,6 +3416,10 @@ class CalcPanel(QWidget):
         fn = (lambda c, _s=s, _p=produit, _d=d:
               tasks.xtb_neb(c, _s, _p, n_images=int(_d["n_images"]), maxcyc=int(_d["maxcyc"]),
                             ressort=float(_d["ressort"]), grimpante=bool(_d["grimpante"])))
+        fen = getattr(self, "_neb_fen", None)
+        if fen is not None:
+            fen.panneau.vider_journal()
+            fen.panneau.dire(_tr("Lancement de la bande élastique…"))
         self._start(fn, "NEB", params, els, coords, bonds, code)
 
     @property
@@ -3682,7 +3710,30 @@ class CalcPanel(QWidget):
         self._start(fn, "pyscf_nmr", params, els, coords, bonds, params["code"])
 
     def _start(self, fn, label, params, els, coords, bonds, code=""):
+        # ---- UN CALCUL DÉJÀ EN COURS SE DIT, IL NE SE TAIT PAS.
+        #
+        # C'était un `return` muet. Tous les lancements du logiciel passent ici : dès qu'un fil
+        # tourne encore — y compris un fil resté debout après l'échec du calcul précédent —, TOUT
+        # bouton « Lancer » devenait inerte, sans message, sans trace, sans la moindre différence
+        # visible avec un bouton cassé. C'est ce qui a été signalé pour la bande élastique : un
+        # rectangle vert sur lequel on clique et qui ne fait rien.
+        #
+        # On nomme donc ce qui occupe la place, et on propose de l'arrêter — le chercheur décide.
         if self.thread and self.thread.isRunning():
+            from PySide6.QtWidgets import QMessageBox
+            en_cours = (self._last or {}).get("label") or _tr("un calcul")
+            b = QMessageBox(self)
+            b.setIcon(QMessageBox.Information)
+            b.setWindowTitle(_tr("Un calcul occupe déjà la place"))
+            b.setText(_tr("« %s » n'a pas été lancé : « %s » est encore en cours.")
+                      % (label, en_cours))
+            b.setInformativeText(_tr("Un seul calcul à la fois. Attends la fin, ou arrête celui "
+                                     "qui tourne pour lancer celui-ci."))
+            arreter = b.addButton(_tr("Arrêter le calcul en cours"), QMessageBox.ActionRole)
+            b.addButton(QMessageBox.Ok)
+            b.exec()
+            if b.clickedButton() is arreter:
+                self.stop()
             return
         workdir = self.make_workdir(label, params)
         self._last = {"params": params, "code": code, "folder": workdir, "label": label,
@@ -3737,6 +3788,13 @@ class CalcPanel(QWidget):
         self.scan_log.appendPlainText(s)
         sb = self.scan_log.verticalScrollBar()
         sb.setValue(sb.maximum())
+        # ET LA FENÊTRE DE LA BANDE ÉLASTIQUE, quand elle est ouverte.
+        #
+        # Elle occupe tout l'écran et masque la fenêtre principale : sans cette ligne, le journal
+        # existe mais derrière, et un calcul lancé depuis elle ne donne aucun signe de vie.
+        fen = getattr(self, "_neb_fen", None)
+        if fen is not None and fen.isVisible():
+            fen.panneau.dire(s)
 
     def _progress(self, f, text):
         if f < 0:

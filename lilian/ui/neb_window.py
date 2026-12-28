@@ -51,8 +51,13 @@ class FenetreNEB(QDialog):
         if dispo is None:
             self.resize(1280, 820)
             return
-        self.resize(min(1400, dispo.width() - 60), min(900, dispo.height() - 60))
-        self.move(dispo.center() - self.rect().center())
+        # TOUTE LA PLACE UTILE, pas un cadre de 1400 × 900 au milieu d'un grand écran.
+        #
+        # Les deux vues 3D se partagent la largeur : chaque pixel retiré à la fenêtre est retiré
+        # en double au travail de réglage. Les bornes servaient à ne pas déborder, mais elles
+        # bridaient aussi les écrans qui avaient la place — et sur un 27 pouces la fenêtre
+        # occupait la moitié de l'écran pour rien.
+        self.setGeometry(dispo)
 
     def closeEvent(self, e):
         # On CACHE au lieu de détruire : les deux structures posées et les réglages survivent à une

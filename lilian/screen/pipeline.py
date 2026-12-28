@@ -361,6 +361,175 @@ def run_dock(row: Row, block: Dict, workdir: Path, log: Log, cancel: Cancel) -> 
 HEAVY = {"xtb_opt", "xtb_freq", "dft", "dock"}
 
 
+def run_protonation(row: Row, block: Dict) -> Dict:
+    """Met la molécule sous la forme qu'elle a au pH demandé, et éventuellement la remplace."""
+    from lilian.screen import chimie
+    p = block.get("params") or {}
+    smiles = str(row.get("canonical") or row["SMILES"])
+    out = dict(chimie.etat_de_protonation(smiles, float(p.get("ph", 7.4))))
+    if p.get("tautomere", True):
+        base = str(out.get("smiles_ph") or smiles)
+        out.update(chimie.tautomere_principal(base))
+    if p.get("remplacer", True):
+        # LA SUITE DE LA CHAÎNE TRAVAILLE SUR CETTE FORME.
+        #
+        # C'est tout l'intérêt de la brique : docker une forme neutre d'un acide carboxylique qui
+        # est en réalité un carboxylate à pH 7,4, c'est se tromper de molécule — la charge change
+        # les interactions électrostatiques du site. Le SMILES d'entrée reste dans sa colonne.
+        forme = out.get("smiles_tautomere") or out.get("smiles_ph")
+        if forme:
+            row["smiles_avant_ph"] = smiles
+            row["canonical"] = forme
+    return out
+
+
+def run_admet(row: Row, block: Dict) -> Dict:
+    """Descripteurs et règles publiées, plus les catalogues d'alertes demandés."""
+    from lilian.screen import chimie
+    p = block.get("params") or {}
+    smiles = str(row.get("canonical") or row["SMILES"])
+    out = dict(chimie.admet(smiles, charge_ph=row.get("charge_ph")))
+    choix = str(p.get("alertes", "BRENK+NIH+PAINS"))
+    if choix and choix != "aucun":
+        out.update(chimie.alertes_structurales(smiles, tuple(choix.split("+"))))
+    return out
+
+
+def references_tanimoto(block: Dict) -> List:
+    """Prépare les empreintes des références UNE SEULE FOIS pour tout le lot.
+
+    Les recalculer à chaque molécule coûterait autant que le criblage lui-même : avec mille
+    molécules et dix références, c'est dix mille empreintes au lieu de dix.
+    """
+    from lilian.screen import chimie
+    p = block.get("params") or {}
+    couples: List[Tuple[str, str]] = []
+    for morceau in str(p.get("references") or "").split(";"):
+        morceau = morceau.strip()
+        if not morceau:
+            continue
+        if "=" in morceau:
+            nom, smi = morceau.split("=", 1)
+            couples.append((nom.strip(), smi.strip()))
+        else:
+            couples.append((morceau, morceau))
+    chemin = str(p.get("fichier") or "").strip()
+    if chemin:
+        try:
+            lignes, _ = read_csv(Path(chemin), limit=0, skip_invalid=True, deduplicate=False)
+            couples += [(str(r["ID"]), str(r["SMILES"])) for r in lignes]
+        except Exception:
+            pass
+    rayon, bits = int(p.get("rayon", 2)), int(p.get("bits", 2048))
+    prets = []
+    for nom, smi in couples:
+        fp = chimie.empreinte(smi, rayon, bits)
+        if fp is not None:
+            prets.append((nom, fp))
+    return prets
+
+
+def run_diversity(rows: List[Row], block: Dict, log: Log) -> Dict:
+    """Range le lot entier dans des cases (MW, logP, TPSA) et n'en garde qu'un nombre par case."""
+    from lilian.screen import chimie
+    p = block.get("params") or {}
+    vivantes = alive(rows)
+    bornes = {"mw": _nombres(p.get("bornes_mw")), "logp": _nombres(p.get("bornes_logp")),
+              "tpsa": _nombres(p.get("bornes_tpsa"))}
+    # LES TROIS GRANDEURS SONT CALCULÉES ICI SI ELLES MANQUENT : la brique doit pouvoir servir
+    # sans qu'on ait pensé à poser « Physico-chimie » avant elle.
+    for r in vivantes:
+        if not all(isinstance(r.get(k), (int, float)) for k in ("mw", "logp", "tpsa")):
+            r.update(_physchem_minimal(str(r.get("canonical") or r["SMILES"])))
+    gardes, compte = chimie.repartir_en_cases(
+        vivantes, bornes, par_case=int(p.get("par_case", 5)),
+        colonne=str(p.get("column") or ""), meilleur_grand=bool(p.get("meilleur_grand", False)),
+        graine=int(p.get("seed", 2026)))
+    garde = set(gardes)
+    stats = {"kind": "diversity", "entrees": len(vivantes), "erreurs": 0, "ecartees": 0}
+    for i, r in enumerate(vivantes):
+        r["case_mw"] = chimie.case_de(r.get("mw"), bornes["mw"])
+        r["case_logp"] = chimie.case_de(r.get("logp"), bornes["logp"])
+        r["case_tpsa"] = chimie.case_de(r.get("tpsa"), bornes["tpsa"])
+        if i not in garde:
+            r["_out"] = _tr("diversité : la case (%s, %s, %s) était déjà pleine") % (
+                r["case_mw"], r["case_logp"], r["case_tpsa"])
+            stats["ecartees"] += 1
+    stats.update(compte)
+    # LE COMPTE DE SORTIE EST DÉCLARÉ COMME POUR LES AUTRES BRIQUES.
+    #
+    # Sans lui, le tableau « combien en reste-t-il ? » affichait un tiret sur la seule ligne qui
+    # écarte des molécules — c'est-à-dire précisément celle qu'on voulait lire.
+    stats["sorties"] = len(alive(rows))
+    log(_tr("diversité : %d case(s) occupée(s), %d molécule(s) gardée(s) sur %d")
+        % (compte.get("cases_occupees", 0), compte.get("gardees", 0), len(vivantes)))
+    return stats
+
+
+def _nombres(texte) -> List[float]:
+    """Lit « 150;250;350 » en liste de nombres, en ignorant ce qui n'en est pas."""
+    out = []
+    for m in str(texte or "").replace(",", ";").split(";"):
+        m = m.strip()
+        if not m:
+            continue
+        try:
+            out.append(float(m))
+        except ValueError:
+            continue
+    return sorted(out)
+
+
+def _physchem_minimal(smiles: str) -> Dict:
+    """Masse molaire, logP et TPSA — le strict nécessaire au rangement par cases."""
+    try:
+        from rdkit import Chem
+        from rdkit.Chem import Crippen, Descriptors, rdMolDescriptors
+        mol = Chem.MolFromSmiles(smiles)
+        if mol is None:
+            return {}
+        return {"mw": round(float(Descriptors.MolWt(mol)), 2),
+                "logp": round(float(Crippen.MolLogP(mol)), 2),
+                "tpsa": round(float(rdMolDescriptors.CalcTPSA(mol)), 2)}
+    except Exception:
+        return {}
+
+
+def lire_contraintes(texte: str) -> List[Dict]:
+    """Lit « Aromatic-Acceptor:4.0-7.0 ; Donor-Acceptor:2.5-5 » en contraintes utilisables."""
+    out: List[Dict] = []
+    for morceau in str(texte or "").split(";"):
+        morceau = morceau.strip()
+        if not morceau or ":" not in morceau:
+            continue
+        paire, intervalle = morceau.split(":", 1)
+        if "-" not in paire:
+            continue
+        a, b = paire.split("-", 1)
+        bornes = intervalle.replace("–", "-").split("-")
+        try:
+            dmin = float(bornes[0])
+            dmax = float(bornes[1]) if len(bornes) > 1 else 99.0
+        except (ValueError, IndexError):
+            continue
+        out.append({"a": a.strip(), "b": b.strip(), "dmin": dmin, "dmax": dmax})
+    return out
+
+
+def run_pharmacophore(row: Row, block: Dict) -> Tuple[Dict, Optional[str]]:
+    """Vérifie les contraintes de distance sur les conformères, et écarte si demandé."""
+    from lilian.screen import chimie
+    p = block.get("params") or {}
+    contraintes = lire_contraintes(str(p.get("contraintes") or ""))
+    out = chimie.satisfait_pharmacophore(
+        str(row.get("canonical") or row["SMILES"]), contraintes,
+        n_conformeres=int(p.get("n_conformeres", 10)), graine=int(p.get("seed", 2026)))
+    raison = None
+    if p.get("drop", True) and not out.get("pharmacophore_ok"):
+        raison = _tr("pharmacophore : %s") % (out.get("pharmacophore_note") or _tr("non satisfait"))
+    return out, raison
+
+
 def alive(rows: List[Row]) -> List[Row]:
     return [r for r in rows if not r.get("_out")]
 
@@ -371,6 +540,10 @@ def run_block(rows: List[Row], block: Dict, workdir: Path, log: Log, progress: P
     d = B.BY_KIND[block["kind"]]
     todo = alive(rows)
     stats = {"kind": block["kind"], "entrees": len(todo), "erreurs": 0, "ecartees": 0}
+    if block["kind"] == "diversity":
+        # LE TRI PAR DIVERSITÉ PORTE SUR LE LOT ENTIER, pas molécule par molécule : on ne peut pas
+        # savoir si une case est pleine avant d'avoir vu tout le monde.
+        return run_diversity(rows, block, log)
     if block["kind"] == "rank":
         p = block.get("params") or {}
         col = str(p.get("column") or "")
@@ -384,6 +557,15 @@ def run_block(rows: List[Row], block: Dict, workdir: Path, log: Log, progress: P
         stats["sans_valeur"] = len(todo) - len(vals)
         log(f"classement sur « {col} » : {len(vals)} molécule(s) notées, {stats['ecartees']} écartée(s)")
         stats["sorties"] = len(alive(rows))
+        return stats
+
+    refs_tanimoto = references_tanimoto(block) if block["kind"] == "tanimoto" else None
+    if block["kind"] == "tanimoto" and not refs_tanimoto:
+        # Sans référence lisible, la similarité n'a pas de sens : on le dit au lieu de remplir une
+        # colonne de vides que l'on prendrait pour « aucune ressemblance ».
+        log(_tr("similarité : aucune référence lisible, le bloc est sans effet"))
+        stats["sorties"] = len(alive(rows))
+        stats["sans_reference"] = True
         return stats
 
     for i, row in enumerate(todo):
@@ -418,6 +600,23 @@ def run_block(rows: List[Row], block: Dict, workdir: Path, log: Log, progress: P
             elif block["kind"] == "conformers":
                 row.update(run_conformers(row, block))
                 reason = _apply_filters(row, block, d.label)
+            elif block["kind"] == "protonation":
+                row.update(run_protonation(row, block))
+                reason = _apply_filters(row, block, d.label)
+            elif block["kind"] == "admet":
+                row.update(run_admet(row, block))
+                reason = _apply_filters(row, block, d.label)
+            elif block["kind"] == "tanimoto":
+                from lilian.screen import chimie
+                p_t = block.get("params") or {}
+                row.update(chimie.tanimoto(str(row.get("canonical") or row["SMILES"]),
+                                           refs_tanimoto, int(p_t.get("rayon", 2)),
+                                           int(p_t.get("bits", 2048))))
+                reason = _apply_filters(row, block, d.label)
+            elif block["kind"] == "pharmacophore":
+                vals, reason = run_pharmacophore(row, block)
+                row.update(vals)
+                reason = reason or _apply_filters(row, block, d.label)
             elif block["kind"] in ("xtb_opt", "xtb_freq"):
                 vals, reason = run_xtb(row, block, sub, log, cancel)
                 row.update({k: v for k, v in vals.items() if v is not None})

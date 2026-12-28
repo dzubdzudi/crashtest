@@ -23,6 +23,237 @@ from typing import Dict
 
 #: Dock QTAIM/MM. Le panneau que l'utilisateur a signalé comme « quasiment tout en français ».
 QTAIMMM: Dict[str, str] = {
+    'CSV entier':
+        'Full CSV',
+    'CSV entier — toutes les molécules':
+        'Full CSV — every molecule',
+    "Toutes les molécules, retirées comprises ; les propriétés manquent là où le calcul n'a pas été fait":
+        'Every molecule, dropped ones included; properties are missing where the calculation was not done',
+
+    '%d/5\n%d briques':
+        '%d/5\n%d bricks',
+
+    'Masse molaire':
+        'Molecular weight',
+
+    '%s–%s : caractéristique absente':
+        '%s–%s: feature absent',
+    '%s : pH à %.1f unité du pKa, les deux formes coexistent':
+        '%s: pH within %.1f unit of the pKa, both forms coexist',
+    "règle inapplicable, forme d'entrée conservée":
+        'rule not applicable, input form kept',
+    'aucun conformère engendré':
+        'no conformer generated',
+    'aucune contrainte':
+        'no constraint',
+    'aucun conformère ne satisfait les distances':
+        'no conformer satisfies the distances',
+    'SMILES illisible':
+        'unreadable SMILES',
+
+    'États de protonation et tautomère au pH':
+        'Protonation and tautomer states at a given pH',
+    'Protonation':
+        'Protonation',
+    'forme majoritaire au pH':
+        'major form at that pH',
+    'pH':
+        'pH',
+    'Prendre aussi le tautomère canonique':
+        'Also take the canonical tautomer',
+    'Utiliser cette forme pour la suite de la chaîne':
+        'Use this form for the rest of the chain',
+    'décoché, la forme au pH est seulement notée dans une colonne':
+        'unchecked, the form at that pH is only recorded in a column',
+    'Charge nette au pH':
+        'Net charge at that pH',
+    'Tautomères dénombrés':
+        'Tautomers enumerated',
+    'Descripteurs et règles ADMET':
+        'ADMET descriptors and rules',
+    'ADMET':
+        'ADMET',
+    'devenir : règles publiées':
+        'fate: published rules',
+    'pH pour le logD':
+        'pH for logD',
+    "Catalogues d'alertes":
+        'Alert catalogues',
+    'QED (attrait pharmaceutique, 0–1)':
+        'QED (drug-likeness, 0–1)',
+    'log S estimé (ESOL)':
+        'estimated log S (ESOL)',
+    'logD au pH':
+        'logD at that pH',
+    'Fraction de carbones sp³':
+        'Fraction of sp³ carbons',
+    'Réfractivité molaire':
+        'Molar refractivity',
+    'Centres stéréogènes':
+        'Stereocentres',
+    'Violations de Lipinski':
+        'Lipinski violations',
+    'Violations de Veber':
+        'Veber violations',
+    'Violations de Ghose':
+        'Ghose violations',
+    "Violations d'Egan":
+        'Egan violations',
+    'Violations de Muegge':
+        'Muegge violations',
+    'Violations de la règle de trois':
+        'Rule-of-three violations',
+    'Violations de « lead-likeness »':
+        'Lead-likeness violations',
+    'Franchit probablement la barrière hémato-encéphalique':
+        'Likely to cross the blood–brain barrier',
+    'Alertes structurales':
+        'Structural alerts',
+    'Similarité de Tanimoto à une référence':
+        'Tanimoto similarity to a reference',
+    'Similarité':
+        'Similarity',
+    "proche d'une référence":
+        'close to a reference',
+    'Références (SMILES séparés par « ; »)':
+        'References (SMILES separated by “;”)',
+    'chaque référence peut être écrite « nom=SMILES » pour être nommée dans le résultat':
+        'each reference can be written “name=SMILES” to be named in the result',
+    '…ou fichier CSV de références (ID, SMILES)':
+        '…or a CSV file of references (ID, SMILES)',
+    'Rayon de Morgan':
+        'Morgan radius',
+    "Taille de l'empreinte":
+        'Fingerprint size',
+    'Similarité maximale':
+        'Highest similarity',
+    'Tri par diversité physico-chimique':
+        'Physicochemical diversity binning',
+    'Diversité':
+        'Diversity',
+    "répartit dans l'espace chimique":
+        'spreads across chemical space',
+    'Bornes de masse molaire (Å séparées par « ; »)':
+        'Molecular-weight bounds (separated by “;”)',
+    'Bornes de logP':
+        'logP bounds',
+    'Bornes de TPSA (Å²)':
+        'TPSA bounds (Å²)',
+    'Molécules gardées par case':
+        'Molecules kept per bin',
+    "Choisir les meilleures d'après":
+        'Pick the best by',
+    'laissé vide, le choix dans une case est tiré au sort avec une graine fixe, donc reproductible':
+        'left empty, the pick inside a bin is drawn with a fixed seed, so it is reproducible',
+    'Une valeur plus GRANDE est meilleure':
+        'A LARGER value is better',
+    'Graine du tirage':
+        'Draw seed',
+    'Case de masse molaire':
+        'Molecular-weight bin',
+    'Case de logP':
+        'logP bin',
+    'Case de TPSA':
+        'TPSA bin',
+    'Filtre pharmacophorique (distances 3D)':
+        'Pharmacophore filter (3D distances)',
+    'Pharmacophore':
+        'Pharmacophore',
+    'exige une géométrie':
+        'requires a geometry',
+    'Contraintes (A-B:dmin-dmax, séparées par « ; »)':
+        'Constraints (A-B:dmin-dmax, separated by “;”)',
+    'familles : Aromatic, Donor, Acceptor, Hydrophobe, PosIonizable, NegIonizable':
+        'families: Aromatic, Donor, Acceptor, Hydrophobe, PosIonizable, NegIonizable',
+    'Conformères essayés':
+        'Conformers tried',
+    'Graine':
+        'Seed',
+    'Écarter celles qui ne satisfont pas':
+        'Drop those that do not satisfy it',
+    'Satisfait le pharmacophore':
+        'Satisfies the pharmacophore',
+    'Combien en reste-t-il ?':
+        'How many compounds are left?',
+    "Fait tourner la chaîne jusqu'à cette brique incluse, sur un échantillon, et dit combien de molécules survivent.":
+        'Runs the chain up to and including this brick, on a sample, and says how many molecules survive.',
+    'La chaîne doit commencer par une entrée CSV.':
+        'The chain must start with a CSV input.',
+    "Indique d'abord le fichier CSV d'entrée.":
+        'Point to the input CSV file first.',
+    "Le comptage n'a pas abouti : %s":
+        'The count did not complete: %s',
+    'Compter coûtera le prix du calcul':
+        'Counting will cost what the calculation costs',
+    'Compter quand même':
+        'Count anyway',
+    'Annuler':
+        'Cancel',
+    'Étape':
+        'Step',
+    'Entrées':
+        'In',
+    'Restantes':
+        'Left',
+    "%d molécule(s) sur %d survivent à l'échantillon — %.1f %%":
+        '%d of %d molecules survive the sample — %.1f %%',
+    'Repères de ta chimiothèque, pour poser les bornes':
+        'Reference points of your library, to help you place the bounds',
+    'Grandeur':
+        'Quantity',
+    'médiane':
+        'median',
+    "Échantillon traité dans un dossier temporaire ; ton criblage n'a pas été lancé.":
+        'The sample was processed in a temporary folder; your screening was not started.',
+    'Fermer':
+        'Close',
+    'diversité : %d case(s) occupée(s), %d molécule(s) gardée(s) sur %d':
+        'diversity: %d bin(s) occupied, %d molecule(s) kept out of %d',
+    'similarité : aucune référence lisible, le bloc est sans effet':
+        'similarity: no readable reference, this block does nothing',
+    'diversité : la case (%s, %s, %s) était déjà pleine':
+        'diversity: bin (%s, %s, %s) was already full',
+    'pharmacophore : %s':
+        'pharmacophore: %s',
+    'non satisfait':
+        'not satisfied',
+    "Met chaque molécule sous la forme qu'elle a VRAIMENT au pH choisi : acides déprotonés, bases protonées, et tautomère canonique. C'est la forme qui est ensuite dockée et décrite. Les pKa sont tabulés par famille chimique — un acide carboxylique, une amine aliphatique, un imidazole — et non calculés : la question posée est binaire (à ce pH, ce groupe est-il chargé ?) et la réponse ne change pas dans l'incertitude, sauf tout près du pKa, où la molécule est signalée plutôt que tranchée.":
+        'Puts each molecule into the form it REALLY has at the chosen pH: acids deprotonated, bases protonated, and the canonical tautomer. That is the form that is then docked and described. The pKa values are tabulated by chemical family — a carboxylic acid, an aliphatic amine, an imidazole — and not computed: the question asked is binary (at this pH, is this group charged?) and the answer does not change within the uncertainty, except very close to the pKa, where the molecule is flagged rather than decided.',
+    "Descripteurs et <b>règles publiées</b>, chacune citable : Lipinski, Veber, Ghose, Egan, Muegge, règle de trois, « lead-likeness », QED, solubilité estimée par l'équation ESOL de Delaney, logD au pH, et les catalogues d'alertes structurales BRENK, NIH et PAINS. <b>Ce ne sont pas des prédictions au sens des modèles appris.</b> Une règle dit pourquoi elle écarte ; un modèle entraîné sur une autre chimie que la vôtre se trompe sans le dire. Coche « filtrer » sur une grandeur pour en faire une condition.":
+        "Descriptors and <b>published rules</b>, each citable: Lipinski, Veber, Ghose, Egan, Muegge, rule of three, lead-likeness, QED, solubility estimated by Delaney's ESOL equation, logD at the chosen pH, and the BRENK, NIH and PAINS structural-alert catalogues. <b>These are not predictions in the sense of trained models.</b> A rule says why it rejects; a model trained on a chemistry other than yours is wrong without saying so. Tick “filter” on a quantity to turn it into a condition.",
+    "Compare chaque molécule à une ou plusieurs références, par empreinte circulaire de Morgan. La valeur gardée est la <b>plus forte</b> similarité, et la référence qui la porte est notée. Sert dans les deux sens : garder ce qui ressemble à un composé actif connu (borne minimale), ou au contraire écarter les analogues trop proches de ce qu'on a déjà (borne maximale).":
+        'Compares each molecule with one or more references, by Morgan circular fingerprint. The value kept is the <b>highest</b> similarity, and the reference carrying it is recorded. Useful both ways: keep what resembles a known active (lower bound), or drop analogues too close to what you already have (upper bound).',
+    "Découpe l'espace (masse molaire, logP, TPSA) en cases et ne garde qu'un petit nombre de molécules par case. <b>Pourquoi :</b> garder « les mille meilleures » d'un criblage donne mille analogues du même squelette — le score récompense une famille, et la liste n'explore rien. Les bornes sont fixes et réglables, et le bouton « Combien en reste-t-il ? » affiche en même temps les repères de ta chimiothèque (minimum, quartiles, maximum) pour que tu saches où les poser.":
+        'Cuts the space (molecular weight, logP, TPSA) into bins and keeps only a small number of molecules per bin. <b>Why:</b> keeping “the best thousand” of a screen gives a thousand analogues of the same scaffold — the score rewards one family, and the list explores nothing. The bounds are fixed and adjustable, and the “How many compounds are left?” button shows the reference points of your library (minimum, quartiles, maximum) at the same time, so you know where to place them.',
+    "Exige des caractéristiques — cycle aromatique, donneur, accepteur, hydrophobe, chargé positivement ou négativement — <b>et des distances entre elles</b>. Exemple : « Aromatic–Acceptor entre 4 et 7 Å ». Les contraintes sont vérifiées sur un <b>même</b> conformère : exiger deux distances mesurées sur deux formes différentes n'aurait aucun sens, puisque la molécule ne peut pas adopter les deux à la fois. Une molécule passe dès qu'un conformère satisfait tout.":
+        'Requires features — aromatic ring, donor, acceptor, hydrophobe, positively or negatively charged — <b>and distances between them</b>. For example: “Aromatic–Acceptor between 4 and 7 Å”. The constraints are checked on a <b>single</b> conformer: requiring two distances measured on two different forms would mean nothing, since the molecule cannot adopt both at once. A molecule passes as soon as one conformer satisfies everything.',
+    'quelques millisecondes par molécule':
+        'a few milliseconds per molecule',
+    'instantané — le tri porte sur le lot entier, pas molécule par molécule':
+        'instant — the sorting is over the whole batch, not molecule by molecule',
+    'dixièmes de seconde par molécule : il faut engendrer des conformères':
+        'tenths of a second per molecule: conformers have to be generated',
+
+    "Les messages du calcul s'afficheront ici.":
+        "The calculation's messages will appear here.",
+    'Lancement de la bande élastique…':
+        'Starting the elastic band…',
+
+    'Un calcul occupe déjà la place':
+        'A calculation already has the floor',
+    "« %s » n'a pas été lancé : « %s » est encore en cours.":
+        '“%s” was not started: “%s” is still running.',
+    'Un seul calcul à la fois. Attends la fin, ou arrête celui qui tourne pour lancer celui-ci.':
+        'One calculation at a time. Wait for it to finish, or stop the running one to start this.',
+    'Arrêter le calcul en cours':
+        'Stop the running calculation',
+    'un calcul':
+        'a calculation',
+    'Bande élastique':
+        'Elastic band',
+    "La bande ne peut pas partir pour l'instant.":
+        'The band cannot start yet.',
+
 
     'Couple bleu (Å)':
         'Blue pair (Å)',

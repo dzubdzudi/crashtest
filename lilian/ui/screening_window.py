@@ -291,7 +291,8 @@ class ScreeningWindow(QMainWindow):
                             ["csv", "standardise", "physchem", "lipinski", "pains", "rank", "dock"])
         self.preset.currentIndexChanged.connect(self._preset_chosen)
         self.b_full = QPushButton("⛶ Canevas seul (F11)")
-        self.b_full.setToolTip("Masque les bandes latérales et le catalogue : tout l'écran pour les briques")
+        self.b_full.setToolTip(_tr("Masque les bandes latérales et le catalogue : tout l'écran "
+                                   "pour les briques"))
         self.b_full.setCheckable(True)
         self.b_full.toggled.connect(self._only_canvas)
         for w in (self.b_code, self.b_png, self.b_link, self.b_unlink, self.b_undo, self.b_full, self.c_invert):
@@ -318,7 +319,12 @@ class ScreeningWindow(QMainWindow):
         for diff in (1, 2, 3, 4, 5):
             n = sum(1 for d in B.BLOCKS if d.difficulty == diff)
             col = B.DIFFICULTY_COLOR[diff]
-            b = QPushButton("%d/5\n%d briques" % (diff, n))
+            # LE GABARIT PASSE PAR LE TRADUCTEUR AVANT D'ÊTRE REMPLI.
+            #
+            # Formaté d'abord, il devient une chaîne que plus aucune table ne peut reconnaître :
+            # « 6 briques » restait donc en français au milieu d'une interface anglaise, sur la
+            # colonne des catégories, c'est-à-dire la première chose qu'on lit en ouvrant la page.
+            b = QPushButton(_tr("%d/5\n%d briques") % (diff, n))
             b.setObjectName("cat")
             b.setCheckable(True)
             b.setMinimumHeight(40)
@@ -694,10 +700,149 @@ class ScreeningWindow(QMainWindow):
         hv.addStretch(1)
         area.setWidget(host)
         v.addWidget(area, 1)
-        b = QPushButton("Fermer")
+        bas = QHBoxLayout()
+        b_compter = QPushButton(_tr("Combien en reste-t-il ?"))
+        b_compter.setToolTip(_tr("Fait tourner la chaîne jusqu'à cette brique incluse, sur un "
+                                 "échantillon, et dit combien de molécules survivent."))
+        b_compter.clicked.connect(lambda _=False, k=i: self._combien_reste(k))
+        bas.addWidget(b_compter)
+        bas.addStretch(1)
+        b = QPushButton(_tr("Fermer"))
         b.clicked.connect(dlg.accept)
-        v.addWidget(b)
+        bas.addWidget(b)
+        v.addLayout(bas)
         dlg.exec()
+
+    #: Au-delà, on prévient avant de lancer : compter coûte alors le prix du calcul lui-même.
+    DIFFICULTE_LOURDE = 4
+    ECHANTILLON = 500
+
+    def _combien_reste(self, index: int):
+        """Dit combien de molécules survivent à la chaîne jusqu'à la brique `index` incluse.
+
+        POURQUOI CE BOUTON. Un criblage se règle à l'aveugle : on empile des conditions sans savoir
+        si la première en a déjà écarté quatre-vingt-dix-neuf pour cent, et l'on ne s'en aperçoit
+        qu'après le docking, des heures plus tard, devant une liste vide. Savoir ce qui reste AVANT
+        de payer l'étape suivante, c'est ce qui permet de desserrer une borne au bon moment.
+
+        LE COMPTE EST FAIT SUR UN ÉCHANTILLON, et le dit. Compter sur le lot entier reviendrait à
+        faire le criblage pour savoir s'il faut le faire ; la proportion, elle, se lit très bien sur
+        quelques centaines de molécules, et l'extrapolation est annoncée comme telle.
+        """
+        import tempfile
+        from pathlib import Path as _P
+        from lilian.screen import pipeline as PL
+        if not (0 <= index < len(self.chain)):
+            return
+        sous_chaine = [dict(b) for b in self.chain[:index + 1]]
+        if not sous_chaine or sous_chaine[0].get("kind") != "csv":
+            self._dire_au_comptage(_tr("La chaîne doit commencer par une entrée CSV."))
+            return
+        chemin = str((sous_chaine[0].get("params") or {}).get("path") or "")
+        if not chemin or not _P(chemin).exists():
+            self._dire_au_comptage(_tr("Indique d'abord le fichier CSV d'entrée."))
+            return
+        lourdes = [B.BY_KIND[b["kind"]].label for b in sous_chaine
+                   if B.BY_KIND[b["kind"]].difficulty >= self.DIFFICULTE_LOURDE]
+        if lourdes:
+            boite = QMessageBox(self)
+            boite.setIcon(QMessageBox.Question)
+            boite.setWindowTitle(_tr("Compter coûtera le prix du calcul"))
+            boite.setText(
+                _tr("La chaîne contient %d brique(s) lourde(s) — %s. Les compter revient à les "
+                    "faire tourner sur l'échantillon : cela peut prendre longtemps.")
+                % (len(lourdes), ", ".join(lourdes)))
+            oui = boite.addButton(_tr("Compter quand même"), QMessageBox.AcceptRole)
+            boite.addButton(_tr("Annuler"), QMessageBox.RejectRole)
+            boite.exec()
+            if boite.clickedButton() is not oui:
+                return
+        params = dict(sous_chaine[0].get("params") or {})
+        total_demande = int(params.get("limit") or 0)
+        params["limit"] = min(self.ECHANTILLON, total_demande) if total_demande else self.ECHANTILLON
+        sous_chaine[0]["params"] = params
+        dossier = _P(tempfile.mkdtemp(prefix="combien_"))
+        lignes_journal = []
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            res = PL.run_chain(sous_chaine, dossier, log=lignes_journal.append, resume=False)
+        except Exception as exc:
+            QApplication.restoreOverrideCursor()
+            self._dire_au_comptage(_tr("Le comptage n'a pas abouti : %s") % exc)
+            return
+        finally:
+            QApplication.restoreOverrideCursor()
+        self._montrer_le_compte(res, sous_chaine, dossier, chemin)
+
+    def _montrer_le_compte(self, res, sous_chaine, dossier, chemin):
+        """Affiche le compte étape par étape, et les repères de la chimiothèque s'il y a lieu."""
+        from lilian.screen import chimie
+        from lilian.screen import pipeline as PL
+        rows = (res or {}).get("rows") or []
+        stats = (res or {}).get("stats") or []
+        vivantes = PL.alive(rows)
+        lignes = ["<table cellpadding=4>",
+                  "<tr><th align=left>%s</th><th align=right>%s</th><th align=right>%s</th></tr>"
+                  % (_tr("Étape"), _tr("Entrées"), _tr("Restantes"))]
+        for k, s in enumerate(stats, 1):
+            d = B.BY_KIND.get(s.get("kind"))
+            lignes.append("<tr><td>%d. %s</td><td align=right>%s</td><td align=right><b>%s</b></td></tr>"
+                          % (k, _tr(d.label) if d else s.get("kind"),
+                             s.get("entrees", "—"), s.get("sorties", "—")))
+        lignes.append("</table>")
+        n_ech = len(rows)
+        reste = len(vivantes)
+        part = (reste / n_ech) if n_ech else 0.0
+        texte = ["<p><b>%s</b></p>" % (_tr("%d molécule(s) sur %d survivent à l'échantillon — %.1f %%")
+                                       % (reste, n_ech, 100.0 * part))]
+        total = self._compter_lignes(chemin)
+        if total and total > n_ech:
+            # EXTRAPOLATION ANNONCÉE COMME TELLE : c'est une proportion mesurée sur un échantillon,
+            # pas un décompte. Présentée comme un chiffre ferme, elle induirait en erreur.
+            texte.append("<p>%s</p>" % (_tr("Sur les %d molécules du fichier, cela ferait de l'ordre "
+                                            "de <b>%d</b> — proportion mesurée sur l'échantillon, "
+                                            "pas un décompte exact.")
+                                        % (total, int(round(part * total)))))
+        texte.append("".join(lignes))
+        if any(b["kind"] == "diversity" for b in sous_chaine):
+            reperes = []
+            for cle, nom in (("mw", _tr("Masse molaire")), ("logp", "logP"), ("tpsa", "TPSA")):
+                r = chimie.reperes_de_la_chimiotheque([x.get(cle) for x in rows])
+                if r:
+                    reperes.append("<tr><td>%s</td><td align=right>%s</td><td align=right>%s</td>"
+                                   "<td align=right>%s</td><td align=right>%s</td>"
+                                   "<td align=right>%s</td></tr>"
+                                   % (nom, r["min"], r["q1"], r["median"], r["q3"], r["max"]))
+            if reperes:
+                texte.append("<p><b>%s</b></p><table cellpadding=4>"
+                             "<tr><th align=left>%s</th><th>min</th><th>Q1</th><th>%s</th>"
+                             "<th>Q3</th><th>max</th></tr>%s</table>"
+                             % (_tr("Repères de ta chimiothèque, pour poser les bornes"),
+                                _tr("Grandeur"), _tr("médiane"), "".join(reperes)))
+        boite = QMessageBox(self)
+        boite.setWindowTitle(_tr("Combien en reste-t-il ?"))
+        boite.setTextFormat(Qt.RichText)
+        boite.setText("".join(texte))
+        boite.setInformativeText(_tr("Échantillon traité dans un dossier temporaire ; "
+                                     "ton criblage n'a pas été lancé."))
+        boite.exec()
+
+    def _dire_au_comptage(self, message: str):
+        """Un message du comptage, toujours par une instance : éprouvable, et jamais bloquant."""
+        b = QMessageBox(self)
+        b.setIcon(QMessageBox.Information)
+        b.setWindowTitle(_tr("Combien en reste-t-il ?"))
+        b.setText(message)
+        b.exec()
+
+    @staticmethod
+    def _compter_lignes(chemin) -> int:
+        """Nombre de molécules du fichier d'entrée, en-tête non comptée."""
+        try:
+            with open(chemin, "r", encoding="utf-8", errors="replace") as fh:
+                return max(0, sum(1 for _ in fh) - 1)
+        except Exception:
+            return 0
         self.canvas.set_blocks(self.chain, i, self.canvas.links)
 
     def _set_smarts(self, blk: Dict, smarts: str):
