@@ -515,3 +515,153 @@ class LesNouvellesBriquesParlentAnglais(unittest.TestCase):
                 if tr_texte(met.label) == met.label and any(c in met.label for c in "éèêàçùûôîï"):
                     restes.append("%s:%s" % (k, met.key))
         self.assertEqual(restes, [], "réglages restés en français : %s" % restes)
+
+
+class ChaqueBriqueTientSurUnLotVarie(unittest.TestCase):
+    """« fais des tests de chaque brique avec un csv varié pour t'assurer que tout marche ».
+
+    LE LOT CI-DESSOUS EST CHOISI POUR FAIRE MAL, pas pour faire joli. Il mélange des médicaments
+    courants, un sel, un zwitterion, un composé sans aucun cycle, un macrocycle, une molécule à
+    plusieurs centres stéréogènes, un fragment minuscule, un atome isolé, un SMILES illisible et
+    une ligne vide. Un criblage qui ne survit qu'à des molécules bien élevées ne survivra pas à une
+    chimiothèque réelle, où ces cas sont la règle et non l'exception.
+    """
+
+    LOT = [
+        ("aspirine", "CC(=O)Oc1ccccc1C(=O)O"),
+        ("cafeine", "CN1C=NC2=C1C(=O)N(C)C(=O)N2C"),
+        ("paracetamol", "CC(=O)Nc1ccc(O)cc1"),
+        ("ibuprofene", "CC(C)Cc1ccc(cc1)C(C)C(=O)O"),
+        ("benzamidine", "NC(=N)c1ccccc1"),
+        ("glycine_zwitterion", "[NH3+]CC(=O)[O-]"),
+        ("sel_de_sodium", "CC(=O)[O-].[Na+]"),
+        ("sans_cycle", "CCCCCCCCCCCCO"),
+        ("macrocycle", "C1CCCCCCCCCCCCCCC1"),
+        ("stereo_multiple", "C[C@H](O)[C@@H](N)C(=O)O"),
+        ("fragment", "c1ccccc1"),
+        ("atome_isole", "[Na+]"),
+        ("tres_gros", "CC(=O)Oc1ccccc1C(=O)OCCOc1ccc(cc1)C(=O)Nc1ccc(cc1)S(=O)(=O)N"),
+        ("phosphate", "OP(=O)(O)OCC"),
+        ("tetrazole", "c1nn[nH]n1"),
+        ("illisible", "ceci n'est pas un smiles"),
+        ("vide", ""),
+    ]
+
+    def dossier(self):
+        import shutil
+        d = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, d, True)
+        f = d / "varie.csv"
+        with open(f, "w", newline="", encoding="utf-8") as fh:
+            w = csv.writer(fh)
+            w.writerow(["ID", "SMILES"])
+            for nom, smi in self.LOT:
+                w.writerow([nom, smi])
+        return d, f
+
+    def lancer(self, bloc, **kw):
+        d, f = self.dossier()
+        chaine = [{"kind": "csv", "params": {"path": str(f), "skip_invalid": True}}, bloc]
+        res = P.run_chain(chaine, d, resume=False, **kw)
+        return res, res.get("rows") or []
+
+    # ------------------------------------------------------------------ brique par brique
+    def test_protonation(self):
+        res, rows = self.lancer({"kind": "protonation",
+                                 "params": {"ph": 7.4, "tautomere": True, "remplacer": True}})
+        self.assertTrue(rows)
+        self.assertFalse(res.get("error"))
+        charges = {r["ID"]: r.get("charge_ph") for r in rows}
+        self.assertEqual(charges.get("aspirine"), -1, "l'acide doit être déprotoné")
+        self.assertEqual(charges.get("benzamidine"), +1, "l'amidine doit être protonée")
+        self.assertEqual(charges.get("cafeine"), 0, "les amides ne sont pas des amines")
+
+    def test_protonation_ne_touche_pas_a_un_zwitterion_deja_ecrit(self):
+        """Les charges portées par le SMILES d'entrée sont une donnée, pas une hypothèse."""
+        _res, rows = self.lancer({"kind": "protonation", "params": {"ph": 7.4}})
+        z = [r for r in rows if r["ID"] == "glycine_zwitterion"][0]
+        self.assertEqual(z.get("charge_ph"), 0)
+
+    def test_admet(self):
+        res, rows = self.lancer({"kind": "admet", "params": {"ph": 7.4,
+                                                             "alertes": "BRENK+NIH+PAINS"}})
+        self.assertFalse(res.get("error"))
+        # Les lignes écartées dès la lecture n'ont aucune valeur, et c'est normal : la brique ne
+        # les a jamais vues. On ne juge que ce qui lui est effectivement parvenu.
+        for r in P.alive(rows):
+            for k in ("mw", "logp", "tpsa", "qed", "logs_esol"):
+                self.assertIsNotNone(r.get(k), "%s manque pour %s" % (k, r["ID"]))
+
+    def test_admet_sur_un_atome_isole(self):
+        """Un ion sodium n'a ni cycle ni liaison rotable : rien ne doit lever pour autant."""
+        _res, rows = self.lancer({"kind": "admet", "params": {"alertes": "aucun"}})
+        na = [r for r in P.alive(rows) if r["ID"] == "atome_isole"]
+        if na:
+            self.assertIsNotNone(na[0].get("mw"))
+
+    def test_tanimoto(self):
+        res, rows = self.lancer({"kind": "tanimoto",
+                                 "params": {"references": "aspi=CC(=O)Oc1ccccc1C(=O)O"}})
+        self.assertFalse(res.get("error"))
+        self.assertEqual([r for r in rows if r["ID"] == "aspirine"][0]["tanimoto_max"], 1.0)
+        self.assertTrue(all("tanimoto_max" in r for r in P.alive(rows)))
+
+    def test_diversite_par_largeur(self):
+        res, rows = self.lancer({"kind": "diversity",
+                                 "params": {"largeur_mw": 50.0, "largeur_logp": 0.5,
+                                            "largeur_tpsa": 10.0, "par_case": 1}})
+        self.assertFalse(res.get("error"))
+        self.assertTrue(P.alive(rows), "le tri par diversité a tout écarté")
+
+    def test_pharmacophore(self):
+        res, rows = self.lancer({"kind": "pharmacophore",
+                                 "params": {"contraintes": "Aromatic-Acceptor:3.0-8.0",
+                                            "n_conformeres": 4, "drop": False}})
+        self.assertFalse(res.get("error"))
+        self.assertTrue(all("pharmacophore_ok" in r for r in P.alive(rows)))
+
+    def test_pharmacophore_sur_une_molecule_sans_conformere_possible(self):
+        """Un atome isolé ne donne aucun conformère : la brique doit le dire, pas lever."""
+        r = C.satisfait_pharmacophore("[Na+]", [{"a": "Aromatic", "b": "Acceptor",
+                                                 "dmin": 2.0, "dmax": 6.0}], n_conformeres=3)
+        self.assertEqual(r["pharmacophore_ok"], 0)
+
+    # ------------------------------------------------------- les briques mises bout à bout
+    def test_la_chaine_complete_tient_sur_le_lot_varie(self):
+        """Les cinq briques enchaînées : c'est ainsi qu'elles serviront."""
+        d, f = self.dossier()
+        chaine = [
+            {"kind": "csv", "params": {"path": str(f), "skip_invalid": True}},
+            {"kind": "protonation", "params": {"ph": 7.4, "tautomere": True, "remplacer": True}},
+            {"kind": "admet", "params": {"ph": 7.4, "alertes": "BRENK"}},
+            {"kind": "tanimoto", "params": {"references": "aspi=CC(=O)Oc1ccccc1C(=O)O"}},
+            {"kind": "pharmacophore", "params": {"contraintes": "Aromatic-Acceptor:3.0-8.0",
+                                                 "n_conformeres": 4, "drop": False}},
+            {"kind": "diversity", "params": {"largeur_mw": 100.0, "largeur_logp": 1.0,
+                                             "largeur_tpsa": 30.0, "par_case": 2}},
+        ]
+        journal = []
+        res = P.run_chain(chaine, d, log=journal.append, resume=False)
+        self.assertFalse(res.get("error"), "la chaîne entière est tombée : %s" % res.get("error"))
+        rows = res.get("rows") or []
+        self.assertTrue(rows)
+        vivantes = P.alive(rows)
+        self.assertTrue(vivantes, "plus rien ne survit : une brique écarte tout")
+        for s in res.get("stats") or []:
+            self.assertEqual(s.get("erreurs", 0), 0,
+                             "la brique %s a produit %s erreur(s)" % (s.get("kind"),
+                                                                      s.get("erreurs")))
+
+    def test_les_smiles_illisibles_sont_mis_de_cote_et_non_fatals(self):
+        d, f = self.dossier()
+        res = P.run_chain([{"kind": "csv", "params": {"path": str(f), "skip_invalid": True}}],
+                          d, resume=False)
+        # « Mises de côté et comptées, jamais supprimées en silence » : elles restent dans le
+        # tableau avec leur motif de retrait, et ne passent pas aux briques suivantes.
+        rows = res.get("rows") or []
+        ecartees = {r["ID"]: r.get("_out") for r in rows if r.get("_out")}
+        self.assertIn("illisible", ecartees)
+        self.assertTrue(ecartees["illisible"], "le motif du retrait doit être écrit")
+        vivantes = [r["ID"] for r in P.alive(rows)]
+        self.assertNotIn("illisible", vivantes)
+        self.assertIn("aspirine", vivantes)
