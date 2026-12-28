@@ -356,6 +356,10 @@ class ScanWidget(QWidget):
     picked = Signal(int)
 
     #: couleur de chaque étape, la même que les pastilles de désignation des atomes
+    #: Largeur maximale du panneau fusionné, en multiples de sa hauteur. Au-delà, les pentes
+    #: s'aplatissent et le profil devient illisible.
+    RAPPORT_MAX = 2.0
+
     LEG_COLORS = [QColor(58, 111, 216), QColor(214, 69, 58)]
     LEG_LIGHT = [QColor(79, 195, 247), QColor(240, 128, 118)]
 
@@ -374,6 +378,9 @@ class ScanWidget(QWidget):
         self._pour_figure = False
         #: Les deux séries en un seul graphe plutôt qu'en deux panneaux côte à côte.
         self.fusionner = False
+        #: Grossissement de l'axe des rangs, et centre de la fenêtre visible (0 à 1).
+        self.zoom = 1.0
+        self.centre = 0.5
         self.hover: Optional[int] = None
         # Position du point qui suit l'animation. Entière, elle saute d'une image calculée à l'autre ; en
         # fraction d'image, elle glisse le long de la courbe au même rythme que la molécule bouge en 3D.
@@ -473,9 +480,22 @@ class ScanWidget(QWidget):
         if not spans:
             return []
         if self.fusionner and len(spans) > 1:
+            # LA LARGEUR EST BORNÉE PAR LA HAUTEUR.
+            #
+            # Un seul panneau prend toute la largeur disponible ; dans un écran large, la courbe
+            # s'étale alors sur plus de deux mille pixels pour trois cents de haut. Les pentes
+            # s'aplatissent, un sommet devient un plateau, et le profil cesse de se lire d'un coup
+            # d'œil — ce qui était pourtant la raison de le fusionner. On garde donc des
+            # proportions voisines de celles d'une figure d'article, et on centre ce qui reste.
+            dispo = float(w - self.L - self.R)
+            # LA MARGE DU BAS EST PLUS HAUTE EN FUSIONNÉ : il faut y loger les numéros d'image,
+            # puis les bandes, puis leurs étiquettes. Gardée telle quelle, la dernière ligne
+            # tombait hors du widget et l'intervalle de chaque liaison disparaissait.
+            haut = float(h - self.TOP - self.BOT - 24)
+            large = min(dispo, max(360.0, haut * self.RAPPORT_MAX))
+            gauche = float(self.L) + (dispo - large) / 2.0
             return [(spans[0][0], spans[-1][1],
-                     QRectF(float(self.L), float(self.TOP),
-                            float(w - self.L - self.R), float(h - self.TOP - self.BOT)))]
+                     QRectF(gauche, float(self.TOP), large, haut))]
         n = len(spans)
         total = w - self.L - self.R - self.GAP * (n - 1)
         # Chaque panneau reçoit une largeur proportionnelle à SON NOMBRE D'IMAGES : une étape de trois
@@ -488,6 +508,61 @@ class ScanWidget(QWidget):
             out.append((a, b, QRectF(x, float(self.TOP), ww, float(h - self.TOP - self.BOT))))
             x += ww + self.GAP
         return out
+
+    def _fraction(self, k, a, b):
+        """Position de l'image `k` dans le panneau, de 0 à 1, grossissement compris.
+
+        Le zoom n'agit QUE sur l'axe des rangs. L'échelle des énergies reste entière, pour que
+        deux lectures d'un même profil soient comparables : un sommet ne doit pas changer de
+        hauteur apparente parce qu'on a regardé de plus près.
+        """
+        brut = (k - a) / float(max(1, b - a))
+        if self.zoom <= 1.0:
+            return brut
+        demi = 0.5 / self.zoom
+        gauche = min(max(self.centre - demi, 0.0), 1.0 - 2 * demi)
+        return (brut - gauche) / (2 * demi)
+
+    def _visible(self, k, a, b):
+        """L'image `k` tombe-t-elle dans la fenêtre affichée ?"""
+        f = self._fraction(k, a, b)
+        return -0.02 <= f <= 1.02
+
+    def wheelEvent(self, e):
+        """La molette grossit l'axe des rangs autour du curseur, et seulement en fusionné.
+
+        En panneaux séparés, chaque série a déjà son axe de distances à son échelle : il n'y a
+        rien à rapprocher. Le grossissement se centre sous le curseur, parce qu'on zoome sur ce
+        qu'on regarde et non sur le milieu de la figure.
+        """
+        if not (self.fusionner and len(self._spans()) > 1):
+            e.ignore()
+            return
+        from lilian.ui import zoom as Z
+        rects = self._rects(self.width(), self.height())
+        if not rects:
+            return
+        _a, _b, r = rects[0]
+        if r.width() > 0:
+            sous = (e.position().x() - r.x()) / r.width()
+            demi = 0.5 / max(1.0, self.zoom)
+            gauche = min(max(self.centre - demi, 0.0), 1.0 - 2 * demi)
+            self.centre = min(max(gauche + sous * 2 * demi, 0.0), 1.0)
+        facteur = 1.25 if Z.delta_zoom(e) > 0 else 1 / 1.25
+        self.zoom = min(20.0, max(1.0, self.zoom * facteur))
+        if self.zoom <= 1.0:
+            self.centre = 0.5
+        self.update()
+        e.accept()
+
+    def mouseDoubleClickEvent(self, e):
+        """Retour à la vue entière : un grossissement doit toujours pouvoir être défait."""
+        if self.zoom != 1.0:
+            self.zoom, self.centre = 1.0, 0.5
+            self.update()
+            e.accept()
+            return
+        super().mouseDoubleClickEvent(e)
 
     def _dessiner_bandes(self, p, rect, w, h, emin, emax, step_e, yof):
         """Trace le graphe fusionné : grille, axe des rangs, et une bande par série.
@@ -511,11 +586,19 @@ class ScanWidget(QWidget):
 
         spans = self._spans()
         n_total = float(max(1, spans[-1][1] - spans[0][0]))
-        haut_bande = 15.0
-        y_bande = y1 + 5.0
+        # Les numéros d'image s'écrivent juste sous l'axe ; les bandes passent en dessous, sinon
+        # les deux se superposent et aucun des deux ne se lit.
+        haut_bande = 13.0
+        y_bande = y1 + 19.0
         for idx, (a, b) in enumerate(spans):
-            x_a = rect.x() + (a - spans[0][0]) / n_total * rect.width()
-            x_b = rect.x() + (b - spans[0][0]) / n_total * rect.width()
+            # Les bandes suivent le même grossissement que la courbe : sans cela elles
+            # désigneraient des intervalles qui ne sont plus sous elles.
+            x_a = rect.x() + self._fraction(a, spans[0][0], spans[-1][1]) * rect.width()
+            x_b = rect.x() + self._fraction(b, spans[0][0], spans[-1][1]) * rect.width()
+            x_a = min(max(x_a, rect.x()), rect.right())
+            x_b = min(max(x_b, rect.x()), rect.right())
+            if x_b - x_a < 1.0:
+                continue
             col = self.LEG_COLORS[idx % len(self.LEG_COLORS)]
             # La bande est pleine mais discrète : elle situe, elle ne doit pas rivaliser avec la
             # courbe, qui porte le résultat.
@@ -524,22 +607,49 @@ class ScanWidget(QWidget):
             p.drawRect(QRectF(x_a, y_bande, max(1.0, x_b - x_a), haut_bande))
             p.setPen(QPen(col, 2.0))
             p.drawLine(QPointF(x_a, y_bande), QPointF(x_b, y_bande))
-            # Une séparation verticale nette là où l'on change de liaison : c'est l'information
-            # que la courbe continue, à elle seule, cacherait.
-            if idx:
-                p.setPen(QPen(QColor(150, 155, 165), 1.0, Qt.DashLine))
-                p.drawLine(QPointF(x_a, y0), QPointF(x_a, y1))
+            # PAS DE TRAIT VERTICAL À LA JONCTION.
+            #
+            # Le changement de liaison est déjà porté deux fois : par la couleur de la courbe, qui
+            # change au même endroit, et par celle de la bande sous l'axe. Une troisième marque
+            # ajoutait un trait en travers du tracé sans rien apprendre, et coupait visuellement un
+            # profil dont la continuité est justement ce qu'on vient regarder.
             lab = self.leg_labels[idx] if idx < len(self.leg_labels) else ""
             texte = "%s  %.2f → %.2f Å" % (lab, self.d[a], self.d[b]) if lab \
                 else "%.2f → %.2f Å" % (self.d[a], self.d[b])
             p.setPen(col)
-            p.drawText(QRectF(x_a, y_bande + haut_bande + 1, max(1.0, x_b - x_a), 14),
+            p.drawText(QRectF(x_a, y_bande + haut_bande, max(1.0, x_b - x_a), 14),
                        Qt.AlignCenter, texte)
-        # La mention de l'axe passe EN HAUT, pas sous les bandes : en bas elle tombait entre les
-        # deux étiquettes de liaison et les chevauchait, ce qui rendait les trois illisibles.
+        # ---- GRADUATIONS DE L'AXE DES RANGS.
+        #
+        # Elles manquaient : la bande disait quelle liaison varie, jamais OÙ l'on se trouve dans
+        # la série. Sans numéro d'image, une vue grossie ne se rattache à rien — on ne sait ni
+        # quelle portion on regarde, ni comment revenir à ce qu'on vient de voir.
+        premier, dernier = spans[0][0], spans[-1][1]
+        total_images = dernier - premier + 1
+        pas = max(1, int(round(total_images / max(1.0, self.zoom) / 8.0)))
+        p.setPen(QColor(110, 115, 125))
+        k = premier
+        while k <= dernier:
+            f = self._fraction(k, premier, dernier)
+            if -0.001 <= f <= 1.001:
+                x = rect.x() + f * rect.width()
+                p.drawLine(QPointF(x, y1), QPointF(x, y1 + 3))
+                p.drawText(QRectF(x - 24, y1 + 3, 48, 13), Qt.AlignCenter, str(k + 1))
+            k += pas
+
         p.setPen(QColor(140, 145, 155))
+        legende = _tr("images, dans l'ordre du calcul")
+        if self.zoom > 1.0:
+            # UNE VUE GROSSIE DOIT SE PRÉSENTER COMME TELLE. Sans cela on la prend pour un autre
+            # calcul : l'échelle d'énergie a changé, une seule série est visible, et rien ne dit
+            # que c'est un détail de la figure précédente.
+            vus = [k for k in range(premier, dernier + 1)
+                   if -0.001 <= self._fraction(k, premier, dernier) <= 1.001]
+            if vus:
+                legende = _tr("images %d à %d sur %d — grossi ×%.1f, double-clic pour tout voir") \
+                    % (vus[0] + 1, vus[-1] + 1, total_images, self.zoom)
         p.drawText(QRectF(rect.x(), rect.top() - 15, rect.width(), 13),
-                   Qt.AlignRight | Qt.AlignVCenter, _tr("images, dans l'ordre du calcul"))
+                   Qt.AlignRight | Qt.AlignVCenter, legende)
         p.setBrush(Qt.NoBrush)
 
     def _bounds_of(self, a, b):
@@ -555,11 +665,33 @@ class ScanWidget(QWidget):
 
     def _erange(self):
         """Échelle d'énergie COMMUNE aux deux panneaux : sans cela, deux marches de hauteurs très
-        différentes paraîtraient identiques, ce qui est précisément ce qu'on cherche à comparer."""
-        hi = max(self.e) if self.e else 0.0
-        lo = min(self.e) if self.e else 0.0
-        span = max(50.0, (hi - lo) * 1.15)
-        emin = lo - max(5.0, (hi - lo) * 0.07)
+        différentes paraîtraient identiques, ce qui est précisément ce qu'on cherche à comparer.
+
+        GROSSIE, ELLE SUIT CE QUI EST VISIBLE. Garder l'échelle entière pendant un zoom rendait
+        celui-ci inutile : une région plate de quelques kJ/mol restait écrasée dans un dixième de
+        la hauteur, et l'on avait rapproché l'axe des rangs pour ne rien voir de plus. L'argument
+        de comparabilité vaut entre deux profils, pas à l'intérieur d'un même profil qu'on examine
+        de près — et la graduation dit à tout moment où l'on se trouve.
+        """
+        valeurs = self.e
+        if self.fusionner and self.zoom > 1.0 and self.e:
+            spans = self._spans()
+            if spans:
+                a, b = spans[0][0], spans[-1][1]
+                dedans = [v for k, v in enumerate(self.e) if self._visible(k, a, b)]
+                if len(dedans) >= 2:
+                    valeurs = dedans
+        hi = max(valeurs) if valeurs else 0.0
+        lo = min(valeurs) if valeurs else 0.0
+        etendue = hi - lo
+        if self.fusionner and self.zoom > 1.0 and valeurs is not self.e:
+            # Sur une fenêtre étroite on ne force pas un minimum de 50 kJ/mol : ce plancher est
+            # là pour qu'un profil entier et plat ne soit pas grossi en bruit, pas pour empêcher
+            # de regarder de près une région qu'on a choisi d'examiner.
+            marge = max(etendue * 0.12, 0.5)
+            return lo - marge, hi + marge
+        span = max(50.0, etendue * 1.15)
+        emin = lo - max(5.0, etendue * 0.07)
         return emin, emin + span
 
     def _bounds(self):
@@ -586,7 +718,7 @@ class ScanWidget(QWidget):
                     # sur un même axe ferait croire à une grandeur commune qui n'existe pas, et
                     # placerait côte à côte des points sans rapport. Le rang, lui, est le seul
                     # ordre que les deux séries partagent réellement — c'est celui du calcul.
-                    x = r.x() + (k - a) / float(max(1, b - a)) * r.width()
+                    x = r.x() + self._fraction(k, a, b) * r.width()
                     y = r.bottom() - (self.e[k] - self._erange()[0]) / \
                         ((self._erange()[1] - self._erange()[0]) or 1e-9) * r.height()
                     return x, y
@@ -627,21 +759,39 @@ class ScanWidget(QWidget):
         # Le pas suit l'étendue : une barrière de 20 kJ/mol n'avait aucune graduation avec 50.
         step_e = pas_de_graduation(emax - emin, cibles=6)
         p.setPen(QColor(110, 115, 125))
+        # LES GRADUATIONS SE POSENT CONTRE L'AXE, PAS DANS LA MARGE.
+        #
+        # En panneaux séparés le premier commence au bord gauche et les deux coïncident. Fusionné,
+        # le graphe est centré et plus étroit que la place disponible : écrites dans la marge
+        # fixe, les valeurs se retrouvaient à des centaines de pixels de l'axe qu'elles
+        # gradueraient, et il fallait suivre une ligne des yeux pour les rattacher.
+        bord = rects[0][2].x() if rects else float(self.L)
         v = math.ceil(emin / step_e) * step_e
         while v <= emax + 1e-6:
             fmt = "%.0f" if step_e >= 1 else ("%.1f" if step_e >= 0.1 else "%.2f")
-            p.drawText(QRectF(0, yof(v) - 8, self.L - 6, 16), Qt.AlignRight | Qt.AlignVCenter,
-                       fmt % v)
+            p.drawText(QRectF(max(0.0, bord - self.L), yof(v) - 8, self.L - 6, 16),
+                       Qt.AlignRight | Qt.AlignVCenter, fmt % v)
             v += step_e
         p.save()
-        p.translate(14, (y0 + y1) / 2)
+        p.translate(max(14.0, bord - self.L + 14.0), (y0 + y1) / 2)
         p.rotate(-90)
         p.setPen(QColor(90, 95, 105))
         p.drawText(QRectF(-80, -14, 160, 16), Qt.AlignCenter, "ΔE (kJ/mol)")
         p.restore()
 
-        if self.fusionner and len(self._spans()) > 1 and rects:
+        fusion = self.fusionner and len(self._spans()) > 1 and rects
+        if fusion:
             self._dessiner_bandes(p, rects[0][2], w, h, emin, emax, step_e, yof)
+            # LA COURBE EST DÉCOUPÉE AU CADRE.
+            #
+            # Grossie, elle déborde des deux côtés : les images sorties de la fenêtre se
+            # dessinaient par-dessus l'axe des ordonnées et jusqu'au bord du widget, donnant à
+            # lire des points qui ne sont plus dans la vue. On limite donc le tracé au rectangle,
+            # ce qui rend aussi le bord franc là où la série continue hors champ.
+            p.save()
+            cadre = QRectF(rects[0][2])
+            cadre.adjust(0, -6, 1, 6)
+            p.setClipRect(cadre)
         for idx, (a, b, r) in enumerate(rects):
             if self.fusionner and len(self._spans()) > 1:
                 continue                      # la bande a déjà tout dit
@@ -689,11 +839,28 @@ class ScanWidget(QWidget):
                        ("%s — %s" % (lab, tail)) if lab else tail)
 
         # ---- courbes, une couleur par étape
+        #
+        # LA COULEUR SUIT LA SÉRIE, PAS LE PANNEAU.
+        #
+        # Elle était choisie d'après le rang du panneau. En panneaux séparés les deux coïncident,
+        # mais fusionné il n'y a qu'un panneau : toute la courbe était tracée dans la couleur de
+        # la première série, bleue de bout en bout, pendant que les points, eux, changeaient de
+        # couleur à la jonction. On lisait donc une courbe bleue semée de points rouges sous une
+        # bande rouge — trois signaux qui se contredisent. Or c'est précisément à la couleur de la
+        # courbe qu'on demande de marquer le changement de liaison depuis qu'il n'y a plus de
+        # trait vertical.
         pts = [self._pt(k, w, h) for k in range(len(self.d))]
-        for idx, (a, b, _r) in enumerate(rects):
-            p.setPen(QPen(self.LEG_LIGHT[idx % len(self.LEG_LIGHT)], 2.0))
-            for k in range(a, b):
-                p.drawLine(QPointF(*pts[k]), QPointF(*pts[k + 1]))
+        for k in range(len(pts) - 1):
+            serie = self.legs[k] if k < len(self.legs) else 0
+            suivante = self.legs[k + 1] if k + 1 < len(self.legs) else serie
+            if suivante != serie and not fusion:
+                # EN PANNEAUX SÉPARÉS, PAS DE SEGMENT ENTRE LES DEUX : chacun a son axe de
+                # distances, et un trait les reliant traverserait un intervalle qui n'existe pas.
+                # Fusionné c'est l'inverse : la continuité du profil est tout l'intérêt de la
+                # mise bout à bout, et c'est là que la couleur bascule.
+                continue
+            p.setPen(QPen(self.LEG_LIGHT[suivante % len(self.LEG_LIGHT)], 2.0))
+            p.drawLine(QPointF(*pts[k]), QPointF(*pts[k + 1]))
         kmax = max(range(len(self.e)), key=lambda k: self.e[k])
         for k, (x, y) in enumerate(pts):
             imag = self.n_imag[k] if k < len(self.n_imag) else None
@@ -718,10 +885,15 @@ class ScanWidget(QWidget):
             p.setBrush(QColor(46, 204, 113))
             p.setPen(QPen(QColor(20, 40, 25), 1.4))
             p.drawEllipse(QPointF(cx, cy), 7.0, 7.0)
+        if fusion:
+            # La découpe s'arrête ici : l'étiquette du maximum et l'infobulle doivent pouvoir
+            # s'écrire en marge du cadre sans être rognées.
+            p.restore()
         p.setPen(QColor(60, 60, 60))
         x, y = pts[kmax]
-        p.drawText(QPointF(min(x + 6, w - self.R - 92), max(y - 7, y0 + 12)),
-                   "max %.1f kJ/mol" % self.e[kmax])
+        if not fusion or self._visible(kmax, rects[0][0], rects[0][1]):
+            p.drawText(QPointF(min(x + 6, w - self.R - 92), max(y - 7, y0 + 12)),
+                       "max %.1f kJ/mol" % self.e[kmax])
         # ---- infobulle du point survolé
         if self.hover is not None and 0 <= self.hover < len(pts):
             self._draw_hover(p, pts, w, h)
@@ -1389,10 +1561,16 @@ class CalcPanel(QWidget):
         rowm = QHBoxLayout()
         rowm.setSpacing(4)
         self.scan_mode_btns = {}
+        # DES LIBELLÉS COURTS : CES TROIS BOUTONS FIXAIENT LA LARGEUR DE TOUT LE PANNEAU.
+        #
+        # Étirés pour se partager la ligne, « 2D (surface) » imposait sa longueur aux deux autres
+        # et le panneau devenait plus large que la place disponible : le troisième mode sortait de
+        # l'écran et il fallait faire défiler pour l'atteindre. Le sens tient dans « 2D », et
+        # l'infobulle dit le reste sans occuper de place en permanence.
         for key, lab, tip in (("simple", "1D", "Une distance varie."),
-                              ("grid", "2D (surface)",
-                               "Les deux distances balayent toute leur grille : surface d'énergie."),
-                              ("seq", "1D + 1D",
+                              ("grid", "2D",
+                               "Surface d'énergie : les deux distances balayent toute leur grille."),
+                              ("seq", "1D+1D",
                                "Deux scans enchaînés, le second partant de la géométrie d'arrivée du "
                                "premier. Un seul calcul, un seul graphe, une seule animation.")):
             b = QToolButton()
@@ -1400,7 +1578,7 @@ class CalcPanel(QWidget):
             b.setCheckable(True)
             b.setToolTip(tip)
             b.setMinimumHeight(26)
-            b.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+            b.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
             b.clicked.connect(lambda _c=False, k=key: self._set_scan_mode(k))
             self.scan_mode_btns[key] = b
             rowm.addWidget(b)
@@ -2785,6 +2963,13 @@ class CalcPanel(QWidget):
         two = key in ("grid", "seq")
         self.scan_legs[1]["box"].setVisible(two)
         self._appliquer_depart_rouge(key)
+        # « UN SEUL GRAPHE » NE VEUT RIEN DIRE AVEC UNE SEULE SÉRIE.
+        #
+        # Il n'y a que le mode enchaîné qui produise deux séries à mettre bout à bout : en 1D il
+        # n'y en a qu'une, et en grille le résultat est une surface, pas des courbes. Laisser la
+        # case partout invitait à cliquer sur un réglage sans effet.
+        if hasattr(self, "chk_fusion"):
+            self.chk_fusion.setVisible(key == "seq")
         self._refresh_scan_cost()
 
     def _appliquer_depart_rouge(self, mode: str) -> None:
@@ -4162,13 +4347,45 @@ class CalcPanel(QWidget):
         self.scan_plot.fusionner = bool(actif)
         self.scan_plot.update()
 
-    def _pas_animation(self):
-        """Durée d'affichage d'une image, en millisecondes : 40 ms (25 i/s) au facteur choisi."""
+    #: Sous cette durée, raccourcir l'intervalle n'accélère plus rien : le temps est pris par le
+    #: redessin de la vue 3D et du graphe, pas par l'attente. C'est le plancher au-delà duquel il
+    #: faut sauter des images plutôt que battre plus vite.
+    PLANCHER_ANIMATION = 25
+
+    def _facteur_animation(self):
         try:
-            facteur = float(self.scan_vitesse.currentData() or 1.0)
+            return float(self.scan_vitesse.currentData() or 1.0)
         except Exception:
-            facteur = 1.0
-        return max(8, int(round(40.0 * facteur)))
+            return 1.0
+
+    def _pas_animation(self):
+        """Durée d'affichage d'une image, en millisecondes.
+
+        Au ralenti, on allonge simplement l'attente. En accéléré on ne descend pas sous le
+        plancher : demander 10 ms à un cycle qui en met 30 à se dessiner ne change rien, ce qui
+        donnait un « quatre fois plus vite » sans effet visible alors que le ralenti fonctionnait.
+        L'accélération se fait alors en sautant des images — voir `_saut_animation`.
+        """
+        facteur = self._facteur_animation()
+        # L'INTERVALLE SE RÈGLE AVEC LE SAUT, pour que la durée totale suive exactement le
+        # facteur demandé. Les fixer séparément donnait un « deux fois plus vite » qui allait en
+        # fait 3,2 fois plus vite, le plancher ayant allongé l'attente pendant que le saut la
+        # raccourcissait : deux corrections appliquées au même réglage sans se connaître.
+        return max(1, int(round(40.0 * facteur * self._saut_animation())))
+
+    def _saut_animation(self):
+        """Nombre d'images avancées à chaque battement : 1 au ralenti, davantage en accéléré.
+
+        Sauter des images raccourcit réellement la durée du défilement, ce que l'intervalle ne
+        pouvait plus faire. Le mouvement reste lisible : à deux images par battement on garde
+        douze positions par seconde, assez pour suivre une déformation.
+        """
+        import math
+        facteur = self._facteur_animation()
+        vise = 40.0 * facteur
+        if vise >= self.PLANCHER_ANIMATION:
+            return 1
+        return max(1, int(math.ceil(self.PLANCHER_ANIMATION / vise)))
 
     def _scan_vitesse_changee(self):
         """Change la cadence SANS interrompre l'animation en cours."""
@@ -4233,7 +4450,7 @@ class CalcPanel(QWidget):
             self.scan_slider.setValue(k)
             self.scan_slider.blockSignals(False)
             self.scan_plot.cur = k
-        self._play_i = (self._play_i + 1) % len(self._play_seq)
+        self._play_i = (self._play_i + self._saut_animation()) % len(self._play_seq)
 
     def _scan_sequence(self):
         """Suite (coordonnées, position en index d'image) de l'aller-retour, densifiée là où ça change vite.

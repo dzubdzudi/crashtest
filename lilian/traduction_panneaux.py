@@ -23,6 +23,12 @@ from typing import Dict
 
 #: Dock QTAIM/MM. Le panneau que l'utilisateur a signalé comme « quasiment tout en français ».
 QTAIMMM: Dict[str, str] = {
+    'images %d à %d sur %d — grossi ×%.1f, double-clic pour tout voir':
+        'images %d to %d of %d — zoomed ×%.1f, double-click to see all',
+
+    "Surface d'énergie : les deux distances balayent toute leur grille.":
+        'Energy surface: both distances sweep their whole grid.',
+
     '(les atomes de la structure finale ont été renumérotés pour correspondre à ceux de la structure initiale)':
         '(the atoms of the final structure were renumbered to match those of the initial structure)',
     "Les atomes ne sont pas dans le même ordre : le n° %d est %s d'un côté et %s de l'autre, et l'appariement automatique n'a pas abouti. Vérifie que les deux structures décrivent bien la même molécule.":

@@ -10,6 +10,16 @@ Ces messages arrivent dans l'interface par `on_log`, qui les traduit à l'affich
 """
 
 MOTEURS = {
+    'MM-GBSA : ligand retenu, résidu %s, %d atomes.':
+        'MM-GBSA: ligand selected, residue %s, %d atoms.',
+    "le groupe retenu comme ligand (%s) est lié par covalence à la protéine (%d liaison(s)) : MM-GBSA ne s'applique pas à un ligand covalent.":
+        'the group selected as the ligand (%s) is covalently bound to the protein (%d bond(s)): MM-GBSA does not apply to a covalent ligand.',
+    "aucun ligand trouvé dans la trajectoire (résidus cherchés : %s, puis par exclusion du solvant et des ions). MM-GBSA n'a de sens que pour un complexe.":
+        'no ligand found in the trajectory (residues searched: %s, then by excluding solvent and ions). MM-GBSA only makes sense for a complex.',
+
+    "Ligand retenu pour l'analyse : résidu %s, %d atomes.":
+        'Ligand used for the analysis: residue %s, %d atoms.',
+
     "RMSD interne du ligand non calculé (%s) ; le reste de l'analyse est intact.":
         'Ligand internal RMSD not computed (%s); the rest of the analysis is intact.',
 
