@@ -316,6 +316,93 @@ INSPIRED: List[Tuple[str, str]] = [
 # ----------------------------------------------------------------------------- journal des versions
 CHANGELOG: List[Release] = [
     Release(
+        "0.70.0", "2026-12-28",
+        "Départ libre pour la seconde série en grille, graphe de scan fusionné à bandes, "
+        "copier-coller en 3D et appariement automatique des atomes du NEB",
+        added=[
+            "<b>La seconde série d'un scan en grille a son propre départ.</b> En séquentiel, elle "
+            "commence là où la première s'arrête — lui imposer une valeur saisie arracherait la "
+            "molécule. Mais en grille les deux séries ne se suivent pas, elles se croisent : "
+            "chaque point combine une valeur de chaque axe, et l'axe rouge doit être défini de "
+            "bout en bout comme le bleu. Le champ apparaît donc en grille et cède la place à la "
+            "mention de continuité en séquentiel.",
+            "<b>Un seul graphe pour les deux séries</b>, au choix, avec une bande de couleur sous "
+            "l'axe indiquant la liaison balayée et l'intervalle parcouru, et un trait vertical là "
+            "où l'on change de liaison. La courbe devient continue et le profil se lit d'un trait ; "
+            "l'abscisse devient le rang de l'image, car deux liaisons différentes n'ont pas "
+            "d'axe de distances commun et prétendre le contraire placerait côte à côte des points "
+            "sans rapport. Les deux panneaux séparés restent disponibles.",
+            "<b>Copier-coller dans l'éditeur 3D</b> (Ctrl+C, Ctrl+V), sur la sélection ou sur "
+            "toute la molécule. Le presse-papiers est commun à toutes les vues : on copie dans le "
+            "dessin principal et on colle dans un volet du NEB, qui demande justement de partir "
+            "d'une structure pour en faire une autre. Les liaisons internes au morceau suivent, "
+            "et le morceau collé est écarté de l'original — collé par-dessus, il paraîtrait "
+            "n'avoir rien fait tout en créant des distances nulles.",
+        ],
+        fixed=[
+            "<b>Le NEB refusait deux structures dessinées séparément.</b> La bande interpole atome "
+            "par atome, donc les numérotations doivent correspondre — mais rien ne permet de "
+            "choisir cet ordre en dessinant, et le message demandait un geste que l'éditeur ne "
+            "propose pas. Quand les deux structures ont la même composition, l'appariement est "
+            "désormais trouvé tout seul, élément par élément et par proximité géométrique, puis "
+            "signalé. Deux molécules réellement différentes restent refusées.",
+            "<b>Désigner les atomes d'un scan repliait la configuration</b> que l'on venait "
+            "d'ouvrir pour la remplir : rendre la zone des résultats visible lui donnait aussitôt "
+            "toute la place. C'est la configuration qu'il faut voir quand on prépare un calcul, et "
+            "les figures quand on vient en relire un.",
+        ],
+    ),
+    Release(
+        "0.69.0", "2026-12-27",
+        "Deux RMSD de ligand au lieu d'un, une carte ESP qui contrôle sa propre justesse, et "
+        "l'arriéré de français enfin chiffré",
+        added=[
+            "<b>RMSD du ligand superposé sur LUI-MÊME</b>, à côté de celui superposé sur la "
+            "protéine : ce sont deux questions différentes. Le premier dit si sa forme a changé, "
+            "le second s'il a bougé dans la poche. Un ligand rigide qui glisse de 2 Å donne une "
+            "grande valeur au second et presque rien au premier ; un ligand qui se tord sans "
+            "quitter sa place donne l'inverse. Carte et figure pour chacun.",
+            "<b>Contrôle de neutralité sur la carte ESP.</b> Une molécule neutre ne crée pas de "
+            "champ à distance : si le bord de la grille n'est pas voisin de zéro, la carte est "
+            "décalée et le dit. C'est le seul contrôle qui attrape d'un coup toutes les façons de "
+            "se tromper — charge de cœur erronée, densité perdue par la grille, unité confondue — "
+            "parce qu'il ne vérifie pas une étape mais le résultat.",
+            "<b>Raccourcis par lettre pour les éléments</b> : « N » pour l'azote, « O » pour "
+            "l'oxygène, en 2D comme en 3D. P est écarté à dessein, la touche servant déjà "
+            "ailleurs. Les numéros des outils descendent au ras du bord des boutons.",
+            "<b>Trois détecteurs de français résiduel</b> dans « tools/ », et un plafond vérifié "
+            "par les tests : l'arriéré peut décroître, jamais croître.",
+        ],
+        fixed=[
+            "<b>Les bornes de la carte ESP étaient prises sur toute la boîte</b>, donc au ras des "
+            "noyaux où le terme nucléaire diverge : on y lisait des centaines de kcal/mol qui ne "
+            "décrivent aucune propriété chimique et qu'aucun réactif ne rencontre. Elles se "
+            "lisent désormais sur la surface d'isodensité, la convention du domaine et la seule "
+            "région qu'une autre molécule approche. La densité de la grille est aussi ramenée au "
+            "nombre d'électrons du fichier : ce qui lui manquait manquait à l'écran électronique "
+            "et décalait toute la carte vers le positif.",
+            "<b>L'axe du temps du rapport de dynamique pouvait rester faux après correction.</b> "
+            "Le rapport s'accumule d'une étape à l'autre dans un fichier du dossier de travail et "
+            "survit aux versions : un axe calculé par une version antérieure restait en place. "
+            "L'affichage le reconstruit maintenant depuis la durée produite plutôt que de laisser "
+            "un héritage contredire ce qu'on sait du calcul.",
+            "<b>Rouvrir un résultat ne lui donnait pas de place.</b> Le partage de la fenêtre ne "
+            "se faisait qu'une fois par session : en rouvrant un scan ensuite, les figures se "
+            "retrouvaient écrasées tout en bas et il fallait aller tirer la séparation à la main "
+            "— ce que personne ne devine. Il se refait à chaque résultat, et en lecture la "
+            "configuration se réduit au minimum.",
+            "<b>Vingt-sept messages restaient en français dans l'interface anglaise.</b> Deux "
+            "causes nouvelles, distinctes de celle déjà corrigée : les messages de progression, "
+            "qui ne traversent aucun point de traduction, et les textes assemblés dans une "
+            "variable avant d'être posés — une concaténation ne ressemble à aucune entrée de "
+            "table. Les deux premières familles sont closes ; la troisième laisse un arriéré, "
+            "désormais mesuré et plafonné.",
+            "<b>Le bouton « Animer » s'affichait sur un scan en surface</b>, où il n'a pas de "
+            "sens : une grille n'a pas de chemin, et dérouler ses images dans l'ordre du calcul "
+            "ne montre rien de physique.",
+        ],
+    ),
+    Release(
         "0.68.0", "2026-12-27",
         "La vue cesse de montrer autre chose que ce qu'on manipule, le NEB enregistre ce qu'on y "
         "dessine, et OptTS et IRC attendent la V2",

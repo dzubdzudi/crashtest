@@ -67,7 +67,18 @@ STR = {
 
 def set_lang(code: str):
     global _LANG
+    ancien = _LANG
     _LANG = "en" if code == "en" else "fr"
+    if _LANG != ancien:
+        # LA TRADUCTION GARDE EN MÉMOIRE CE QU'ELLE A DÉJÀ RECONNU : cette mémoire ne vaut que
+        # pour une langue, et doit être vidée quand on en change. Sans cela, les textes déjà
+        # rencontrés gardaient la réponse donnée dans l'autre langue, et l'interface se retrouvait
+        # à moitié dans chacune — d'autant plus qu'on avait travaillé avant de basculer.
+        try:
+            from lilian import traduction
+            traduction.oublier_memoire()
+        except Exception:
+            pass
 
 
 def lang() -> str:

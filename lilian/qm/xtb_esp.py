@@ -216,7 +216,7 @@ def potentiel_nucleaire(origine: np.ndarray, pas: float, dims: Sequence[int],
 
 
 def carte_esp(md, n_pot: int = 64, n_rho: Optional[int] = None, marge: float = 3.5,
-              log=lambda s: None) -> Dict:
+              iso: float = 0.002, log=lambda s: None) -> Dict:
     """Densité et potentiel sur deux grilles, dans le format que l'affichage attend déjà.
 
     Deux grilles, comme pour PySCF et pour la même raison : la FORME de la surface vient de la
@@ -263,8 +263,41 @@ def carte_esp(md, n_pot: int = 64, n_rho: Optional[int] = None, marge: float = 3
         log("ATTENTION : la grille ne capture pas toute la densité ; élargis la marge ou affine la "
             "grille. Le potentiel est sous-estimé d'environ autant.")
 
+    # LA DENSITÉ DE LA GRILLE EST RAMENÉE AU NOMBRE D'ÉLECTRONS RÉEL.
+    #
+    # Ce qui manque à l'intégrale manque à l'écran électronique, et le potentiel devient positif
+    # PARTOUT, d'un décalage à peu près constant : la molécule se comporte comme si elle était
+    # chargée. Le facteur ci-dessous impose que la grille porte exactement le nombre d'électrons
+    # du fichier — la correction est celle du monopôle, la seule qui compte à distance.
+    rho_c = renormaliser(rho_c, n_grille, n_el)
+
     pot = (potentiel_nucleaire(o_c, h_c, d_c, xyz_bohr, zeff)
            - potentiel_electronique(rho_c, h_c))
+
+    # CONTRÔLE DE NEUTRALITÉ : LE POTENTIEL DOIT S'ANNULER LOIN D'UNE MOLÉCULE NEUTRE.
+    #
+    # C'est le seul contrôle qui attrape d'un coup toutes les façons de se tromper ici — charge de
+    # cœur erronée, densité perdue par la grille, unité confondue —, parce qu'il ne vérifie pas une
+    # étape mais le résultat. Une molécule neutre ne crée pas de champ monopolaire : à cinq
+    # ångströms, son potentiel vaut quelques kcal/mol, pas quelques centaines. Si le bord de la
+    # grille n'est pas voisin de zéro, la carte entière est décalée et ses valeurs ne veulent rien
+    # dire — mieux vaut le dire que peindre de belles couleurs sur des nombres faux.
+    bord = np.zeros(pot.shape, dtype=bool)
+    bord[0, :, :] = bord[-1, :, :] = True
+    bord[:, 0, :] = bord[:, -1, :] = True
+    bord[:, :, 0] = bord[:, :, -1] = True
+    decalage = float(pot[bord].mean()) * HARTREE_KCAL
+    charge_nette = float(np.sum(zeff)) - n_el
+    log("contrôle de neutralité : potentiel moyen au bord %+.1f kcal/mol "
+        "(charge nette %+.2f e)" % (decalage, charge_nette))
+    if abs(charge_nette) < 0.5 and abs(decalage) > 25.0:
+        log("ATTENTION : la carte est décalée de %+.0f kcal/mol alors que la molécule est neutre. "
+            "Ses valeurs absolues ne sont pas exploitables ; seuls les contrastes le restent."
+            % decalage)
+    pot = pot.astype(float)
+    _surface = _bornes_surface(rho_c, pot, float(iso))
+    log("potentiel sur la surface d'isodensité (%.4f a.u.) : %+.1f à %+.1f kcal/mol"
+        % (iso, _surface[0] * HARTREE_KCAL, _surface[1] * HARTREE_KCAL))
     # L'ORIGINE ET LE PAS SORTENT EN ÅNGSTRÖMS, PAS EN BOHR.
     #
     # Le calcul se mène en bohr — c'est l'unité des densités et des potentiels — mais l'affichage
@@ -283,9 +316,58 @@ def carte_esp(md, n_pot: int = 64, n_rho: Optional[int] = None, marge: float = 3
         "pot_step": float(h_c) * BOHR, "pot": pot.astype(np.float32),
         "n_points": int(d_c[0] * d_c[1] * d_c[2]),
         "pot_min": float(pot.min()), "pot_max": float(pot.max()),
+        # LES BORNES QUI COMPTENT SONT CELLES DE LA SURFACE, PAS CELLES DE LA BOÎTE.
+        #
+        # Sur la grille entière, le minimum et le maximum sont pris au ras des noyaux, où le terme
+        # nucléaire diverge : on y lit des centaines de kcal/mol qui ne décrivent aucune propriété
+        # chimique et qu'aucun réactif ne rencontre jamais. Le potentiel électrostatique moléculaire
+        # se lit sur la surface d'isodensité — c'est la convention, et c'est la seule région qu'une
+        # autre molécule approche. Ce sont ces bornes qu'il faut afficher et porter dans une figure.
+        "pot_surface_min": _surface[0], "pot_surface_max": _surface[1],
+        "pot_bord_kcal": decalage,
         "valence": bool(valence), "n_electrons": n_el, "n_electrons_grille": n_grille,
         "source": "gfn2" if valence else "tous-electrons",
     }
+
+
+def renormaliser(rho: np.ndarray, n_grille: float, n_el: float) -> np.ndarray:
+    """Ramène la densité de la grille au nombre d'électrons du fichier.
+
+    Ce qui manque à l'intégrale manque à l'écran électronique, et le potentiel devient positif
+    PARTOUT d'un décalage à peu près constant : la molécule se comporte comme si elle était
+    chargée. La correction porte sur le monopôle, le seul terme qui compte à distance.
+
+    Un facteur trop éloigné de 1 ne se corrige pas : il ne signale plus une queue de densité qui
+    sort de la boîte mais une erreur d'une autre nature — mauvaise unité, grille sans rapport avec
+    la molécule — qu'une mise à l'échelle masquerait au lieu de la montrer.
+    """
+    if n_grille <= 1e-9 or n_el <= 0:
+        return rho
+    facteur = float(n_el) / float(n_grille)
+    if not (0.5 < facteur < 2.0):
+        return rho
+    return rho * facteur
+
+
+def _bornes_surface(rho: np.ndarray, pot: np.ndarray, iso: float,
+                    largeur: float = 0.35) -> Tuple[float, float]:
+    """Extrêmes du potentiel sur la coquille d'isodensité, en hartree.
+
+    On retient les mailles dont la densité est proche de `iso` à `largeur` près en relatif : la
+    surface exacte passe entre les mailles, et prendre une coquille mince autour d'elle donne la
+    même réponse sans interpoler. Si rien ne tombe dans la coquille — densité absente, iso mal
+    choisie —, on rend les bornes de la grille, en sachant qu'elles valent moins.
+    """
+    try:
+        coquille = np.abs(rho - iso) <= largeur * iso
+        if not np.any(coquille):
+            return float(pot.min()), float(pot.max())
+        v = pot[coquille]
+        # Un centile plutôt que l'extrême : une seule maille aberrante, au ras d'un noyau mal
+        # échantillonné, suffirait sinon à fixer toute l'échelle de couleurs.
+        return float(np.percentile(v, 1.0)), float(np.percentile(v, 99.0))
+    except Exception:
+        return float(pot.min()), float(pot.max())
 
 
 def ecrire(dossier, carte: Dict) -> Dict:

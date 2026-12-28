@@ -1574,6 +1574,29 @@ def analyse_trajectory(tag, topology, contact_nm=0.4, hbond_occ=0.1, skip_ns=0.0
             t3.superpose(ref, atom_indices=bb)
             L = t3.xyz[:, lig, :]
             out["rmsd_ligand_nm"] = [float(x) for x in np.sqrt(((L - L[0]) ** 2).sum(axis=2).mean(axis=1))]
+            # DEUX QUESTIONS DIFFÉRENTES, DEUX COURBES.
+            #
+            # Superposé sur la protéine, le RMSD du ligand répond à « a-t-il bougé dans la
+            # poche ». Superposé sur LUI-MÊME, il répond à « sa forme a-t-elle changé » : une
+            # rotation de cycle, un bras qui se replie. Un ligand rigide qui glisse de 2 Å donne
+            # une grande valeur au premier et presque rien au second ; un ligand qui reste en
+            # place mais se tord donne l'inverse. Lire l'une pour l'autre fait conclure de
+            # travers, et la première seule ne dit pas laquelle des deux choses s'est produite.
+            # UNE MESURE EN SUPPLÉMENT NE DOIT PAS EMPORTER LE RESTE.
+            #
+            # La superposition peut échouer sur des coordonnées de grande amplitude — mdtraj
+            # refuse alors de calculer sa matrice de rotation. Laissée nue, cette erreur
+            # interrompait TOUTE l'analyse : plus de RMSD, plus de contacts, plus de liaisons
+            # hydrogène, pour une courbe accessoire. On la garde donc à sa place.
+            try:
+                t_lig = t.atom_slice(lig)
+                t_lig.superpose(t_lig[0])
+                Ls = t_lig.xyz
+                out["rmsd_ligand_self_nm"] = [float(x) for x in
+                                              np.sqrt(((Ls - Ls[0]) ** 2).sum(axis=2).mean(axis=1))]
+            except Exception as exc:
+                log("RMSD interne du ligand non calculé (%s) ; le reste de l'analyse est intact."
+                    % exc)
             prot = t.topology.select("protein and element != H")
             pairs = np.array([(a, b) for a in lig for b in prot], dtype=np.int32)
             if len(pairs):

@@ -172,6 +172,7 @@ def construire(report: Dict, reglages: Optional[Dict] = None, titre: str = "") -
     report = report or {}
     reglages = dict(reglages or {})
     temps_ns = [v / 1000.0 for v in (report.get("time_ps") or [])]
+    rmsd_lig_soi = _nm_to_a(report.get("rmsd_ligand_self_nm"))
     rmsd_prot = _nm_to_a(report.get("rmsd_nm"))
     rmsd_lig = _nm_to_a(report.get("rmsd_ligand_nm"))
     rg = _nm_to_a(report.get("rg_nm"))
@@ -179,6 +180,26 @@ def construire(report: Dict, reglages: Optional[Dict] = None, titre: str = "") -
     contacts = [float(v) for v in (report.get("contacts") or [])]
     if not temps_ns and rmsd_prot:
         temps_ns = list(range(1, len(rmsd_prot) + 1))
+    # L'AXE SE RECONSTRUIT ICI SI LA DURÉE EST CONNUE.
+    #
+    # Le rapport s'accumule d'une étape à l'autre dans un fichier du dossier de travail, et il
+    # survit aux versions : un axe faux calculé par une version antérieure reste en place et
+    # continue d'annoncer un dixième de la durée vraie, même une fois le calcul corrigé en amont.
+    # La durée produite et le nombre de points sont ici sous la main ; on ne laisse pas l'affichage
+    # contredire ce qu'on sait du calcul.
+    duree = 0.0
+    for source in (reglages, report):
+        try:
+            duree = float(source.get("production_ns") or 0.0)
+        except Exception:
+            duree = 0.0
+        if duree > 0:
+            break
+    n_points = len(rmsd_prot or rmsd_lig or contacts or temps_ns)
+    if duree > 0 and n_points > 1:
+        attendu = [duree * (i + 1) / float(n_points) for i in range(n_points)]
+        if not temps_ns or abs(temps_ns[-1] - duree) > 0.05 * duree:
+            temps_ns = attendu
 
     sp, sl, sc = _stat(rmsd_prot), _stat(rmsd_lig), _stat(contacts)
     mg = report.get("mmgbsa") or {}
@@ -187,6 +208,10 @@ def construire(report: Dict, reglages: Optional[Dict] = None, titre: str = "") -
     if sl:
         cards.append(["Ligand RMSD (protein-fitted)", _ms(sl) + " \u00c5",
                       "max %.2f \u00c5 \u00b7 2nd half %.2f \u00c5" % (sl["max"], sl["mean_2nd_half"])])
+    ss = _stat(rmsd_lig_soi)
+    if ss:
+        cards.append(["Ligand RMSD (ligand-fitted)", _ms(ss) + " \u00c5",
+                      "internal shape change \u00b7 max %.2f \u00c5" % ss["max"]])
     if sp:
         cards.append(["Protein RMSD (backbone)", _ms(sp) + " \u00c5",
                       "max %.2f \u00c5" % sp["max"]])
@@ -248,6 +273,20 @@ def construire(report: Dict, reglages: Optional[Dict] = None, titre: str = "") -
                                "backbone. A plateau means the structure has settled; a steady "
                                "rise means it has not.",
                        "skippable": True})
+    if rmsd_lig_soi:
+        # LA DÉFORMATION INTERNE DU LIGAND A AUSSI SA FIGURE.
+        #
+        # Mêlée aux autres elle serait illisible : un ligand se tord de quelques dixièmes
+        # d'ångström quand il se déplace de plusieurs. Or c'est elle qui distingue un ligand
+        # rigide qui glisse d'un ligand qui change de conformation sans quitter sa place.
+        charts.append({"title": "Ligand internal RMSD over time", "xlabel": "Time (ns)",
+                       "ylabel": "RMSD (\u00c5)", "xname": "t =", "unit": " \u00c5",
+                       "frames": True, "signed": True, "skippable": True,
+                       "series": [{"name": "Ligand (ligand-fitted)", "x": temps_ns,
+                                   "y": rmsd_lig_soi}],
+                       "help": "The ligand superposed on ITSELF, not on the protein. This shows "
+                               "only its change of shape: a rigid ligand sliding across the "
+                               "pocket stays flat here while the protein-fitted curve rises."})
     if rmsd_prot and rmsd_lig:
         # LE RMSD DE LA PROTÉINE A SA PROPRE FIGURE.
         #

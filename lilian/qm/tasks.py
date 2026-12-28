@@ -691,6 +691,7 @@ def xtb_scan2d(ctx: Ctx, s: xtb.XtbSettings, pairs, targets, mode: str = "grid")
                 "out": "", "input": "scan 2D xtb (%d x %d)" % (len(g1), len(g2)), "args": ["xtb"]}
 
     frames, energies, dists, legs, nconv = [], [], [], [], 0
+    temps_images: List[float] = []
     for leg, (pair, grid) in enumerate(((pairs[0], g1), (pairs[1], g2))):
         pa, pb = int(pair[0]), int(pair[1])
         keep = float(np.linalg.norm(cur[a2] - cur[b2])) if leg == 0 else float(np.linalg.norm(cur[a1] - cur[b1]))
@@ -716,7 +717,15 @@ def xtb_scan2d(ctx: Ctx, s: xtb.XtbSettings, pairs, targets, mode: str = "grid")
             if ctx.cancel and ctx.cancel():
                 break
             da, db = (d, keep) if leg == 0 else (keep, d)
+            _t0 = time.perf_counter()
             cur, e, ok = one(cur, da, db, "s%d_%03d" % (leg, k))
+            # CHAQUE IMAGE EST CHRONOMÉTRÉE.
+            #
+            # « C'est lent » ne se corrige pas tant qu'on ignore OÙ part le temps. Une image coûte
+            # une optimisation sous contrainte entière, donc plusieurs dizaines d'appels au moteur.
+            # Si une seule s'éternise — contrainte difficile à satisfaire, SCF qui peine — elle
+            # tire toute la série à elle seule, et une moyenne ne le montrerait pas.
+            temps_images.append(time.perf_counter() - _t0)
             frames.append(np.array(cur))
             energies.append(e if e is not None else float("nan"))
             obtenue = float(np.linalg.norm(cur[pa] - cur[pb]))
@@ -738,6 +747,13 @@ def xtb_scan2d(ctx: Ctx, s: xtb.XtbSettings, pairs, targets, mode: str = "grid")
             tick()
     if not frames:
         return {"kind": "scan", "error": "Scan interrompu avant la première image."}
+    if temps_images:
+        total = sum(temps_images)
+        pire = max(temps_images)
+        ctx.log(_tr("Temps du scan : %.0f s pour %d images, soit %.1f s par image en moyenne ; la "
+                    "plus longue a pris %.1f s (image %d).")
+                % (total, len(temps_images), total / len(temps_images), pire,
+                   temps_images.index(pire) + 1))
     return {"kind": "scan", "frames": frames, "energies": energies, "dists": dists, "legs": legs,
             "pairs": [(a1, b1), (a2, b2)], "pair": (a1, b1), "converged": nconv,
             "failed": len(frames) - nconv, "out": "",
