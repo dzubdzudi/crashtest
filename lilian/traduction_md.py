@@ -7,6 +7,19 @@ aux deux instants où l'on regarde la fenêtre.
 """
 
 MD = {
+    "Aucun repère de superposition : le système ne contient que le ligand. L'écart du ligand dans la poche n'a pas de sens ici ; le reste est calculé.":
+        "No reference to superpose on: the system holds only the ligand. The ligand's movement inside the site is meaningless here; the rest is computed.",
+    'Superposition sur : %s (%d atomes).':
+        'Superposed on: %s (%d atoms).',
+    'Aucun ligand identifié : écart du ligand, contacts et liaisons hydrogène sont sans objet pour ce système.':
+        'No ligand identified: ligand RMSD, contacts and hydrogen bonds do not apply to this system.',
+    'squelette de la protéine':
+        'protein backbone',
+    'atomes lourds de la protéine':
+        'protein heavy atoms',
+    "tout ce qui n'est ni le ligand, ni le solvant":
+        'everything that is neither the ligand nor the solvent',
+
     'Calculation code':
         'Calculation code',
     'Copy':

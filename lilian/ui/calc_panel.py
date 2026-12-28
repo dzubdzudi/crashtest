@@ -387,6 +387,11 @@ class ScanWidget(QWidget):
         self.curf: Optional[float] = None
         self.setMinimumHeight(190)
         self.setMouseTracking(True)         # l'infobulle suit le curseur sans qu'on ait à cliquer
+        # LE PINCEMENT DOIT ÊTRE DEMANDÉ POUR ARRIVER. Sans cet appel, Qt ne compose jamais les
+        # deux doigts en un geste et le widget ne reçoit rien ; les gestes natifs du pavé tactile,
+        # eux, arrivent d'office, mais pas sur toutes les plateformes.
+        from PySide6.QtCore import Qt as _Qt
+        self.grabGesture(_Qt.PinchGesture)
 
     def set_data(self, d, e, n_imag=None, legs=None, leg_labels=None):
         self.d, self.e, self.n_imag, self.cur = list(d), list(e), n_imag or [], 0
@@ -548,12 +553,54 @@ class ScanWidget(QWidget):
             demi = 0.5 / max(1.0, self.zoom)
             gauche = min(max(self.centre - demi, 0.0), 1.0 - 2 * demi)
             self.centre = min(max(gauche + sous * 2 * demi, 0.0), 1.0)
-        facteur = 1.25 if Z.delta_zoom(e) > 0 else 1 / 1.25
+        # UN ZOOM PROPORTIONNEL AU GESTE, ET DOUX.
+        #
+        # Le facteur était fixe : un cran de molette multipliait le grossissement par 1,25, et sur
+        # un pavé tactile — qui envoie des dizaines d'événements par seconde — la figure passait de
+        # la vue entière au grossissement maximal avant qu'on ait levé les doigts. On suit donc
+        # l'amplitude réelle du geste, avec un pas assez petit pour qu'on puisse s'arrêter où l'on
+        # veut : un cran de molette (120 unités) grossit d'environ 9 %.
+        self._appliquer_zoom(Z.delta_zoom(e))
+        e.accept()
+
+    PAS_ZOOM = 1400.0        # plus ce nombre est grand, plus le zoom est progressif
+
+    def _appliquer_zoom(self, delta: float):
+        """Applique un grossissement proportionnel à `delta` (positif = agrandir)."""
+        import math
+        facteur = math.exp(float(delta) / self.PAS_ZOOM)
         self.zoom = min(20.0, max(1.0, self.zoom * facteur))
         if self.zoom <= 1.0:
             self.centre = 0.5
         self.update()
-        e.accept()
+
+    def event(self, e):
+        """Le pincement du pavé tactile zoome, comme la molette.
+
+        C'est le geste naturel pour grossir une figure, et il arrive par un chemin à lui : selon la
+        plateforme, Qt l'envoie comme geste natif (pavé tactile Windows et macOS) ou comme geste de
+        pincement reconnu. On accepte les deux, et le pas est le même que celui de la molette pour
+        que les deux façons de faire se ressemblent.
+        """
+        from PySide6.QtCore import QEvent
+        if e.type() == QEvent.NativeGesture:
+            from PySide6.QtCore import Qt as _Qt
+            if e.gestureType() == _Qt.ZoomNativeGesture and self.fusionner:
+                # `value()` est un accroissement relatif : 0,1 veut dire « dix pour cent de plus ».
+                self._appliquer_zoom(float(e.value()) * self.PAS_ZOOM)
+                return True
+        elif e.type() == QEvent.Gesture:
+            from PySide6.QtCore import Qt as _Qt
+            from PySide6.QtWidgets import QPinchGesture
+            g = e.gesture(_Qt.PinchGesture)
+            if g is not None and self.fusionner:
+                if g.changeFlags() & QPinchGesture.ScaleFactorChanged:
+                    import math
+                    f = float(g.scaleFactor())
+                    if f > 0:
+                        self._appliquer_zoom(math.log(f) * self.PAS_ZOOM)
+                return True
+        return super().event(e)
 
     def mouseDoubleClickEvent(self, e):
         """Retour à la vue entière : un grossissement doit toujours pouvoir être défait."""
@@ -973,6 +1020,95 @@ class ScanWidget(QWidget):
         self.picked.emit(best)
 
 
+def coeurs_par_defaut() -> int:
+    """Nombre de fils de calcul à proposer au premier lancement.
+
+    CE N'EST PAS « LA MOITIÉ DES CŒURS ». C'était la règle précédente — `cpu_count() // 2` — et
+    elle vise en réalité les cœurs PHYSIQUES : sur une machine à hyperthreading, les deux coïncident
+    et le compte est bon. Sur une machine qui n'en a pas, elle laissait la moitié du processeur
+    inutilisée sans raison, et un scan paraissait deux fois trop lent.
+
+    Les cœurs physiques sont ce qu'il faut viser : au-delà, deux fils se partagent les mêmes unités
+    de calcul flottant et une diagonalisation n'y gagne rien, quand elle n'y perd pas. On les
+    demande donc quand la machine sait les compter, et on retombe sur l'ancienne règle sinon.
+    """
+    return _coeurs_depuis(_coeurs_physiques(), os.cpu_count())
+
+
+def _coeurs_physiques():
+    """Nombre de cœurs physiques, ou None si la machine ne sait pas les compter."""
+    try:
+        import psutil
+        return psutil.cpu_count(logical=False) or None
+    except Exception:
+        return None
+
+
+def _coeurs_depuis(physiques, logiques):
+    """La règle, séparée de la mesure pour être vérifiable sur n'importe quelle machine."""
+    if physiques:
+        return max(1, int(physiques))
+    return max(1, (int(logiques or 2)) // 2)
+
+
+class BoutonEtroit(QPushButton):
+    """Un bouton qui accepte d'être plus étroit que son libellé.
+
+    POURQUOI. Un QPushButton refuse de descendre sous la largeur de son texte. Trois d'entre eux
+    côte à côte — « Désigner les atomes… », « Annuler la sélection », « Enregistrer en CSV… » —
+    imposaient donc une largeur minimale à TOUT le panneau de scan, qui débordait de son volet :
+    le troisième bouton et le troisième mode sortaient de l'écran, et aucun réglage de la fenêtre
+    ne les ramenait. Raccourcir les libellés ne règle rien durablement, puisque la traduction
+    anglaise, allemande ou espagnole les rallonge à nouveau.
+
+    Ici le libellé complet reste la vérité — il part dans l'infobulle et revient dès qu'il y a de
+    la place —, mais il est raccourci à l'affichage quand la place manque. Le panneau suit alors
+    la largeur qu'on lui donne, au lieu de l'imposer.
+    """
+
+    def __init__(self, texte: str = "", parent=None):
+        super().__init__(texte, parent)
+        self._plein = texte
+        self._aide = ""
+        self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
+
+    def setText(self, texte):                      # noqa: N802 (API Qt)
+        self._plein = texte or ""
+        super().setText(self._plein)
+        self._ajuster()
+
+    def setToolTip(self, texte):                   # noqa: N802 (API Qt)
+        self._aide = texte or ""
+        super().setToolTip(self._aide)
+
+    def minimumSizeHint(self):                     # noqa: N802 (API Qt)
+        s = super().minimumSizeHint()
+        s.setWidth(min(s.width(), 54))
+        return s
+
+    def resizeEvent(self, e):                      # noqa: N802 (API Qt)
+        super().resizeEvent(e)
+        self._ajuster()
+
+    def _ajuster(self):
+        dispo = self.width() - 16
+        if dispo <= 0 or not self._plein:
+            return
+        fm = self.fontMetrics()
+        if fm.horizontalAdvance(self._plein) <= dispo:
+            if super().text() != self._plein:
+                super().setText(self._plein)
+            # Le libellé tient : l'infobulle reprend celle qu'on lui a donnée, rien de plus.
+            super().setToolTip(self._aide)
+            return
+        court = fm.elidedText(self._plein, Qt.ElideRight, dispo)
+        if super().text() != court:
+            super().setText(court)
+        # RACCOURCI À L'ÉCRAN, JAMAIS PERDU : le libellé entier passe dans l'infobulle.
+        super().setToolTip((self._plein + ("\n" + self._aide if self._aide else ""))
+                           if self._aide != self._plein else self._plein)
+
+
 class ExtrasDialog(QDialog):
     def __init__(self, parent, d: Dict, get_mol: Optional[Callable] = None):
         super().__init__(parent)
@@ -1109,7 +1245,7 @@ class CalcPanel(QWidget):
         self.task = "opt"
         # Solvatation par défaut : jamais le vide. Pour PySCF : C-PCM dans l'air (ε = 1,00059), explicite dans le rapport.
         self.solvent = ("C-PCM", pyscfrun.DEFAULT_SOLVENT)
-        self.extra = {"charge": 0, "mult": 1, "cores": max(1, (os.cpu_count() or 2) // 2), "mem": 4, "maxiter": 500,
+        self.extra = {"charge": 0, "mult": 1, "cores": coeurs_par_defaut(), "mem": 4, "maxiter": 500,
                       "tight": False, "preopt": True, "cons": "", "free_args": "--gfn 2 --opt", "free_inp": ""}
         self.thread: Optional[JobThread] = None
         self.vibs: List[xtb.Vib] = []
@@ -1596,6 +1732,17 @@ class CalcPanel(QWidget):
             d1b = QDoubleSpinBox(); d1b.setRange(0.4, 15.0); d1b.setDecimals(3); d1b.setSuffix(" Å")
             nn = QSpinBox(); nn.setRange(2, 400); nn.setValue(12 if k else 30)
             d0.setValue(1.5); d1b.setValue(3.0)
+            # CES TROIS CHAMPS NE DOIVENT PAS FIXER LA LARGEUR DU PANNEAU.
+            #
+            # Une boîte à flèches réclame d'office la place de sa plus grande valeur, suffixe et
+            # flèches compris. Côte à côte dans deux cadres, les six imposaient au volet de scan
+            # une largeur minimale supérieure à celle du volet lui-même : une barre de défilement
+            # horizontale apparaissait, le cadre rouge était tronqué et le texte d'explication,
+            # pourtant replié, se coupait en bout de ligne. Trois chiffres et un suffixe tiennent
+            # dans 72 pixels ; le reste n'est que confort, et le confort cède à la lisibilité.
+            for sp in (d0, d1b, nn):
+                sp.setMinimumWidth(72)
+                sp.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
             if k == 0:
                 ff.addRow(_tr("De"), d0)
             else:
@@ -1646,17 +1793,17 @@ class CalcPanel(QWidget):
         f.addLayout(rowl)
         f.addWidget(self.scan_freq)
         f.addWidget(self.scan_cost)
-        self.b_scan = QPushButton("▶ Lancer le scan relaxé")
+        self.b_scan = BoutonEtroit("▶ Lancer le scan relaxé")
         self.b_scan.setObjectName("go")
         self.b_scan.setEnabled(False)
         self.b_scan.clicked.connect(self.run_scan)
-        self.b_cancel_pick = QPushButton("Annuler la sélection")
+        self.b_cancel_pick = BoutonEtroit("Annuler la sélection")
         self.b_cancel_pick.setEnabled(False)
         self.b_cancel_pick.clicked.connect(self.cancel_scan_pick)
-        self.b_pick = QPushButton("Désigner les atomes…")
+        self.b_pick = BoutonEtroit("Désigner les atomes…")
         self.b_pick.setToolTip("Deux atomes pour un scan 1D, quatre pour un scan 2D ou 1D+1D.")
         self.b_pick.clicked.connect(self.choose_scan)
-        self.b_csv = QPushButton("Enregistrer en CSV…")
+        self.b_csv = BoutonEtroit("Enregistrer en CSV…")
         self.b_csv.setToolTip("Distance (Å) et énergie relative (kJ/mol) de chaque image.")
         self.b_csv.setEnabled(False)
         self.b_csv.clicked.connect(self._export_scan_csv)
@@ -1665,7 +1812,7 @@ class CalcPanel(QWidget):
         self.scan_plot = ScanWidget(); self.scan_plot.picked.connect(self._scan_pick)
         self.scan_slider = QSlider(Qt.Horizontal); self.scan_slider.valueChanged.connect(self._scan_pick)
         hb = QHBoxLayout()
-        self.b_play = QPushButton("▶ Animer"); self.b_play.clicked.connect(self._scan_play)
+        self.b_play = BoutonEtroit("▶ Animer"); self.b_play.clicked.connect(self._scan_play)
         self.b_play.setObjectName("play")        # vert dans les deux thèmes
         # RÉGLAGE DE VITESSE.
         #
@@ -1673,13 +1820,15 @@ class CalcPanel(QWidget):
         # regarder franchir un sommet : à cette cadence le passage dure un dixième de seconde. Le
         # facteur multiplie la durée d'affichage de chaque image, sans rien changer au calcul.
         self.scan_vitesse = QComboBox()
+        self.scan_vitesse.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+        self.scan_vitesse.setMinimumWidth(68)
         for etiquette, facteur in (("×4 ralenti", 4.0), ("×2 ralenti", 2.0), ("normal", 1.0),
                                    ("×2 rapide", 0.5), ("×4 rapide", 0.25)):
             self.scan_vitesse.addItem(_tr(etiquette), facteur)
         self.scan_vitesse.setCurrentIndex(2)
         self.scan_vitesse.setToolTip(_tr("Vitesse de l'animation. N'influence que l'affichage."))
         self.scan_vitesse.currentIndexChanged.connect(self._scan_vitesse_changee)
-        b2 = QPushButton("Appliquer cette image"); b2.clicked.connect(self._scan_apply)
+        b2 = BoutonEtroit("Appliquer cette image"); b2.clicked.connect(self._scan_apply)
         self.scan_vitesse.setMaximumWidth(110)
         # UN SEUL GRAPHE OU DEUX PANNEAUX.
         #
@@ -1687,14 +1836,15 @@ class CalcPanel(QWidget):
         # donne le profil d'un trait, au prix de cet axe. Les deux lectures servent, à des moments
         # différents : on choisit.
         self.chk_fusion = QCheckBox(_tr("Un seul graphe"))
+        self.chk_fusion.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         self.chk_fusion.setToolTip(_tr("Met les deux séries bout à bout dans un seul graphe. "
                                        "Une bande de couleur indique la liaison balayée."))
         self.chk_fusion.toggled.connect(self._basculer_fusion)
-        self.b_refine = QPushButton("Affiner autour du maximum")
+        self.b_refine = BoutonEtroit("Affiner autour du maximum")
         self.b_refine.setToolTip("Repart de l'image juste avant le sommet et refait 50 images jusqu'à celle "
                                  "juste après : le maximum est alors connu au millième d'ångström.")
         self.b_refine.clicked.connect(self._scan_refine)
-        self.b_anim_save = QPushButton("Enregistrer l'animation…")
+        self.b_anim_save = BoutonEtroit("Enregistrer l'animation…")
         self.b_anim_save.setToolTip("Enregistre le chemin complet en GIF animé, ou en MP4 si le codeur "
                                     "vidéo est présent.")
         self.b_anim_save.clicked.connect(self._export_animation)
@@ -1774,12 +1924,12 @@ class CalcPanel(QWidget):
         l.addWidget(self.scan_plot, 1)
         # Les deux sorties d'un scan : les nombres pour les reprendre, l'image pour la figure.
         rs = QHBoxLayout()
-        self.b_scan_csv = QPushButton("Enregistrer les valeurs (.csv)")
+        self.b_scan_csv = BoutonEtroit("Enregistrer les valeurs (.csv)")
         self.b_scan_csv.setToolTip("Distance, énergie relative et nombre de fréquences imaginaires "
                                    "de chaque image, séparés par des points-virgules.")
         self.b_scan_csv.clicked.connect(self._scan_csv)
         rs.addWidget(self.b_scan_csv)
-        self.b_scan_png = QPushButton("Enregistrer le graphe (PNG 600 dpi)")
+        self.b_scan_png = BoutonEtroit("Enregistrer le graphe (PNG 600 dpi)")
         self.b_scan_png.setToolTip("Le graphe seul, sans le point qui suit l'animation : "
                                    "il n'a pas sa place dans une figure.")
         self.b_scan_png.clicked.connect(self._scan_png)
@@ -1789,7 +1939,7 @@ class CalcPanel(QWidget):
         # Le graphe dit la hauteur de la barrière, mais pas ce que fait la molécule pour y arriver.
         # Un XYZ multi-images se relit dans n'importe quel visualiseur et sert aussi bien à vérifier
         # un mécanisme qu'à faire une figure animée.
-        self.b_scan_xyz = QPushButton(_tr("Enregistrer la trajectoire (.xyz)"))
+        self.b_scan_xyz = BoutonEtroit(_tr("Enregistrer la trajectoire (.xyz)"))
         self.b_scan_xyz.setToolTip(_tr(
             "Les géométries de toutes les images à la suite, au format XYZ multi-images : "
             "la ligne de commentaire de chaque image porte la distance et l'énergie relative."))
@@ -3810,6 +3960,7 @@ class CalcPanel(QWidget):
             self.b_play.setVisible(False)
             self.scan_vitesse.setVisible(False)
             self._give_room_to_results(force=True, pour_lecture=True)
+            self._ecran_de_lecture_du_scan()
             E = np.asarray(res["energies"], float)
             # Zéro sur le PREMIER point optimisé, c'est-à-dire la géométrie de départ : « combien ça
             # coûte à partir d'ici ». Des valeurs négatives sont donc normales et signifient simplement
@@ -3862,6 +4013,7 @@ class CalcPanel(QWidget):
             # figures prennent toute la place disponible.
             self._show_scan_config(False, en_cours=False)
             self._give_room_to_results(force=True, pour_lecture=True)
+            self._ecran_de_lecture_du_scan()
             self._replier_journal()
             self.scan_slider.setRange(0, len(self.scan_frames) - 1)
             self.scan_smooth = self._interpolate(self.scan_frames, 4)
@@ -4022,6 +4174,21 @@ class CalcPanel(QWidget):
         h = max(420, self.split.height())
         need = min(self.split.widget(0).sizeHint().height(), int(h * 0.62))
         self.split.setSizes([need, h - need - 110, 110])
+
+    def _ecran_de_lecture_du_scan(self):
+        """Demande à la fenêtre de se disposer pour LIRE le scan qui vient de finir.
+
+        Le panneau ne connaît pas la fenêtre et n'a pas à la connaître : il demande, elle décide.
+        Si l'hôte n'a pas cette disposition — un panneau isolé dans un test, par exemple —, il ne
+        se passe rien, et c'est très bien ainsi.
+        """
+        fen = self.window()
+        fn = getattr(fen, "ecran_fin_de_scan", None)
+        if callable(fn):
+            try:
+                fn()
+            except Exception:
+                pass
 
     def _give_room_to_results(self, force: bool = False, pour_lecture: bool = False,
                               pour_configuration: bool = False):

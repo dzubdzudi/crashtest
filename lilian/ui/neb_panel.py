@@ -330,9 +330,14 @@ class PanneauNEB(QWidget):
 
     def _verifier(self):
         p = self._probleme()
-        self.b_run.setEnabled(not p)
+        # LE BOUTON RESTE CLIQUABLE, TOUJOURS. Grisé, il n'apprenait rien : on ne sait pas si le
+        # logiciel refuse, s'il n'a pas vu le dessin, ou s'il est en panne. Cliquable, il répond.
+        self.b_run.setEnabled(True)
         self.note.setText(p)
-        self.note.setStyleSheet("font-size:11px;color:%s;" % ("#b00" if p else "#2e7d32"))
+        # Le motif d'un refus se lit à la même taille que le reste, pas en note de bas de page.
+        self.note.setStyleSheet("font-size:%dpx;font-weight:%d;color:%s;"
+                                % (13 if p else 11, 600 if p else 400, "#b00" if p else "#2e7d32"))
+        self.note.setWordWrap(True)
         if not p:
             n = self.sp_images.value()
             texte = _tr("Prêt : %d images, soit %d gradients par cycle.") % (n, n)
@@ -352,7 +357,21 @@ class PanneauNEB(QWidget):
                 "ressort": float(self.sp_ressort.value())}
 
     def _lancer(self):
-        if self._probleme():
+        p = self._probleme()
+        if p:
+            # UN REFUS DOIT SE VOIR, LÀ OÙ L'ON VIENT DE CLIQUER.
+            #
+            # Le bouton était grisé et le motif s'écrivait en onze pixels, ailleurs dans la page.
+            # Cliquer ne produisait alors rien du tout — ni mouvement, ni message : le bouton
+            # paraissait cassé, et c'est exactement ce qui a été signalé. On garde le bouton
+            # cliquable et on répond sur place : le chercheur décide, le logiciel explique.
+            from PySide6.QtWidgets import QMessageBox
+            b = QMessageBox(self)
+            b.setIcon(QMessageBox.Information)
+            b.setWindowTitle(_tr("Bande élastique"))
+            b.setText(_tr("La bande ne peut pas partir pour l'instant."))
+            b.setInformativeText(p)
+            b.exec()
             return
         d = self.reglages()
         d["depart"] = self.depart.mol

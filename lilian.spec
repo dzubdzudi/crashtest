@@ -18,6 +18,10 @@ except Exception as e:                      # pragma: no cover
 
 # Modules chargés à la demande dans l'interface (imports à l'intérieur de fonctions) : PyInstaller doit les embarquer.
 hidden = rd_hidden + [
+    # psutil : le sous-processus PySCF s'en sert pour savoir combien de mémoire il peut
+    # promettre. Absent, le garde-fou retombait sur `os.sysconf`, qui n'existe pas sous
+    # Windows — il ne limitait donc RIEN sur la plateforme visée.
+    'psutil',
     'lilian.md.run', 'lilian.md.worker_src', 'lilian.screen.blocks', 'lilian.screen.pipeline',
     'lilian.dock.interactions', 'lilian.nmr.qmnmr', 'lilian.qm.pyscfrun', 'lilian.qm.spin',
     'lilian.ui.screening_window', 'lilian.ui.md_panel', 'lilian.ui.interactions_view',

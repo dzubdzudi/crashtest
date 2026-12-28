@@ -108,7 +108,12 @@ class Pes2D(QWidget):
         # Noms des deux axes. Par défaut les COULEURS des couples désignés : c'est sous cette forme qu'on
         # les a choisis à l'écran, et « bleu » se retrouve sans effort alors que « R₁ » demande de se
         # rappeler lequel des deux couples on avait cliqué en premier.
-        self.names = list(names or ["Couple bleu (Å)", "Couple rouge (Å)"])
+        # LES NOMS PAR DÉFAUT SONT TRADUITS ICI, au moment de les poser.
+        #
+        # Ce sont des chaînes PEINTES, rangées dans une donnée avant d'être tracées : le parcours
+        # des widgets ne les voit pas, et le traducteur ne les a jamais atteintes. Elles restaient
+        # donc en français au milieu d'une interface anglaise, sur le résultat d'un scan 2D.
+        self.names = list(names or [_tr("Couple bleu (Å)"), _tr("Couple rouge (Å)")])
         self.update()
 
     # ----------------------------------------------------------------- tracé
@@ -310,7 +315,12 @@ class Pes3D(QWidget):
         self.axis2 = [float(x) for x in axis2]
         self.Z = relative_kcal(np.asarray(energies, float))
         self.labels = list(labels or [])
-        self.names = list(names or ["Couple bleu (Å)", "Couple rouge (Å)"])
+        # LES NOMS PAR DÉFAUT SONT TRADUITS ICI, au moment de les poser.
+        #
+        # Ce sont des chaînes PEINTES, rangées dans une donnée avant d'être tracées : le parcours
+        # des widgets ne les voit pas, et le traducteur ne les a jamais atteintes. Elles restaient
+        # donc en français au milieu d'une interface anglaise, sur le résultat d'un scan 2D.
+        self.names = list(names or [_tr("Couple bleu (Å)"), _tr("Couple rouge (Å)")])
         self.update()
 
     # --------------------------------------------------------- géométrie normalisée
@@ -452,7 +462,7 @@ class Pes3D(QWidget):
             "x": ((np.array([-1.0, 1.0]), np.array([y_edge + off * -y_edge * -1.0] * 2), np.zeros(2)), "R₁ (Å)"),
             "y": ((np.array([x_edge - off * x_edge * -1.0] * 2), np.array([-1.0, 1.0]), np.zeros(2)), "R₂ (Å)"),
             "z": ((np.array([far[0] * 1.3] * 2), np.array([far[1] * 1.3] * 2), np.array([0.0, 1.1])),
-                  "Énergie (kcal/mol)"),
+                  _tr("Énergie (kcal/mol)")),
         }
         for key, ((xs, ys, zs), lab) in axes.items():
             SX, SY, _ = self._project(xs, ys, zs, w, h)

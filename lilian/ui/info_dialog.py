@@ -54,6 +54,7 @@ EN_AVANT = ("RDKit", "xtb", "PySCF", "AutoDock Vina", "smina", "OpenMM", "Meeko"
 # version DÉCLARÉE, et « ? » quand elle vaut « voir Info » : c'est ainsi que PySide6 montrait « ? »,
 # faute d'entrée ici. `tests/test_lot56.py` vérifie que chaque logiciel mis en avant a sa clé.
 CLES_VERSION = {"RDKit": "rdkit", "xtb": "xtb", "PySCF": "pyscf", "OpenMM": "openmm",
+                "psutil": "psutil",
                 "Meeko": "meeko", "PDBFixer": "pdbfixer", "MDTraj": "mdtraj",
                 "simple-dftd3": "dftd3", "geomeTRIC": "geometric", "NumPy": "numpy",
                 "SciPy": "scipy", "AutoDock Vina": "vina", "smina": "smina",

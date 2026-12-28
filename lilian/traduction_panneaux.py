@@ -23,6 +23,14 @@ from typing import Dict
 
 #: Dock QTAIM/MM. Le panneau que l'utilisateur a signalé comme « quasiment tout en français ».
 QTAIMMM: Dict[str, str] = {
+
+    'Couple bleu (Å)':
+        'Blue pair (Å)',
+    'Couple rouge (Å)':
+        'Red pair (Å)',
+    'Énergie (kcal/mol)':
+        'Energy (kcal/mol)',
+
     'images %d à %d sur %d — grossi ×%.1f, double-clic pour tout voir':
         'images %d to %d of %d — zoomed ×%.1f, double-click to see all',
 

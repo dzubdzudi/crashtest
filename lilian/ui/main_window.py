@@ -243,6 +243,28 @@ class MainWindow(QMainWindow):
         if i == 1:
             self.split.setSizes([1, 1])
 
+    def ecran_fin_de_scan(self):
+        """Dispose l'écran pour LIRE un scan : la 3D seule, et moitié-moitié avec le résultat.
+
+        Un scan se lit en regardant le profil et la géométrie ENSEMBLE — on pointe une image sur
+        la courbe et l'on veut voir à quoi elle ressemble. Or l'écran reste disposé comme pour
+        dessiner : l'éditeur 2D occupe la moitié gauche alors qu'il n'a plus rien à montrer, et le
+        volet de résultat garde sa largeur de volet. Il fallait donc, à chaque fin de scan,
+        masquer la 2D à la main puis tirer la séparation — deux gestes, toujours les mêmes.
+
+        Rien n'est verrouillé : les boutons de mode et la poignée du volet restent libres, et
+        celui qui préfère son propre partage le reprend d'un geste.
+        """
+        self.set_view_mode(0)
+        b = self.modes.button(0)
+        if b is not None:
+            b.setChecked(True)
+        if not self.calc_dock.isVisible():
+            return
+        largeur = max(0, self.width())
+        if largeur > 0:
+            self.resizeDocks([self.calc_dock], [largeur // 2], Qt.Horizontal)
+
     # ---- menus ----
     def build_menus(self):
         mb = self.menuBar()
