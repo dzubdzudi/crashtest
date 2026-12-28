@@ -40,7 +40,21 @@ def encode(p: Dict) -> str:
     if p.get("solvent"):
         parts.append(p["solvent"])
     sc = p.get("scan")
-    if sc:
+    if sc and "neb" in sc:
+        # UNE BANDE ÉLASTIQUE N'EST PAS UN SCAN, ET N'A PAS DE PAIRE D'ATOMES.
+        #
+        # Son descripteur passait par le champ réservé au scan, où l'encodeur cherchait aussitôt
+        # « pair » : le code levait une KeyError et le calcul ne partait pas du tout. Ce que la
+        # bande a à transmettre est d'une autre nature — le nombre d'images, les cycles, la
+        # raideur du ressort, l'image grimpante, et l'empreinte de la structure d'arrivée, sans
+        # laquelle le chemin n'est pas reproductible puisqu'il relie DEUX structures.
+        nb = sc["neb"]
+        parts.append("NEB:%d-%d-%.3f-%s" % (int(nb.get("images", 11)), int(nb.get("maxcyc", 100)),
+                                            float(nb.get("ressort", 1.0)),
+                                            _b(nb.get("grimpante"))))
+        if nb.get("produit"):
+            parts.append("PROD:%s" % nb["produit"])
+    elif sc:
         parts += [f"PAIR:{sc['pair'][0] + 1}-{sc['pair'][1] + 1}", f"D1:{sc['d1']:.3f}", f"N:{sc['n']}", f"FREQ:{_b(sc.get('freq'))}"]
     parts += [f"CHG:{p.get('charge', 0)}", f"MULT:{p['mult'] if p.get('mult') else 'auto'}"]
     if p["engine"] == "XTB":
@@ -103,6 +117,13 @@ def decode(code: str) -> Dict:
             p["maxiter"] = int(v)
         elif k == "PREOPT":
             p["preopt"] = v == "1"
+        elif k == "NEB":
+            # images-cycles-ressort-grimpante
+            m = v.split("-")
+            sc["neb"] = {"images": int(m[0]), "maxcyc": int(m[1]), "ressort": float(m[2]),
+                         "grimpante": (len(m) > 3 and m[3] == "1")}
+        elif k == "PROD":
+            sc.setdefault("neb", {})["produit"] = v
         elif k == "PAIR":
             a, _, b = v.partition("-")
             sc["pair"] = (int(a) - 1, int(b) - 1)

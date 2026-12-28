@@ -652,6 +652,16 @@ def xtb_scan2d(ctx: Ctx, s: xtb.XtbSettings, pairs, targets, mode: str = "grid")
     done = 0
     t0 = time.time()
 
+    def _energie_sans_contrainte(ctx, s, geom, tag):
+        """Énergie du point simple sur `geom`, sans aucun ressort. None si le calcul échoue."""
+        try:
+            args = xtb.base_args(s, ctx.elements)
+            r = xtb.run(ctx.workdir / (tag + "_sp"), args, _xyz(ctx, geom), {}, s.cores,
+                        lambda _m: None, ctx.cancel, ctx.holder)
+            return xtb.grab(r.out, "TOTAL ENERGY")
+        except Exception:
+            return None
+
     def one(c, d_a, d_b, tag):
         """Une optimisation avec les deux distances imposées. Renvoie (géométrie, énergie, convergé)."""
         inp = ("$opt\n  maxcycle=%d\n$constrain\n  force constant=1.0\n"
@@ -661,9 +671,28 @@ def xtb_scan2d(ctx: Ctx, s: xtb.XtbSettings, pairs, targets, mode: str = "grid")
         r = xtb.run(ctx.workdir / tag, args, _xyz(ctx, c), {"pt.inp": inp}, s.cores,
                     ctx.log, ctx.cancel, ctx.holder)
         got = _read_xyz(ctx.workdir / tag / "xtbopt.xyz", n)
-        e = xtb.grab(r.out, "TOTAL ENERGY")
         ok = "GEOMETRY OPTIMIZATION CONVERGED" in r.out
-        return (got if got is not None else c), e, ok
+        geom = got if got is not None else c
+        # L'ÉNERGIE RAPPORTÉE PENDANT UNE OPTIMISATION SOUS CONTRAINTE CONTIENT LE RESSORT.
+        #
+        # Le rappel harmonique qui impose la distance est ajouté au hamiltonien : « TOTAL ENERGY »
+        # est donc l'énergie du système PLUS la pénalité du ressort. Or cette pénalité dépend de
+        # l'écart entre la distance visée et celle que la molécule accepte, et cet écart change
+        # d'une image à l'autre. Les points d'un profil ne sont alors plus comparables entre eux,
+        # et les valeurs enflent : on a lu des dizaines de milliers de kJ/mol sur un simple
+        # étirement de liaison.
+        #
+        # Pire au changement de branche : la cible du premier couple devient sa valeur courante,
+        # sa pénalité tombe à zéro d'un coup, et la courbe chute verticalement sans qu'aucune
+        # géométrie n'ait changé. C'est un artefact de la méthode, pas de la chimie.
+        #
+        # On reprend donc l'énergie par un POINT SIMPLE sur la géométrie obtenue, sans contrainte :
+        # c'est la seule valeur qui décrive la molécule et non le dispositif qui la maintient. Un
+        # point simple coûte une fraction d'une optimisation, donc le profil reste rapide.
+        e = _energie_sans_contrainte(ctx, s, geom, tag)
+        if e is None:
+            e = xtb.grab(r.out, "TOTAL ENERGY")
+        return geom, e, ok
 
     def tick():
         ctx.progress(done / max(1, total), pct_label(done, total, time.time() - t0))

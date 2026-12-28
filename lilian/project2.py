@@ -502,6 +502,19 @@ class LilianProject:
     #: TRACE : un .lilian qui aurait perdu une trajectoire en silence serait pire que celui d'avant,
     #: puisqu'il se présenterait comme complet.
     TAILLE_MAX = 256 * 1024 * 1024
+    # PLAFOND DE L'ARCHIVE ENTIÈRE, en plus du plafond par fichier.
+    #
+    # La limite était uniquement par fichier : un dossier de milliers de petits fichiers passait
+    # donc en entier, sans que rien ne le signale. Un .lilian de quelques dizaines de kilo-octets
+    # peut ainsi gonfler jusqu'à plusieurs gigaoctets — et comme l'archivage suit chaque résultat,
+    # le projet se recopie à chaque calcul, de plus en plus lourd.
+    #
+    # On ne refuse rien : les fichiers au-delà du plafond sont inscrits SANS octets, exactement
+    # comme ceux qui sont trop gros à eux seuls. Le projet sait qu'ils existaient, sous quel nom
+    # et de quelle taille, `fichiers_absents` les énumère, et le calcul reste consultable sur la
+    # machine qui l'a fait. Le chercheur décide, le logiciel ne fait que prévenir.
+    TOTAL_MAX = 1024 * 1024 * 1024
+    NOMBRE_MAX = 20000
 
     def archiver_resultat(self, rid: int, dossier: Optional[Path] = None) -> int:
         """Range dans le projet tous les fichiers du dossier d'un résultat. Rend le nombre rangés."""
@@ -516,6 +529,8 @@ class LilianProject:
         racine = Path(dossier)
         self.db.execute("DELETE FROM fichiers WHERE result_id=?", (rid,))
         n = 0
+        cumul = 0
+        vus = 0
         for f in sorted(racine.rglob("*")):
             if not f.is_file():
                 continue
@@ -524,7 +539,8 @@ class LilianProject:
                 taille = f.stat().st_size
             except OSError:
                 continue
-            if taille > self.TAILLE_MAX:
+            vus += 1
+            if taille > self.TAILLE_MAX or cumul + taille > self.TOTAL_MAX or vus > self.NOMBRE_MAX:
                 # TROP GROS POUR ÊTRE EMBARQUÉ : on inscrit une ligne SANS octets. Le projet sait
                 # alors que ce fichier existait, comment il s'appelait et ce qu'il pesait, et peut
                 # le dire à l'ouverture au lieu de laisser croire qu'il n'a jamais existé.
@@ -547,6 +563,7 @@ class LilianProject:
                 self.db.execute(
                     "INSERT INTO fichiers(result_id, chemin, octets, brut) VALUES(?,?,?,?)",
                     (rid, rel, sqlite3.Binary(paquet), len(brut)))
+                cumul += taille
             except sqlite3.Error:
                 # Un seul fichier récalcitrant ne doit pas faire perdre tous les autres : avant,
                 # l'exception remontait et le reste du dossier n'était jamais rangé.

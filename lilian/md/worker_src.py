@@ -1479,6 +1479,57 @@ def pas_mesure(tag, defaut=0.0):
         return float(defaut) if defaut else 0.0
 
 
+#: Résidus qui ne sont jamais le ligand : solvant, contre-ions, tampons courants.
+PAS_LE_LIGAND = {"HOH", "WAT", "TIP3", "TIP4", "SOL", "NA", "CL", "K", "MG", "CA", "ZN", "SO4",
+                 "PO4", "ACE", "NME", "NH2", "EDO", "GOL", "PEG", "DMS", "IPA", "MPD", "TRS"}
+
+
+def trouver_ligand(topologie, noms=()):
+    """Rend les indices des atomes du ligand, et le nom du résidu retenu.
+
+    LE NOM DU RÉSIDU EST UN INDICE, PAS UNE DÉFINITION.
+
+    Chercher « LIG, UNL, UNK » marche tant que la chaîne de préparation a bien posé l'un de ces
+    noms. Dès qu'un fichier vient d'ailleurs — une pose sortie d'un docking, une structure de la
+    PDB, un complexe assemblé à la main —, le ligand porte son propre code à trois lettres et la
+    recherche ne trouve rien. Elle ne trouve rien EN SILENCE : le RMSD du ligand, les contacts et
+    les liaisons hydrogène disparaissent du rapport sans qu'aucun message ne dise pourquoi, et le
+    rapport paraît simplement incomplet.
+
+    On procède donc par exclusion, comme on le ferait à la main : ce qui n'est ni la protéine, ni
+    l'eau, ni un ion, ni un tampon, et qui a la taille d'une petite molécule, est le ligand. Les
+    noms donnés restent essayés d'abord, car lorsqu'ils sont justes ils lèvent toute ambiguïté.
+    """
+    for n in (noms or ()):
+        sel = topologie.select("resname %s" % n)
+        if len(sel):
+            return np.asarray(sel, dtype=int), n
+    proteine = set(int(i) for i in topologie.select("protein"))
+    candidats = {}
+    for residu in topologie.residues:
+        nom = (residu.name or "").upper()
+        if nom in PAS_LE_LIGAND:
+            continue
+        indices = [a.index for a in residu.atoms]
+        if not indices:
+            continue
+        lourds = [a.index for a in residu.atoms
+                  if getattr(a.element, "symbol", "") not in ("H", "VS", "D")]
+        # Un résidu d'acide aminé compte une dizaine d'atomes lourds ; un ligand aussi. Ce qui les
+        # sépare ici est que le ligand n'est pas dans la chaîne : mdtraj ne le classe pas comme
+        # protéine. On garde donc les résidus hors protéine, et on écarte ce qui est trop petit
+        # pour être une molécule d'intérêt — un ion isolé mal nommé, par exemple.
+        if len(lourds) < 3 or all(i in proteine for i in indices):
+            continue
+        candidats[nom] = candidats.get(nom, []) + indices
+    if not candidats:
+        return np.array([], dtype=int), ""
+    # Le plus gros candidat : devant plusieurs molécules non protéiques, celle qui compte le plus
+    # d'atomes est celle qu'on étudie, les autres étant des additifs de cristallisation.
+    nom = max(candidats, key=lambda k: len(candidats[k]))
+    return np.asarray(sorted(candidats[nom]), dtype=int), nom
+
+
 def analyse_trajectory(tag, topology, contact_nm=0.4, hbond_occ=0.1, skip_ns=0.0, view_frames=100,
                        duree_ns=0.0,
                        dt_ps=0.0, ligand_resnames=("LIG", "UNL", "UNK")):
@@ -1559,12 +1610,14 @@ def analyse_trajectory(tag, topology, contact_nm=0.4, hbond_occ=0.1, skip_ns=0.0
         # LES NOMS VIENNENT D'UN PARAMÈTRE, pas d'une variable globale : cette fonction doit
         # rester utilisable seule, ce qui est tout l'intérêt de l'avoir séparée du reste.
         noms_lig = [r for r in (ligand_resnames or ("LIG", "UNL", "UNK"))]
-        lig = t.topology.select(" or ".join("resname %s" % n for n in noms_lig)
-                                + " and element != H")
-        if len(lig) == 0:
-            lig = t.topology.select(" or ".join("resname %s" % n for n in noms_lig))
-        out["ligand_resname"] = next((n for n in noms_lig
-                                      if len(t.topology.select("resname %s" % n))), "")
+        lig, nom_lig = trouver_ligand(t.topology, noms_lig)
+        if len(lig):
+            lourds = t.topology.select("(resname %s) and element != H" % nom_lig)
+            if len(lourds):
+                lig = lourds
+        out["ligand_resname"] = nom_lig
+        log("Ligand retenu pour l'analyse : résidu %s, %d atomes."
+            % (nom_lig or "aucun", len(lig)))
         bb = t.topology.select("protein and backbone")
         if len(lig) and len(bb):
             # On superpose sur le SQUELETTE de la protéine, puis on mesure le ligand sans le réajuster :
@@ -1641,10 +1694,18 @@ def mmgbsa(topology, S, max_frames=50):
     out = {}
     traj = mdt.load("production.dcd", top="system.pdb")
     lig_names = [r for r in (S.get("ligand_resnames") or ["LIG", "UNL", "UNK"])]
-    sel_lig = traj.top.select("resname " + " or resname ".join(lig_names))
+    # LA MÊME RECHERCHE QUE L'ANALYSE, pour que les deux parties du rapport parlent du même
+    # ligand. Deux sélections différentes pouvaient retenir des atomes différents : l'une donnait
+    # une énergie de liaison, l'autre ne trouvait rien et laissait le rapport sans RMSD de ligand,
+    # sans contacts et sans liaisons hydrogène — avec, pour seul indice, une « distance de contact »
+    # de 0,16 nm, soit une longueur de liaison covalente, impossible entre une protéine et son
+    # ligand. Un seul point de vérité évite d'avoir à départager deux réponses.
+    sel_lig, nom_lig = trouver_ligand(traj.top, lig_names)
     if not len(sel_lig):
-        return {"mmgbsa_error": "aucun ligand trouvé dans la trajectoire (résidus cherchés : %s). "
-                                "MM-GBSA n'a de sens que pour un complexe." % ", ".join(lig_names)}
+        return {"mmgbsa_error": "aucun ligand trouvé dans la trajectoire (résidus cherchés : %s, "
+                                "puis par exclusion du solvant et des ions). MM-GBSA n'a de sens "
+                                "que pour un complexe." % ", ".join(lig_names)}
+    log("MM-GBSA : ligand retenu, résidu %s, %d atomes." % (nom_lig, len(sel_lig)))
     # LE LIGAND EST RETIRÉ DE LA SÉLECTION « PROTÉINE », ET NON SIMPLEMENT AJOUTÉ APRÈS.
     #
     # MDTraj classe certains noms de résidus comme protéine — « UNK » en fait partie, et c'est le nom
@@ -1660,6 +1721,18 @@ def mmgbsa(topology, S, max_frames=50):
                         dtype=int)
     if not len(sel_prot):
         return {"mmgbsa_error": "aucune protéine trouvée dans la trajectoire."}
+    # UN LIGAND LIÉ PAR COVALENCE N'EST PAS UN LIGAND NON COVALENT.
+    #
+    # MM-GBSA sépare le complexe en deux morceaux et compare les énergies. Couper au milieu d'une
+    # liaison chimique laisserait deux valences ouvertes, et la différence d'énergies mesurerait
+    # surtout cette coupure — un nombre sans rapport avec l'affinité. Le cas se repère à ce qu'une
+    # liaison de la topologie enjambe les deux groupes.
+    enjambe = [b for b in traj.top.bonds
+               if (int(b[0].index) in ens_lig) != (int(b[1].index) in ens_lig)]
+    if enjambe:
+        return {"mmgbsa_error": "le groupe retenu comme ligand (%s) est lié par covalence à la "
+                                "protéine (%d liaison(s)) : MM-GBSA ne s'applique pas à un ligand "
+                                "covalent." % (nom_lig, len(enjambe))}
     keep = np.concatenate([sel_prot, np.array(sorted(ens_lig), dtype=int)])
     if len(set(int(i) for i in keep)) != len(keep):
         return {"mmgbsa_error": "la sélection protéine/ligand se recouvre encore : "

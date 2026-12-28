@@ -316,6 +316,104 @@ INSPIRED: List[Tuple[str, str]] = [
 # ----------------------------------------------------------------------------- journal des versions
 CHANGELOG: List[Release] = [
     Release(
+        "0.72.1", "2026-12-28",
+        "Le graphe fusionné dit enfin ce qu'il montre : couleur par série, numéros d'images, et "
+        "mention du grossissement",
+        fixed=[
+            "<b>La courbe fusionnée était tracée d'une seule couleur.</b> Celle-ci venait du rang "
+            "du panneau, et il n'y en a qu'un une fois les deux séries mises bout à bout : toute "
+            "la courbe prenait la couleur de la première, bleue de bout en bout, pendant que les "
+            "points changeaient à la jonction. On lisait une courbe bleue semée de points rouges "
+            "sous une bande rouge — trois signaux qui se contredisent, alors que c'est justement "
+            "à la couleur de la courbe qu'on demande de marquer le changement de liaison depuis "
+            "qu'il n'y a plus de trait vertical. Elle suit désormais la série.",
+            "<b>L'axe des rangs n'avait aucune graduation.</b> La bande disait quelle liaison "
+            "varie, jamais où l'on se trouve dans la série : une vue grossie ne se rattachait à "
+            "rien. Les numéros d'images sont maintenant portés sous l'axe, et suivent le "
+            "grossissement.",
+            "<b>Un projet pouvait gonfler sans limite.</b> Les fichiers d'un calcul sont rangés "
+            "dans le .lilian pour qu'il puisse partir seul, et leur taille était plafonnée — mais "
+            "fichier par fichier seulement. Un dossier de résultats contenant des milliers de "
+            "petits fichiers passait donc en entier, et comme l'archivage suit chaque calcul, le "
+            "projet se recopiait de plus en plus lourd à chaque fois. Un plafond porte désormais "
+            "sur l'archive entière et sur le nombre de fichiers. Rien n'est refusé : ce qui "
+            "dépasse est inscrit avec son nom et sa taille, l'ouverture le signale, et les "
+            "fichiers restent dans le dossier de travail de la machine qui a fait le calcul.",
+            "<b>Une vue grossie ne se présentait pas comme telle</b> : échelle d'énergie changée, "
+            "une seule série visible, rien pour dire que c'était un détail de la figure "
+            "précédente — on la prenait pour un autre calcul. Elle annonce désormais les images "
+            "qu'elle couvre, le grossissement, et comment tout revoir.",
+        ],
+    ),
+    Release(
+        "0.72.0", "2026-12-28",
+        "Le graphe de scan fusionné garde des proportions lisibles, se grossit à la molette, et "
+        "marque la jonction par la seule couleur",
+        added=[
+            "<b>Grossissement du graphe fusionné à la molette</b>, centré sous le curseur, avec "
+            "retour à la vue entière d'un double-clic. L'échelle d'énergie suit la fenêtre "
+            "affichée : garder l'échelle entière aurait laissé une région plate de quelques "
+            "kJ/mol écrasée dans un dixième de la hauteur, et l'on aurait rapproché l'axe des "
+            "rangs pour ne rien voir de plus.",
+        ],
+        changed=[
+            "<b>La largeur du graphe fusionné est bornée par sa hauteur.</b> Prenant toute la "
+            "place disponible, il s'étalait sur plus de deux mille pixels pour trois cents de "
+            "haut : les pentes s'aplatissaient, un sommet devenait un plateau, et le profil "
+            "cessait de se lire d'un coup d'œil — ce qui était pourtant la raison de fusionner "
+            "les deux séries. Il garde désormais des proportions voisines d'une figure d'article "
+            "et se centre dans l'espace restant, graduations d'énergie contre son axe.",
+            "<b>Plus de trait vertical à la jonction des deux séries.</b> Le changement de "
+            "liaison est déjà porté deux fois, par la couleur de la courbe et par celle de la "
+            "bande sous l'axe ; une troisième marque coupait en travers un profil dont la "
+            "continuité est justement ce qu'on vient regarder.",
+        ],
+        fixed=[
+            "<b>Grossie, la courbe se dessinait hors de son cadre</b>, par-dessus l'axe des "
+            "ordonnées et jusqu'au bord de la fenêtre : on lisait des points qui n'étaient plus "
+            "dans la vue.",
+        ],
+    ),
+    Release(
+        "0.71.0", "2026-12-28",
+        "Le ligand se trouve quel que soit son nom, l'énergie d'un scan cesse de contenir le "
+        "ressort qui la mesure, et la bande élastique peut enfin partir",
+        fixed=[
+            "<b>L'énergie d'un scan contenait la pénalité du ressort qui impose la distance.</b> "
+            "Le rappel harmonique est ajouté au hamiltonien, donc l'énergie que rapporte le "
+            "moteur est celle du système PLUS celle du dispositif qui le maintient. Cette "
+            "pénalité dépend de l'écart entre la distance visée et celle que la molécule accepte, "
+            "écart qui change d'une image à l'autre : les points d'un profil n'étaient plus "
+            "comparables et les valeurs enflaient jusqu'à des dizaines de milliers de kJ/mol pour "
+            "un simple étirement de liaison. Au changement de branche, la cible du premier couple "
+            "devenant sa valeur courante, sa pénalité tombait à zéro d'un coup et la courbe "
+            "chutait verticalement sans qu'aucune géométrie n'ait bougé. L'énergie est désormais "
+            "reprise par un point simple sans contrainte sur la géométrie obtenue.",
+            "<b>Le rapport de dynamique n'avait ni RMSD de ligand, ni contacts, ni liaisons "
+            "hydrogène</b> dès que le ligand ne portait pas l'un des noms attendus — ce qui est le "
+            "cas de toute structure venue d'ailleurs, une pose de docking gardant son code à trois "
+            "lettres. La recherche se faisait en silence, et le rapport paraissait simplement "
+            "incomplet. Le ligand est maintenant trouvé par exclusion : ce qui n'est ni la "
+            "protéine, ni l'eau, ni un ion, ni un tampon, et qui a la taille d'une molécule. "
+            "MM-GBSA emploie la même recherche, pour que les deux parties du rapport parlent du "
+            "même ligand, et refuse un groupe lié par covalence à la protéine.",
+            "<b>Une bande élastique ne partait pas du tout</b> : son descripteur passait par le "
+            "champ réservé au scan, où l'encodeur du code de reproductibilité cherchait aussitôt "
+            "une paire d'atomes qu'une bande n'a pas. Elle a désormais son propre bloc, avec "
+            "l'empreinte de la structure d'arrivée — sans laquelle un chemin qui relie deux "
+            "structures ne serait pas reproductible.",
+            "<b>« Quatre fois plus vite » n'accélérait pas.</b> Sous une trentaine de "
+            "millisecondes, raccourcir l'attente ne change plus rien : le temps est pris par le "
+            "redessin, pas par la pause. L'accélération se fait maintenant en sautant des images, "
+            "et la durée totale suit exactement le facteur choisi.",
+            "<b>Les trois boutons de mode fixaient la largeur du panneau de scan</b> : étirés pour "
+            "se partager la ligne, « 2D (surface) » imposait sa longueur aux autres et le "
+            "troisième mode sortait de l'écran.",
+            "<b>La case « un seul graphe » s'affichait pour tous les modes</b>, alors que seul "
+            "l'enchaînement produit deux séries à mettre bout à bout.",
+        ],
+    ),
+    Release(
         "0.70.0", "2026-12-28",
         "Départ libre pour la seconde série en grille, graphe de scan fusionné à bandes, "
         "copier-coller en 3D et appariement automatique des atomes du NEB",
