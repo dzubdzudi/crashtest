@@ -329,9 +329,12 @@ class LeRapportDincident(unittest.TestCase):
     def test_le_calcul_en_cours_est_connu_du_rapport(self):
         """Un plantage arrive PENDANT un calcul — c'est le cas le plus fréquent — et à ce moment-là
         aucun résultat n'a été enregistré."""
-        src = (RACINE / "lilian" / "ui" / "calc_panel.py").read_text(encoding="utf-8")
-        i = src.index("def _start")
-        self.assertIn("dernier_calcul", src[i:i + 1600],
+        # LA FENÊTRE EST BORNÉE PAR LA FONCTION, pas par 1600 caractères : une borne arbitraire
+        # se déplace au premier commentaire ajouté, et le test annonce alors une régression qui
+        # n'existe pas.
+        import aide_inspecteur
+        corps = aide_inspecteur.corps_de(RACINE / "lilian" / "ui" / "calc_panel.py", "_start")
+        self.assertIn("dernier_calcul", corps,
                       "le calcul en cours n'est pas noté au lancement")
         mw = (RACINE / "lilian" / "ui" / "main_window.py").read_text(encoding="utf-8")
         self.assertIn("dernier_calcul = None", mw,

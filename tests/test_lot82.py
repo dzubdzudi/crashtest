@@ -605,3 +605,142 @@ class LEcranDeFinDeScan(unittest.TestCase):
         p = CalcPanel(lambda: None, lambda: None, lambda: None)
         p.setParent(hote)
         p._ecran_de_lecture_du_scan()      # l'hôte n'a pas `ecran_fin_de_scan` : rien ne doit casser
+
+
+class UnLancementRefuseSeDit(unittest.TestCase):
+    """« le bouton ne semble rien faire on dirait juste un rectangle vert sans rien »."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def panneau(self):
+        from lilian.ui.calc_panel import CalcPanel
+        p = CalcPanel(lambda: None, lambda: None, lambda: None)
+        self.addCleanup(p.deleteLater)
+        return p
+
+    def _messages(self):
+        vus = []
+        original = QMessageBox.exec
+
+        def faux(self_b):
+            vus.append((self_b.text(), self_b.informativeText()))
+            return QMessageBox.Ok
+
+        QMessageBox.exec = faux
+        self.addCleanup(lambda: setattr(QMessageBox, "exec", original))
+        return vus
+
+    class FilFactice:
+        def isRunning(self):
+            return True
+
+    def test_un_calcul_deja_en_cours_ne_se_tait_plus(self):
+        """LE DÉFAUT : `if self.thread and self.thread.isRunning(): return`.
+
+        Tous les lancements du logiciel passent par là. Dès qu'un fil tournait encore — y compris
+        un fil resté debout après l'échec du calcul précédent — TOUT bouton « Lancer » devenait
+        inerte, sans message et sans trace.
+        """
+        p = self.panneau()
+        p.thread = self.FilFactice()
+        p._last = {"label": "PySCF scan"}
+        vus = self._messages()
+        p._start(lambda c: None, "NEB", {}, ["C"], [[0.0, 0.0, 0.0]], [], "")
+        self.assertEqual(len(vus), 1, "le refus est resté muet")
+
+    def test_le_message_nomme_les_deux_calculs(self):
+        p = self.panneau()
+        p.thread = self.FilFactice()
+        p._last = {"label": "PySCF scan"}
+        vus = self._messages()
+        p._start(lambda c: None, "NEB", {}, ["C"], [[0.0, 0.0, 0.0]], [], "")
+        self.assertIn("NEB", vus[0][0], "on ne dit pas ce qui n'a pas été lancé")
+        self.assertIn("PySCF scan", vus[0][0], "on ne dit pas ce qui occupe la place")
+
+    def test_rien_n_est_lance_malgre_tout(self):
+        p = self.panneau()
+        p.thread = self.FilFactice()
+        p._last = {}
+        self._messages()
+        lances = []
+        p._start(lambda c: lances.append(1), "NEB", {}, ["C"], [[0.0, 0.0, 0.0]], [], "")
+        self.assertEqual(lances, [])
+
+
+class LaFenetreNebMontreCeQuiSePasse(BasePanneau):
+    """« déjà faire que la fenêtre prenne tout l'écran et ajouter un petit endroit où mettre les log »."""
+
+    def test_la_fenetre_prend_l_ecran_utile(self):
+        from PySide6.QtGui import QGuiApplication
+        from lilian.ui.neb_window import FenetreNEB
+        f = FenetreNEB(lambda: None)
+        self.addCleanup(f.deleteLater)
+        dispo = QGuiApplication.primaryScreen().availableGeometry()
+        self.assertGreaterEqual(f.width(), int(dispo.width() * 0.95),
+                                "la fenêtre laisse de la place perdue en largeur")
+        self.assertGreaterEqual(f.height(), int(dispo.height() * 0.95))
+
+    def test_la_fenetre_a_un_journal(self):
+        """Un calcul qui dure sans donner signe de vie ne se distingue pas d'un calcul mort."""
+        p = self.panneau()
+        self.assertTrue(hasattr(p, "journal"))
+        p.dire("première ligne")
+        p.dire("deuxième ligne")
+        self.assertIn("deuxième ligne", p.journal.toPlainText())
+
+    def test_le_journal_se_vide_a_chaque_lancement(self):
+        p = self.panneau()
+        p.dire("vieux message")
+        p.vider_journal()
+        self.assertEqual(p.journal.toPlainText().strip(), "")
+
+    def test_le_panneau_de_calcul_alimente_ce_journal(self):
+        from lilian.ui.calc_panel import CalcPanel
+        from lilian.ui.neb_window import FenetreNEB
+        p = CalcPanel(lambda: None, lambda: None, lambda: None)
+        self.addCleanup(p.deleteLater)
+        f = FenetreNEB(lambda: None)
+        self.addCleanup(f.deleteLater)
+        p._neb_fen = f
+        f.show()
+        for _ in range(3):
+            self.app.processEvents()
+        p._append_log("image 3/12")
+        self.assertIn("image 3/12", f.panneau.journal.toPlainText(),
+                      "la fenêtre masque la principale : sans relais, on ne voit rien")
+
+
+class LesCalculsDuMatMethSontNumerotes(unittest.TestCase):
+    """« quand y'en a plusieurs ça mettre pour calcul 1, calcul 2 etc »."""
+
+    def resultat(self, kind="dft", **params):
+        return {"kind": kind, "params": params, "summary": {},
+                "engine": "pyscf", "level": "B3LYP/def2-SVP"}
+
+    def titres(self, resultats):
+        from lilian import methods
+        return [l for l in methods.generate(resultats).splitlines()
+                if l[:1].isupper() and "." in l[:60] and not l.startswith(("[", "MATERIALS", "REFER"))]
+
+    def test_un_calcul_seul_garde_son_titre_nu(self):
+        """Le numéro n'apparaît que là où il sert."""
+        t = self.titres([self.resultat(task="opt")])
+        self.assertTrue([x for x in t if x.startswith("Quantum-chemical calculations.")])
+        self.assertFalse([x for x in t if "calculation 1" in x])
+
+    def test_plusieurs_calculs_du_meme_type_sont_numerotes(self):
+        """LE DÉFAUT : trois paragraphes ouvraient tous sur le même titre, sans rien pour les distinguer."""
+        t = self.titres([self.resultat(task="opt"), self.resultat(task="freq"),
+                         self.resultat(task="sp")])
+        for n in (1, 2, 3):
+            self.assertTrue([x for x in t if "calculation %d of 3" % n in x],
+                            "le calcul %d n'est pas numéroté" % n)
+
+    def test_chaque_type_a_sa_propre_numerotation(self):
+        t = self.titres([self.resultat(task="opt"), self.resultat(task="freq"),
+                         self.resultat(kind="md", production_ns=1.0)])
+        self.assertTrue([x for x in t if x.startswith("Molecular dynamics.")],
+                        "une dynamique seule ne doit pas être numérotée")
+        self.assertTrue([x for x in t if "calculation 2 of 2" in x])
