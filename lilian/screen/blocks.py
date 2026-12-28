@@ -48,6 +48,13 @@ class Metric:
     default_min: Optional[float] = None
     default_max: Optional[float] = None
     integer: bool = False
+    #: COMMENT CETTE GRANDEUR EST CALCULÉE, en une ou deux phrases, avec la source quand il y en a.
+    #
+    # Un nom de colonne ne dit pas d'où sort le nombre. « Franchit probablement la barrière
+    # hémato-encéphalique » est une case à cocher : derrière, c'est un seuil sur quatre
+    # descripteurs, et qui l'ignore croit lire une prédiction. La règle est écrite ici, et un
+    # petit « ? » la montre à côté de la grandeur.
+    help: str = ""
 
 
 @dataclass
@@ -71,7 +78,12 @@ class BlockDef:
     cost: str
     metrics: List[Metric] = field(default_factory=list)
     params: List[Param] = field(default_factory=list)
-    label_en: str = ""             # nom anglais, employé par le « Materials and Methods »
+    label_en: str = ""
+    #: Nom d'un schéma à dessiner au-dessus de l'explication ; vide s'il n'y en a pas.
+    #
+    # Certaines briques se comprennent en une image et mal en un paragraphe : un découpage de
+    # l'espace en petits cubes se décrit péniblement et se voit d'un coup d'œil.
+    illustration: str = ""             # nom anglais, employé par le « Materials and Methods »
     short: str = ""                # nom court écrit sur la brique
     purpose: str = ""              # à quoi ça sert, en deux ou trois mots, écrit sous le nom
     needs: Tuple[str, ...] = ()    # composants nécessaires (clés de manager.status())
@@ -313,8 +325,10 @@ BLOCKS: List[BlockDef] = [
              "tabulés par famille chimique — un acide carboxylique, une amine aliphatique, un imidazole — et non "
              "calculés : la question posée est binaire (à ce pH, ce groupe est-il chargé ?) et la réponse ne change "
              "pas dans l'incertitude, sauf tout près du pKa, où la molécule est signalée plutôt que tranchée.",
-        metrics=[Metric("charge_ph", "Charge nette au pH", "", None, None, integer=True),
-                 Metric("n_tautomeres", "Tautomères dénombrés", "", None, None, integer=True)],
+        metrics=[Metric("charge_ph", "Charge nette au pH", "", None, None, integer=True,
+                        help="Somme des charges formelles après application des règles de pKa par famille. Un acide carboxylique donne −1 au-dessus de pH 4,2 ; une amine aliphatique +1 au-dessous de pH 10."),
+                 Metric("n_tautomeres", "Tautomères dénombrés", "", None, None, integer=True,
+                        help="Nombre de formes tautomères dénombrées par RDKit. La forme retenue est le tautomère canonique ; ce compte dit seulement combien d'autres existent — plus il est élevé, plus le choix de la forme compte pour le docking.")],
         params=[Param("ph", "pH", "float", 7.4, minimum=0.0, maximum=14.0),
                 Param("tautomere", "Prendre aussi le tautomère canonique", "bool", True),
                 Param("remplacer", "Utiliser cette forme pour la suite de la chaîne", "bool", True,
@@ -330,21 +344,41 @@ BLOCKS: List[BlockDef] = [
              "<b>Ce ne sont pas des prédictions au sens des modèles appris.</b> Une règle dit pourquoi elle écarte ; "
              "un modèle entraîné sur une autre chimie que la vôtre se trompe sans le dire. Coche « filtrer » sur une "
              "grandeur pour en faire une condition.",
-        metrics=[Metric("qed", "QED (attrait pharmaceutique, 0–1)", "", 0.3, None),
-                 Metric("logs_esol", "log S estimé (ESOL)", "log mol/L", -6.0, None),
-                 Metric("logd_ph", "logD au pH", "", None, None),
-                 Metric("fsp3", "Fraction de carbones sp³", "", None, None),
-                 Metric("molar_refractivity", "Réfractivité molaire", "", None, None),
-                 Metric("stereocentres", "Centres stéréogènes", "", None, None, integer=True),
-                 Metric("lipinski_violations", "Violations de Lipinski", "", None, 1.0, integer=True),
-                 Metric("veber_violations", "Violations de Veber", "", None, 1.0, integer=True),
-                 Metric("ghose_violations", "Violations de Ghose", "", None, None, integer=True),
-                 Metric("egan_violations", "Violations d'Egan", "", None, None, integer=True),
-                 Metric("muegge_violations", "Violations de Muegge", "", None, None, integer=True),
-                 Metric("ro3_violations", "Violations de la règle de trois", "", None, None, integer=True),
-                 Metric("leadlike_violations", "Violations de « lead-likeness »", "", None, None, integer=True),
-                 Metric("bbb_likely", "Franchit probablement la barrière hémato-encéphalique", "", None, None, integer=True),
-                 Metric("alertes_total", "Alertes structurales", "", None, None, integer=True)],
+        metrics=[Metric("qed", "QED (attrait pharmaceutique, 0–1)", "", 0.3, None,
+                        help="Score QED de Bickerton (2012) : combine huit descripteurs — masse, logP, polarité, donneurs, accepteurs, cycles aromatiques, rotables, alertes — en une note de 0 à 1 par une moyenne géométrique de fonctions de désirabilité ajustées sur des médicaments commercialisés. Une note élevée dit « ressemble à un médicament oral », pas « sera actif »."),
+                 Metric("logs_esol", "log S estimé (ESOL)", "log mol/L", -6.0, None,
+                        help="Équation ESOL de Delaney (2004), une régression publiée sur 2 874 composés : logS = 0,16 − 0,63·clogP − 0,0062·MW + 0,066·rotables − 0,74·(fraction d'atomes aromatiques). Quatre descripteurs, pas de modèle appris : estimation grossière, reproductible et vérifiable ""ligne à ligne."),
+                 Metric("logd_ph", "logD au pH", "", None, None,
+                        help="logP corrigé de la charge nette au pH : une unité de log retirée par charge. C'est la correction la plus simple qui soit, et elle ne prétend à rien de plus — elle évite seulement de présenter le logP d'une forme neutre pour une molécule qui est ionisée au pH du test. Exige la brique « Protonation » en amont pour connaître la charge."),
+                 Metric("fsp3", "Fraction de carbones sp³", "", None, None,
+                        help="Proportion de carbones hybridés sp³ parmi tous les carbones "
+                             "(RDKit). Mesure le caractère « tridimensionnel » d'une molécule : "
+                             "une valeur basse signale un composé plat, souvent moins soluble "
+                             "et plus promiscue."),
+                 Metric("molar_refractivity", "Réfractivité molaire", "", None, None,
+                        help="Réfractivité molaire de Crippen et Wildman (1999), somme de contributions atomiques. Approche le volume polarisable ; elle figure dans le filtre de Ghose, borné à 40–130."),
+                 Metric("stereocentres", "Centres stéréogènes", "", None, None, integer=True,
+                        help="Centres chiraux comptés par RDKit, attribués ou non. Un composé "
+                             "à plusieurs centres non attribués demandera une séparation ou une "
+                             "synthèse stéréosélective : c'est un coût réel, pas une propriété."),
+                 Metric("lipinski_violations", "Violations de Lipinski", "", None, 1.0, integer=True,
+                        help="Règle de cinq (Lipinski, 1997) : MW ≤ 500, logP ≤ 5, donneurs ≤ 5, accepteurs ≤ 10. On compte les conditions enfreintes plutôt que de trancher, parce qu'une violation est tolérée en pratique et que la règle décrit l'absorption orale, pas l'activité."),
+                 Metric("veber_violations", "Violations de Veber", "", None, 1.0, integer=True,
+                        help="Veber (2002) : rotables ≤ 10 et TPSA ≤ 140 Å². Deux descripteurs liés à la biodisponibilité orale chez le rat, mesurée sur 1 100 composés."),
+                 Metric("ghose_violations", "Violations de Ghose", "", None, None, integer=True,
+                        help="Ghose (1999) : 160 ≤ MW ≤ 480, −0,4 ≤ logP ≤ 5,6, 20 ≤ atomes lourds ≤ 70, 40 ≤ réfractivité ≤ 130. Un intervalle, et non un plafond : trop petit compte aussi."),
+                 Metric("egan_violations", "Violations d'Egan", "", None, None, integer=True,
+                        help="Egan (2000) : TPSA ≤ 131,6 Å² et −1 ≤ logP ≤ 5,88, deux bornes tirées d'un modèle de l'absorption intestinale passive."),
+                 Metric("muegge_violations", "Violations de Muegge", "", None, None, integer=True,
+                        help="Muegge (2001), sept conditions : 200 ≤ MW ≤ 600, −2 ≤ logP ≤ 5, TPSA ≤ 150 Å², cycles ≤ 7, donneurs ≤ 5, accepteurs ≤ 10, rotables ≤ 15."),
+                 Metric("ro3_violations", "Violations de la règle de trois", "", None, None, integer=True,
+                        help="Règle de trois (Congreve, 2003), pour les FRAGMENTS : MW ≤ 300, logP ≤ 3, donneurs ≤ 3, accepteurs ≤ 3, rotables ≤ 3. Sans objet si tu cribles des composés entiers."),
+                 Metric("leadlike_violations", "Violations de « lead-likeness »", "", None, None, integer=True,
+                        help="Tête de série : 250 ≤ MW ≤ 350, logP ≤ 3,5, rotables ≤ 7. Plus serré que Lipinski, à dessein : un composé optimisé grossit, donc on part plus petit."),
+                 Metric("bbb_likely", "Franchit probablement la barrière hémato-encéphalique", "", None, None, integer=True,
+                        help="CE N'EST PAS UNE PRÉDICTION, c'est un seuil sur quatre descripteurs : TPSA ≤ 90 Å², MW ≤ 450, donneurs ≤ 3 et 1 ≤ logP ≤ 4. Ces bornes viennent des intervalles observés chez les médicaments du système nerveux central (Egan, Lanevskij et les travaux sur le CNS MPO). Elles décrivent une tendance de population : une molécule qui les respecte n'entrera pas forcément dans le cerveau, et le transport actif — notamment l'efflux par la P-glycoprotéine, que AUCUN de ces quatre nombres ne voit — suffit à exclure un composé par ailleurs conforme."),
+                 Metric("alertes_total", "Alertes structurales", "", None, None, integer=True,
+                        help="Nombre de motifs reconnus par les catalogues choisis : BRENK (fonctions indésirables en tête de série), NIH (motifs réactifs ou perturbateurs de dosage), PAINS (Baell et Holloway, 2010 — composés qui ressortent actifs dans des essais sans rapport). Une alerte est un signalement à vérifier, pas une condamnation.")],
         params=[Param("ph", "pH pour le logD", "float", 7.4, minimum=0.0, maximum=14.0),
                 Param("alertes", "Catalogues d'alertes", "choice", "BRENK+NIH+PAINS",
                       choices=("BRENK+NIH+PAINS", "BRENK", "NIH", "PAINS", "aucun"))]),
@@ -357,7 +391,8 @@ BLOCKS: List[BlockDef] = [
              "La valeur gardée est la <b>plus forte</b> similarité, et la référence qui la porte est notée. "
              "Sert dans les deux sens : garder ce qui ressemble à un composé actif connu (borne minimale), ou au "
              "contraire écarter les analogues trop proches de ce qu'on a déjà (borne maximale).",
-        metrics=[Metric("tanimoto_max", "Similarité maximale", "", None, None)],
+        metrics=[Metric("tanimoto_max", "Similarité maximale", "", None, None,
+                        help="Plus forte similarité de Tanimoto aux références, sur empreinte circulaire de Morgan (rayon et taille réglables). 1 signifie empreintes identiques — pas forcément molécules identiques, deux structures pouvant partager tous leurs environnements.")],
         params=[Param("references", "Références (SMILES séparés par « ; »)", "text", "",
                       help="chaque référence peut être écrite « nom=SMILES » pour être nommée dans le résultat"),
                 Param("fichier", "…ou fichier CSV de références (ID, SMILES)", "text", ""),
@@ -368,17 +403,30 @@ BLOCKS: List[BlockDef] = [
         short="Diversité", purpose="répartit dans l'espace chimique", label="Tri par diversité physico-chimique",
         label_en="physicochemical diversity binning", difficulty=1, filters=False, unique=True,
         cost="instantané — le tri porte sur le lot entier, pas molécule par molécule",
-        help="Découpe l'espace (masse molaire, logP, TPSA) en cases et ne garde qu'un petit nombre de molécules "
-             "par case. <b>Pourquoi :</b> garder « les mille meilleures » d'un criblage donne mille analogues du "
-             "même squelette — le score récompense une famille, et la liste n'explore rien. "
-             "Les bornes sont fixes et réglables, et le bouton « Combien en reste-t-il ? » affiche en même temps "
-             "les repères de ta chimiothèque (minimum, quartiles, maximum) pour que tu saches où les poser.",
+        help="Chaque molécule a trois nombres : sa masse molaire, son logP et sa TPSA. Ces trois nombres la "
+             "placent en un point d'un espace à trois dimensions — c'est le cube du schéma. On découpe ce cube "
+             "en petits cubes réguliers, et <b>on ne garde qu'un petit nombre de molécules par petit cube</b> : "
+             "les autres sont écartées, si serrées soient-elles autour d'un bon score.<br><br>"
+             "<b>Pourquoi.</b> Garder « les mille meilleures » d'un criblage donne mille analogues du même "
+             "squelette : le score récompense une famille, et la liste finale n'explore rien. Sur le schéma, "
+             "cela revient à prendre tous les points d'un seul petit cube en laissant les autres vides. Le tri "
+             "force la variété là où elle compte — ce qu'on peut formuler, doser et faire entrer dans une "
+             "cellule.<br><br>"
+             "<b>Tu règles la largeur d'un petit cube</b>, pas ses bornes : « 50 g/mol », « 0,5 unité de logP », "
+             "« 10 Å² ». Une largeur se dit en une fois, se comprend sans tableau, et découpe n'importe quelle "
+             "chimiothèque de la même façon — là où une liste de bornes posée sur des fragments n'a plus de sens "
+             "sur des composés entiers. Le bouton « Combien en reste-t-il ? » montre en même temps les repères de "
+             "ton lot (minimum, quartiles, maximum) pour choisir ces largeurs en connaissance de cause.",
+        illustration="cube_diversite",
         metrics=[Metric("case_mw", "Case de masse molaire", "", None, None, integer=True),
                  Metric("case_logp", "Case de logP", "", None, None, integer=True),
                  Metric("case_tpsa", "Case de TPSA", "", None, None, integer=True)],
-        params=[Param("bornes_mw", "Bornes de masse molaire (Å séparées par « ; »)", "text", "150;250;350;450;550"),
-                Param("bornes_logp", "Bornes de logP", "text", "-1;1;2;3;5"),
-                Param("bornes_tpsa", "Bornes de TPSA (Å²)", "text", "20;60;90;140"),
+        params=[Param("largeur_mw", "Largeur d'une case en masse molaire (g/mol)", "float", 50.0,
+                      minimum=1.0, maximum=1000.0),
+                Param("largeur_logp", "Largeur d'une case en logP", "float", 0.5,
+                      minimum=0.05, maximum=10.0),
+                Param("largeur_tpsa", "Largeur d'une case en TPSA (Å²)", "float", 10.0,
+                      minimum=1.0, maximum=300.0),
                 Param("par_case", "Molécules gardées par case", "int", 5, minimum=1, maximum=10_000),
                 Param("column", "Choisir les meilleures d'après", "column", "",
                       help="laissé vide, le choix dans une case est tiré au sort avec une graine fixe, "
@@ -395,7 +443,8 @@ BLOCKS: List[BlockDef] = [
              "Les contraintes sont vérifiées sur un <b>même</b> conformère : exiger deux distances mesurées sur "
              "deux formes différentes n'aurait aucun sens, puisque la molécule ne peut pas adopter les deux à la "
              "fois. Une molécule passe dès qu'un conformère satisfait tout.",
-        metrics=[Metric("pharmacophore_ok", "Satisfait le pharmacophore", "", 1.0, None, integer=True)],
+        metrics=[Metric("pharmacophore_ok", "Satisfait le pharmacophore", "", 1.0, None, integer=True,
+                        help="1 si AU MOINS UN conformère satisfait TOUTES les contraintes de distance à la fois. Les conformères sont engendrés par ETKDGv3 avec la graine indiquée, donc le résultat est reproductible ; en demander davantage rend le filtre plus permissif, pas plus juste.")],
         params=[Param("contraintes", "Contraintes (A-B:dmin-dmax, séparées par « ; »)", "text",
                       "Aromatic-Acceptor:4.0-7.0",
                       help="familles : Aromatic, Donor, Acceptor, Hydrophobe, PosIonizable, NegIonizable"),

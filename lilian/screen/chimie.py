@@ -371,9 +371,29 @@ def case_de(valeur: Optional[float], bornes: Sequence[float]) -> int:
     return n
 
 
+def case_par_largeur(valeur: Optional[float], largeur: float, origine: float = 0.0) -> int:
+    """Rang de la case quand les cases ont toutes la MÊME largeur ; -1 si la valeur manque.
+
+    POURQUOI UNE LARGEUR PLUTÔT QU'UNE LISTE DE BORNES. Une liste demande de choisir chaque coupure
+    à la main, donc de connaître déjà la chimiothèque, et elle ne se transpose pas : les bornes
+    posées sur un lot de fragments n'ont plus de sens sur un lot de composés entiers. Une largeur —
+    « 50 g/mol », « 0,5 unité de logP », « 10 Å² » — se dit en une fois, se comprend sans tableau,
+    et découpe n'importe quel lot de la même façon. C'est aussi la seule forme qui se dessine : les
+    cases sont alors des cubes réguliers, et l'image du cube découpé dit exactement ce que fait
+    l'algorithme.
+    """
+    if valeur is None:
+        return -1
+    import math
+    if float(largeur) <= 0:
+        return 0
+    return int(math.floor((float(valeur) - float(origine)) / float(largeur)))
+
+
 def repartir_en_cases(lignes: Sequence[Dict], bornes: Dict[str, Sequence[float]],
                       par_case: int = 5, colonne: str = "", meilleur_grand: bool = False,
-                      graine: int = 2026) -> Tuple[List[int], Dict]:
+                      graine: int = 2026,
+                      largeurs: Optional[Dict[str, float]] = None) -> Tuple[List[int], Dict]:
     """Garde au plus `par_case` molécules par case de l'espace (MW, logP, TPSA).
 
     Rend les indices gardés et un compte rendu des cases. Le choix à l'intérieur d'une case suit
@@ -388,8 +408,15 @@ def repartir_en_cases(lignes: Sequence[Dict], bornes: Dict[str, Sequence[float]]
     import random
     cases: Dict[Tuple[int, int, int], List[int]] = {}
     sans = []
+
+    def rang(r, k):
+        """Par largeur si une largeur est donnée pour cette grandeur, par bornes sinon."""
+        if largeurs and largeurs.get(k):
+            return case_par_largeur(r.get(k), float(largeurs[k]))
+        return case_de(r.get(k), bornes.get(k, ()))
+
     for i, r in enumerate(lignes):
-        cle = tuple(case_de(r.get(k), bornes.get(k, ())) for k in ("mw", "logp", "tpsa"))
+        cle = tuple(rang(r, k) for k in ("mw", "logp", "tpsa"))
         if -1 in cle:
             sans.append(i)
             continue

@@ -321,6 +321,120 @@ INSPIRED: List[Tuple[str, str]] = [
 # ----------------------------------------------------------------------------- journal des versions
 CHANGELOG: List[Release] = [
     Release(
+        "0.75.2", "2026-12-28",
+        "Les trois axes du schéma de diversité sont portés par les arêtes du cube",
+        changed=[
+            "<b>Le repère n'est plus posé à côté du cube : il EST le cube.</b> Chaque flèche "
+            "surligne une arête, et les trois partent du coin le plus proche du lecteur, en bas à "
+            "droite. Un repère séparé donnait bien les trois directions, mais laissait au lecteur "
+            "le soin de les reporter sur le dessin — il devait vérifier lui-même que la flèche "
+            "« MW » était parallèle à l'arête qu'il regardait. Porté par les arêtes, il ne peut "
+            "plus désigner autre chose que ce qui est dessiné, et l'on voit du même coup que le "
+            "découpage se fait le long de ces trois directions-là et pas d'autres.",
+            "<b>Chaque flèche ne mesure qu'une case.</b> Repassée sur toute la longueur de son "
+            "arête, elle devenait le trait le plus lourd du dessin : on voyait trois barres avant "
+            "de voir le cube, et les points se lisaient par-dessus un cadre criard. Une flèche "
+            "d'une case donne la direction et le sens aussi bien — et elle dit en plus ce qu'est "
+            "une case, puisqu'elle en mesure exactement une.",
+            "<b>Le cube est retourné : MW croît vers la gauche.</b> Ce n'est pas un détail de "
+            "présentation mais la condition du reste : pour que le coin (0, 0, 0) — le zéro des "
+            "trois grandeurs — tombe en bas à droite, la masse molaire doit croître vers la "
+            "gauche. Le laisser croître vers la droite aurait placé l'origine des flèches sur un "
+            "coin où deux grandeurs sur trois DÉCROISSENT, c'est-à-dire un repère faux.",
+            "<b>La face latérale vue et le sommet caché ont changé de côté avec le "
+            "retournement.</b> Sans cela, la face qu'on a sous les yeux aurait été tracée en "
+            "pointillé — comme si on la regardait à travers le cube — et les tirets auraient "
+            "désigné un sommet situé devant.",
+        ],
+    ),
+    Release(
+        "0.75.1", "2026-12-28",
+        "Le schéma du tri par diversité montre l'intérieur du cube, et porte un vrai repère",
+        fixed=[
+            "<b>Le cube du tri par diversité ne montrait que ses faces visibles.</b> On y lisait "
+            "seize carrés et l'on pouvait croire à un découpage en deux dimensions, alors que les "
+            "cases sont des volumes et qu'une molécule peut tomber au milieu du cube, loin de "
+            "toute face. Les plans intérieurs et les arêtes cachées sont maintenant tracés en "
+            "pointillé, selon la convention du dessin technique.",
+            "<b>Les grandeurs étaient simplement posées le long des arêtes.</b> Un nom le long "
+            "d'une arête dit quelle grandeur y varie, mais pas dans quel sens, ni que les trois "
+            "sont indépendantes. Un repère à trois flèches, au coin avant bas-droit, le dit d'un "
+            "coup — et ses directions sont celles du cube, projetées et non devinées.",
+            "<b>L'explication d'une brique ne pouvait pas défiler.</b> Le texte et son schéma "
+            "étaient posés hors de la zone défilante de la fenêtre de réglages : ils gardaient "
+            "leur hauteur quoi qu'il arrive, si bien que sur un écran modeste la fin de "
+            "l'explication était coupée sans aucun moyen de l'atteindre, et que les réglages se "
+            "retrouvaient écrasés dans ce qui restait.",
+            "<b>Le cube sortait du cadre par le haut.</b> Sa taille était calculée comme s'il "
+            "occupait un carré, alors que la fuyante ajoute de la hauteur et de la largeur : "
+            "l'arête supérieure arrière se retrouvait au-dessus du dessin, coupée net. La place du "
+            "repère et de la légende est désormais prise d'abord, et le cube occupe le reste.",
+        ],
+    ),
+    Release(
+        "0.75.0", "2026-12-28",
+        "La cause des traductions qui revenaient, le rapport MD qui ressortait l'analyse d'une "
+        "version antérieure, et la bande élastique qui finissait sans rien montrer",
+        fixed=[
+            "<b>Pourquoi le français revenait à chaque version.</b> Le détecteur qui mesure les "
+            "textes non traduits ne regardait que les <i>setters</i> — setText, setToolTip. Or la "
+            "moitié des textes d'une interface Qt n'est jamais passée à un setter : elle est "
+            "donnée au CONSTRUCTEUR du widget. Ces chaînes-là n'ont donc jamais été signalées, et "
+            "l'on corrigeait consciencieusement ce que la mesure montrait pendant qu'une page "
+            "entière restait invisible. Le détecteur voit maintenant les constructeurs, et "
+            "reconnaît aussi un texte français à ses guillemets ou à un seul accent, sans liste de "
+            "mots. Vingt-sept textes ont été trouvés et traduits.",
+            "<b>Un libellé traduit glissé dans une phrase traduite restait français.</b> Le titre "
+            "de la fenêtre de réglages d'une brique était assemblé AVANT traduction, et les "
+            "libellés des grandeurs étaient collés à leur unité avant d'être cherchés dans la "
+            "table. « Tri par diversité physico-chimique », « log S estimé (ESOL) » : la table les "
+            "contenait, la chaîne assemblée n'y était pas.",
+            "<b>Le rapport de dynamique ressortait l'analyse d'un passage antérieur.</b> L'analyse "
+            "de trajectoire ne tourne que dans l'étape « production » ou « analyse ». Relancer le "
+            "seul MM-GBSA ressert donc celle du premier passage, telle quelle et sans rien dire : "
+            "produite par une version antérieure, elle affiche des résultats corrigés depuis, et "
+            "l'on croit de bonne foi que la correction n'a rien changé. L'analyse porte maintenant "
+            "la version qui l'a produite, et elle est refaite quand cette version n'est pas celle "
+            "du jour.",
+            "<b>Un échec d'analyse partait en silence.</b> Une seule ligne fautive suffisait à "
+            "faire disparaître l'écart du ligand, les contacts ET les liaisons hydrogène d'un "
+            "coup, en ne laissant qu'une chaîne dans un champ que personne ne regarde. L'échec "
+            "s'écrit désormais dans le journal, avec sa trace.",
+            "<b>La bande élastique finissait sans rien montrer.</b> Son éditeur occupe tout "
+            "l'écran : le graphe s'ouvrait DERRIÈRE lui. La fenêtre se referme maintenant quand le "
+            "chemin est obtenu, après l'avoir dit dans son propre journal.",
+            "<b>Les accents du journal étaient perdus dans la console.</b> La sortie d'un "
+            "programme Windows sans console prend l'encodage de la machine, pas UTF-8 : "
+            "« gradients calculés » y devenait « gradients calcul?s ». Ce n'est pas qu'une "
+            "question d'allure — la traduction anglaise retrouve un message à son gabarit "
+            "français, et un gabarit dont une lettre a été remplacée ne correspond plus à rien.",
+            "<b>Les journaux reprenaient la main sur le lecteur.</b> La vue était ramenée en bas à "
+            "chaque ligne : remonter pour relire pendant qu'un calcul tourne était impossible, le "
+            "geste étant annulé par la ligne suivante. On ne descend plus que si le lecteur était "
+            "déjà en bas.",
+        ],
+        added=[
+            "<b>La bande élastique dit où elle en est</b> : part du travail faite et temps restant "
+            "au plus — une bande s'arrête dès qu'elle a convergé, le temps annoncé est donc celui "
+            "du pire cas, et c'est dit. À la fin, la première image s'affiche et un bouton mène "
+            "directement au sommet du chemin, la géométrie du col.",
+            "<b>Le tri par diversité se règle en largeur de case</b> — 50 g/mol, 0,5 unité de "
+            "logP, 10 Å² — et non plus en liste de bornes. Une largeur se dit en une fois et "
+            "découpe n'importe quelle chimiothèque de la même façon, là où des bornes posées sur "
+            "des fragments n'ont plus de sens sur des composés entiers. Un schéma montre le cube "
+            "découpé en seize petits cubes, les molécules gardées et celles qu'une case pleine "
+            "écarte.",
+            "<b>Chaque grandeur ADMET explique comment elle est obtenue</b>, par un « ? » à côté "
+            "d'elle. « Franchit probablement la barrière hémato-encéphalique » n'est pas une "
+            "prédiction : c'est un seuil sur quatre descripteurs, et l'explication dit lesquels, "
+            "d'où ils viennent, et ce qu'ils ne voient pas — l'efflux par la P-glycoprotéine, "
+            "notamment.",
+            "<b>Le scan propose GFN2-xTB</b>, et les cinq briques de criblage sont éprouvées sur "
+            "un lot volontairement difficile : sel, zwitterion, macrocycle, atome isolé, SMILES "
+            "illisible, ligne vide.",
+        ],
+    ),
+    Release(
         "0.74.0", "2026-12-28",
         "Cinq briques de criblage, un bouton qui dit combien il reste, et le refus muet qui faisait "
         "passer les boutons pour cassés",

@@ -247,7 +247,14 @@ def build_job(s: MdSettings) -> Dict:
     if not d.get("seed"):
         d["seed"] = random.randint(1, 2_000_000_000)
     d["report_interval"] = default_report_interval(s)
-    return {"settings": d, "version": 1}
+    # LA VERSION DU LOGICIEL PART AVEC LE TRAVAIL.
+    #
+    # Le programme de calcul tourne dans un autre Python et ne peut pas importer « lilian ». Sans
+    # cette ligne, il ne peut pas estampiller ce qu'il produit, et un résultat gardé d'un passage
+    # antérieur devient indiscernable d'un résultat du jour — ce qui a rendu invisibles plusieurs
+    # corrections successives de l'analyse de trajectoire.
+    from lilian import __version__ as _v
+    return {"settings": d, "version": 1, "lilian_version": str(_v)}
 
 
 def run(workdir: Path, job: Dict, log: Callable[[str], None], cancel: Optional[Callable[[], bool]] = None,

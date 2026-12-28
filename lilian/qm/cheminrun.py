@@ -286,12 +286,49 @@ def moteur(molecule, dossier):
             if self.appels > 1:
                 shutil.rmtree(self.dossier / ("grad_%05d" % (self.appels - 1)), ignore_errors=True)
             if self.appels % 10 == 0:
-                log("  %d gradients calculés" % self.appels)
+                log(self._avancement())
             return {"energy": float(e), "gradient": np.asarray(g, float)}
+
+        def _avancement(self):
+            """« 890 gradients — 32 % — au plus 2 min 10 s ». Sans cela, on ne sait rien.
+
+            UN CALCUL QUI DURE DOIT DIRE OÙ IL EN EST. La bande n'affichait qu'un compte de
+            gradients : ce nombre ne dit ni la part du travail faite, ni le temps qui reste, et
+            l'on ne peut donc pas décider d'attendre ou d'arrêter — ce qui est précisément la
+            seule décision qu'on ait à prendre pendant un calcul.
+
+            LE RESTE EST UN MAJORANT, ET C'EST DIT. Une bande s'arrête dès qu'elle a convergé,
+            souvent bien avant le nombre de cycles autorisé : le temps annoncé est celui du pire
+            cas. Annoncer une durée ferme serait mentir dans l'autre sens, et bien plus souvent.
+            """
+            import time
+            base = "  %d gradients calculés" % self.appels
+            budget = int(getattr(self, "budget", 0) or 0)
+            debut = float(getattr(self, "depart", 0.0) or 0.0)
+            if budget <= 0 or self.appels <= 0:
+                return base
+            part = min(1.0, self.appels / float(budget))
+            morceaux = [base, "%d %%" % int(round(100.0 * part))]
+            if debut > 0:
+                passe = time.time() - debut
+                reste = passe * (budget - self.appels) / float(self.appels)
+                if reste >= 1.0:
+                    morceaux.append("au plus %s" % _duree(reste))
+            return " — ".join(morceaux)
 
         def copy_scratch(self, src, dest):
             return
     return _Moteur(molecule)
+
+
+def _duree(secondes: float) -> str:
+    """Une durée lisible : secondes en dessous d'une minute, puis minutes et secondes."""
+    s = int(round(float(secondes)))
+    if s < 60:
+        return "%d s" % s
+    if s < 3600:
+        return "%d min %02d s" % (s // 60, s % 60)
+    return "%d h %02d min" % (s // 3600, (s % 3600) // 60)
 
 
 def optimiser(mol, mot, dossier, params_dict):
@@ -365,6 +402,14 @@ def tache_neb():
     log("Bande élastique%s : %d images, %d cycles au plus — chaque cycle coûte %d gradients"
         % (" avec image grimpante" if grimpante else "", len(images),
            int(JOB.get("maxcyc", 100)), len(images)))
+    # LE MOTEUR APPREND CE QU'IL LUI RESTE À FAIRE.
+    #
+    # Il compte ses appels mais ignore combien on lui en demandera : il ne peut donc annoncer ni
+    # part faite ni temps restant. Le budget est connu ici, et lui seul : un cycle coûte un
+    # gradient par image, et l'on en autorise « maxcyc ».
+    import time as _time
+    mot.budget = int(JOB.get("maxcyc", 100)) * len(images)
+    mot.depart = _time.time()
     depart = ElasticBand(mol, mot, str(d), params, plain=int(getattr(params, "plain", 0)))
     # LA BANDE OPTIMISÉE EST CELLE QUE `OptimizeChain` REND, pas celle qu'on lui passe : elle
     # travaille sur des copies, et lire l'objet de départ revenait à lire l'interpolation linéaire.

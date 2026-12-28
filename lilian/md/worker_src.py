@@ -11,7 +11,14 @@ import json, math, os, sys, time, traceback
 import numpy as np
 
 job = json.load(open("job.json"))
+import traceback
 S = job["settings"]
+# LA VERSION DU LOGICIEL VOYAGE AVEC LES RÉGLAGES.
+#
+# Ce programme tourne dans un autre Python que l'interface et ne peut pas importer « lilian » : la
+# version doit donc lui être donnée. Elle sert à estampiller l'analyse, pour qu'un résultat gardé
+# d'un passage antérieur ne puisse pas se faire passer pour un résultat du jour.
+VERSION = str(job.get("lilian_version") or S.get("lilian_version") or "")
 res = {"ok": False, "task": S["task"]}
 
 
@@ -580,6 +587,16 @@ def lire_fenetres():
         return json.load(open("fenetres.json"))
     except Exception:
         return []
+
+
+def lire_rapport_cumule():
+    """Relit le rapport cumulé du dossier de travail ; dictionnaire vide s'il n'y en a pas."""
+    try:
+        with open("rapport_md.json", encoding="utf-8") as f:
+            d = json.load(f)
+            return d if isinstance(d, dict) else {}
+    except Exception:
+        return {}
 
 
 def marquer_etape(st):
@@ -1679,6 +1696,14 @@ def analyse_trajectory(tag, topology, contact_nm=0.4, hbond_occ=0.1, skip_ns=0.0
                 lig = np.asarray(lourds, dtype=int)
         out["ligand_resname"] = nom_lig
         out["ligand_atomes"] = int(len(lig))
+        # LA VERSION QUI A PRODUIT CETTE ANALYSE EST INSCRITE AVEC ELLE.
+        #
+        # Sans cette estampille, rien ne distingue un résultat calculé à l'instant d'un résultat
+        # gardé d'un passage antérieur, et une correction peut rester invisible indéfiniment.
+        # On lit la version par `globals()` : cette fonction est aussi chargée SEULE par les tests,
+        # sans le reste du programme, et un NameError y serait avalé par le `except` qui entoure
+        # tout le bloc — l'analyse rendrait alors un rapport vide sans que rien ne le signale.
+        out["analyse_version"] = globals().get("VERSION", "")
         log("Ligand retenu pour l'analyse : résidu %s, %d atomes."
             % (nom_lig or "aucun", len(lig)))
         # ---- SUR QUOI SUPERPOSER : le squelette s'il existe, sinon ce qui en tient lieu.
@@ -1783,7 +1808,21 @@ def analyse_trajectory(tag, topology, contact_nm=0.4, hbond_occ=0.1, skip_ns=0.0
             except Exception:
                 pass
     except Exception as e:
+        # UNE ANALYSE QUI ÉCHOUE LE DIT FORT, ET DIT OÙ.
+        #
+        # Ce `except` entoure tout le bloc du ligand. Une seule ligne fautive — une faute de frappe,
+        # un nom qui n'existe pas dans ce contexte — suffisait donc à faire disparaître l'écart du
+        # ligand, les contacts ET les liaisons hydrogène d'un seul coup, en ne laissant qu'une
+        # chaîne dans un champ que personne ne regarde. Le rapport paraissait simplement incomplet,
+        # et l'on cherchait la cause du côté de la chimie pendant qu'elle était dans le code.
         out["analysis_error"] = str(e)
+        # Import au point d'usage : cette fonction est aussi chargée SEULE par les tests, sans le
+        # préambule du programme, et un NameError ici ferait disparaître le message d'erreur
+        # lui-même — l'échec se cacherait derrière l'outil censé le montrer.
+        import traceback as _tb
+        out["analysis_traceback"] = _tb.format_exc()
+        log("ANALYSE DE TRAJECTOIRE INTERROMPUE : %s — l'écart du ligand, les contacts et les "
+            "liaisons hydrogène manqueront au rapport." % e)
     return out
 
 
@@ -2450,6 +2489,32 @@ try:
         else:
             progress(8, 10, "MM-GBSA sur la trajectoire…")
             report.update(mmgbsa(sim.topology, S))
+            # ---- L'ANALYSE EST REFAITE SI CELLE QUI EST EN MÉMOIRE N'EST PAS CELLE DE CETTE VERSION.
+            #
+            # Le rapport final assemble ce que CHAQUE étape a produit, en relisant « rapport_md.json ».
+            # Or l'analyse de trajectoire — écart du ligand, contacts, liaisons hydrogène — ne tourne
+            # que dans l'étape « production » ou dans l'étape « analyse ». Relancer le seul MM-GBSA
+            # ressert donc l'analyse du tout premier passage, telle quelle, SANS RIEN DIRE : si cette
+            # analyse-là a été produite par une version antérieure du logiciel, le rapport affiche des
+            # résultats corrigés depuis, et l'on croit de bonne foi que la correction n'a rien changé.
+            # C'est exactement ce qui s'est produit, trois fois de suite.
+            #
+            # Refaire l'analyse coûte quelques secondes de lecture de trajectoire, là où la dynamique
+            # qui l'a produite a coûté des heures. On ne garde donc un résultat en mémoire que s'il
+            # vient de la version en cours.
+            try:
+                ancien = lire_rapport_cumule()
+                faite_par = str(ancien.get("analyse_version") or "")
+                if faite_par != VERSION:
+                    if faite_par:
+                        log("Analyse de trajectoire refaite : celle qui était en mémoire datait de "
+                            "la version %s, le logiciel est en %s." % (faite_par, VERSION))
+                    else:
+                        log("Analyse de trajectoire refaite : la version qui l'a produite n'est "
+                            "pas connue.")
+                    report.update(analyser("production", sim.topology))
+            except Exception as exc:
+                log("analyse de la trajectoire impossible (%s)" % exc)
             res.update({"ok": True, "report": report, "stage": st})
         # UNE ÉTAPE RÉUSSIE SE MARQUE ICI, AU POINT DE SORTIE COMMUN.
         #
