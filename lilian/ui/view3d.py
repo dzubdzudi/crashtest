@@ -3,7 +3,7 @@
 Outils et icônes inspirés d'Avogadro 2 (Hanwell et al., J. Cheminform. 2012, 4, 17).
 """
 import math
-from typing import List
+from typing import List, Optional
 
 import numpy as np
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer
@@ -162,6 +162,7 @@ class View3D(QWidget):
         # RACCOURCIS CHIFFRÉS : changer d'outil sans quitter la molécule des yeux.
         from lilian.ui import raccourcis_outils
         raccourcis_outils.numeroter(self, [k for k, _ic, _tip in TOOLS], taille=21)
+        raccourcis_outils.lettres_elements(self, self._choisir_element)
         # LISTE DES ÉLÉMENTS : le tableau périodique passe EN BAS de la liste, après tous les éléments.
         # En bouton séparé il prenait une place que l'écran 3D n'a pas, et on finissait par ne plus voir le
         # choix d'élément lui-même.
@@ -1811,6 +1812,21 @@ class View3D(QWidget):
             self._interacting = False
             self.update()
 
+    def _choisir_element(self, symbole: str) -> None:
+        """Choisit l'élément du crayon depuis un raccourci clavier, et passe en dessin.
+
+        On aligne la liste déroulante sur la frappe, sinon elle afficherait encore l'élément
+        précédent alors que le crayon en pose un autre — l'écran dirait le contraire du geste.
+        """
+        i = self.el_combo.findText(symbole)
+        if i < 0:
+            return
+        self.el_combo.setCurrentIndex(i)
+        self.set_tool("draw")
+        bouton = (getattr(self, "tool_buttons", {}) or {}).get("draw")
+        if bouton is not None and bouton.isCheckable():
+            bouton.setChecked(True)
+
     def mousePressEvent(self, e):
         x, y = e.position().x(), e.position().y()
         self.setFocus()
@@ -2038,8 +2054,86 @@ class View3D(QWidget):
         else:
             self.fit_view()
 
+    #: Presse-papiers des structures, PARTAGÉ PAR TOUTES LES VUES 3D de l'application.
+    #
+    # Il est volontairement de classe et non d'instance : copier dans la fenêtre principale pour
+    # coller dans un volet NEB est précisément l'usage qu'on en attend. Une molécule du presse-
+    # papiers est une copie profonde, donc modifier l'original après la copie ne la change pas —
+    # sans quoi coller deux fois donnerait deux fois la même structure, liée à la première.
+    presse_papiers: Optional[Molecule] = None
+
+    def copier_selection(self) -> int:
+        """Met la sélection (ou toute la molécule, si rien n'est sélectionné) au presse-papiers.
+
+        Rend le nombre d'atomes copiés, 0 s'il n'y avait rien à prendre.
+        """
+        import copy
+        if self.mol is None or not self.mol.atoms:
+            return 0
+        indices = sorted(self.selected) if self.selected else list(range(len(self.mol.atoms)))
+        if not indices:
+            return 0
+        morceau = Molecule()
+        rang = {}
+        for nouveau, i in enumerate(indices):
+            a = self.mol.atoms[i]
+            morceau.atoms.append(copy.deepcopy(a))
+            rang[i] = nouveau
+        # Les liaisons INTERNES au morceau suivent ; celles qui sortaient de la sélection n'ont
+        # plus de second atome et seraient des liaisons vers le vide.
+        for b in self.mol.bonds:
+            if b.a in rang and b.b in rang:
+                nb = copy.deepcopy(b)
+                nb.a, nb.b = rang[b.a], rang[b.b]
+                morceau.bonds.append(nb)
+        View3D.presse_papiers = morceau
+        self.say(_tr("%d atome(s) copié(s).") % len(morceau.atoms))
+        return len(morceau.atoms)
+
+    def coller(self) -> int:
+        """Ajoute le contenu du presse-papiers à la molécule, décalé pour rester visible.
+
+        Le morceau collé devient la nouvelle sélection : c'est lui qu'on vient d'ajouter et qu'on
+        voudra sans doute déplacer tout de suite.
+        """
+        import copy
+        morceau = View3D.presse_papiers
+        if morceau is None or not morceau.atoms:
+            self.say(_tr("Rien à coller."))
+            return 0
+        if self._locked():
+            return 0
+        if self.mol is None:
+            return 0
+        self.mol.push_undo()
+        base = len(self.mol.atoms)
+        # DÉCALAGE : collé exactement au même endroit, le morceau se superposerait à l'original et
+        # paraîtrait n'avoir rien fait, tout en créant des distances nulles que l'optimisation
+        # refuse. On l'écarte de l'étendue de la molécule plus une marge.
+        ecart = 2.5
+        if self.mol.atoms:
+            xs = [a.x for a in self.mol.atoms]
+            ecart = max(2.5, (max(xs) - min(xs)) * 0.5 + 2.5)
+        for a in morceau.atoms:
+            na = copy.deepcopy(a)
+            na.x += ecart
+            self.mol.atoms.append(na)
+        for b in morceau.bonds:
+            nb = copy.deepcopy(b)
+            nb.a, nb.b = b.a + base, b.b + base
+            self.mol.bonds.append(nb)
+        self.selected = set(range(base, len(self.mol.atoms)))
+        self.mol.changed("topo")
+        self.say(_tr("%d atome(s) collé(s).") % len(morceau.atoms))
+        return len(morceau.atoms)
+
     def keyPressEvent(self, e):
-        if e.key() == Qt.Key_A and (e.modifiers() & Qt.ControlModifier):
+        if e.key() == Qt.Key_C and (e.modifiers() & Qt.ControlModifier):
+            self.copier_selection()
+        elif e.key() == Qt.Key_V and (e.modifiers() & Qt.ControlModifier):
+            self.coller()
+            self.update()
+        elif e.key() == Qt.Key_A and (e.modifiers() & Qt.ControlModifier):
             self.selected = {i for i in range(len(self.mol.atoms)) if self._vis(i)}
             self.update()
         elif e.key() in (Qt.Key_Delete, Qt.Key_Backspace) and self.selected and self._locked():

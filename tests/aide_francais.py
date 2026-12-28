@@ -62,7 +62,57 @@ TOLERE = {
     "boltzmann", "crippen", "lipinski", "pains", "tpsa", "hbd", "hba", "logp", "pka", "nmr",
     "cuda", "opencl", "cpu", "gpu", "vulkan", "metal", "gnu", "mit", "apache", "bsd",
     "runtimeerror", "valueerror", "oserror", "importerror", "memoryerror", "keyerror",
+    # NOMS DE MOLÉCULES ET LIBELLÉS INVARIANTS.
+    #
+    # Le détecteur de français travaille par mots : « Cyclopropane » déclenche parce qu'un de ses
+    # fragments figure dans le vocabulaire dérivé des tables, et « +PIC » parce qu'il contient
+    # « pic ». Or ces textes s'écrivent de la même façon dans les deux langues — un nom de
+    # molécule est international —, donc les traduire n'aurait aucun sens et les signaler fait
+    # échouer le balayage pour rien. Ces échecs n'apparaissaient qu'une fois sur deux, selon que
+    # le panneau des gabarits de cycles avait déjà été construit ou non par un test précédent :
+    # un faux positif intermittent, la pire sorte à diagnostiquer.
+    "pic", "bio", "cat", "air", "cyclopropane", "cyclobutane", "cyclopentane", "cyclohexane",
+    "cycloheptane", "cyclooctane", "benzene", "naphtalene", "toluene", "phenol", "aniline",
+    # Noms de fonctionnelles, de bases et de palettes : ce sont des noms propres du domaine, qui
+    # s'écrivent partout de la même façon. « Pastel » est une palette, « revPBE » une
+    # fonctionnelle ; les traduire reviendrait à rendre le logiciel illisible pour un chimiste.
+    "pastel", "revpbe", "tpssh", "bhandhlyp", "sto", "pbe", "blyp", "tpss", "scan", "wb97x",
+    "def2", "aug", "cc", "pvdz", "pvtz", "lanl", "svp", "tzvp",
+    # Noms des chimistes qui ont donné leur nom à une famille de bases : des patronymes.
+    "pople", "ahlrichs", "dunning", "karlsruhe", "jensen",
 }
+
+
+_NOM_DU_DOMAINE = re.compile(r"^[A-Za-z][A-Za-z0-9]*(?:[-+/][A-Za-z0-9]+)*$")
+
+
+def est_nom_du_domaine(texte: str) -> bool:
+    """Ce texte est-il un nom propre du domaine plutôt que de la prose ?
+
+    Les noms de bases et de fonctionnelles — def2-TZVPD, revPBE, BHandHLYP, STO-3G — s'écrivent
+    partout de la même façon : les traduire rendrait le logiciel illisible pour un chimiste. Les
+    énumérer un par un serait sans fin, car chaque base ajoutée demanderait une entrée de plus.
+    On les reconnaît donc à leur FORME, qui n'est pas celle d'un mot français : un seul bloc sans
+    espace, mêlant chiffres et majuscules internes, parfois coupé de tirets.
+
+    Les chaînes d'ornement sont traitées ici aussi : les « • » qui notent le coût et les « ─ » qui
+    tracent les séparateurs ne sont pas du texte, et ce qu'il en reste est souvent un simple nom.
+    """
+    noyau = texte.replace("\u2022", " ").replace("\u2500", " ").replace(":", " ").strip()
+    jetons = [j for j in noyau.split() if any(c.isalpha() for c in j)]
+    if not jetons:
+        return True
+    if len(jetons) > 2:
+        return False
+    for j in jetons:
+        if not _NOM_DU_DOMAINE.match(j):
+            return False
+        interne = j[1:]
+        # Un mot français n'a ni chiffre ni majuscule au milieu, et commence rarement par une
+        # minuscule suivie de capitales. Sans l'un de ces signes, on ne tranche pas.
+        if not (any(c.isdigit() for c in j) or any(c.isupper() for c in interne)):
+            return False
+    return True
 
 
 def textes_suspects(widget, vocab=None, limite=400):
@@ -75,6 +125,8 @@ def textes_suspects(widget, vocab=None, limite=400):
         # Un chemin de fichier n'est pas de l'interface : il porte les mots de l'utilisateur, et
         # les signaler reviendrait à lui reprocher d'avoir nommé son projet en français.
         if txt.startswith(("/", "\\")) or ":\\" in txt or "/" in txt and "." in txt.rsplit("/", 1)[-1]:
+            return
+        if est_nom_du_domaine(txt):
             return
         mots = francais_dans(txt, vocab) - TOLERE
         if mots:

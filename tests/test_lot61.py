@@ -83,7 +83,17 @@ class LaSourceEstUneReference(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         _app()
+        # LA LANGUE EST UN ÉTAT GLOBAL : on note la précédente pour la rendre.
+        #
+        # Laissée en anglais, elle s'imposait aux fichiers de tests exécutés ensuite, dont les
+        # attentes sont écrites en français — un test juste échouait alors uniquement selon
+        # l'ordre de passage, ce qui est la pire sorte d'échec à diagnostiquer.
+        cls._langue_avant = i18n.lang()
         i18n.set_lang("en")
+
+    @classmethod
+    def tearDownClass(cls):
+        i18n.set_lang(getattr(cls, "_langue_avant", "fr") or "fr")
 
     def test_la_colonne_porte_la_reference_et_pas_de_lien(self):
         from lilian.ui.info_dialog import table_logiciels
@@ -137,7 +147,17 @@ class LesGabaritsAttrapentLesLignesRemplies(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         _app()
+        # LA LANGUE EST UN ÉTAT GLOBAL : on note la précédente pour la rendre.
+        #
+        # Laissée en anglais, elle s'imposait aux fichiers de tests exécutés ensuite, dont les
+        # attentes sont écrites en français — un test juste échouait alors uniquement selon
+        # l'ordre de passage, ce qui est la pire sorte d'échec à diagnostiquer.
+        cls._langue_avant = i18n.lang()
         i18n.set_lang("en")
+
+    @classmethod
+    def tearDownClass(cls):
+        i18n.set_lang(getattr(cls, "_langue_avant", "fr") or "fr")
 
     def test_une_ligne_remplie_est_traduite(self):
         out = traduction.tr_riche("densité alpha : terme nucléaire avec PySCF")
@@ -182,7 +202,17 @@ class LesJournauxDeDynamiqueSontTraduits(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         _app()
+        # LA LANGUE EST UN ÉTAT GLOBAL : on note la précédente pour la rendre.
+        #
+        # Laissée en anglais, elle s'imposait aux fichiers de tests exécutés ensuite, dont les
+        # attentes sont écrites en français — un test juste échouait alors uniquement selon
+        # l'ordre de passage, ce qui est la pire sorte d'échec à diagnostiquer.
+        cls._langue_avant = i18n.lang()
         i18n.set_lang("en")
+
+    @classmethod
+    def tearDownClass(cls):
+        i18n.set_lang(getattr(cls, "_langue_avant", "fr") or "fr")
         traduction.installer(QApplication.instance())
 
     def test_la_fenetre_traduit_ses_lignes(self):
@@ -233,7 +263,17 @@ class LesSourcesEmbarqueesSontBalayees(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         _app()
+        # LA LANGUE EST UN ÉTAT GLOBAL : on note la précédente pour la rendre.
+        #
+        # Laissée en anglais, elle s'imposait aux fichiers de tests exécutés ensuite, dont les
+        # attentes sont écrites en français — un test juste échouait alors uniquement selon
+        # l'ordre de passage, ce qui est la pire sorte d'échec à diagnostiquer.
+        cls._langue_avant = i18n.lang()
         i18n.set_lang("en")
+
+    @classmethod
+    def tearDownClass(cls):
+        i18n.set_lang(getattr(cls, "_langue_avant", "fr") or "fr")
 
     @staticmethod
     def _squelette(n):

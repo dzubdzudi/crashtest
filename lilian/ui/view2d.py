@@ -108,6 +108,8 @@ class View2D(QWidget):
         raccourcis_outils.numeroter(
             self, ["select", "hand", "draw", "wedge", "hash", "erase", "brush", "image"],
             taille=ICON)
+        # LETTRES DES ÉLÉMENTS : « N » pour l'azote, « O » pour l'oxygène, et ainsi de suite.
+        raccourcis_outils.lettres_elements(self, self.choose_element)
         self.set_molecule(mol or Molecule())
 
     # ------------------------------------------------------------ interface

@@ -146,10 +146,44 @@ class LeScanSequentielEstContinu(unittest.TestCase):
         self.assertIn("np.linalg.norm(cur[pa] - cur[pb])", corps[i:i + 1200])
 
     def test_l_interface_ne_demande_plus_la_distance_de_depart_du_couple_rouge(self):
-        src = (RACINE / "lilian/ui/calc_panel.py").read_text(encoding="utf-8")
-        i = src.index('d0.setValue(1.5); d1b.setValue(3.0)')
-        suite = src[i:i + 900]
-        self.assertIn("d0.setVisible(False)", suite)
+        """Elle ne la demande PLUS EN SÉQUENTIEL — mais elle la demande en grille.
+
+        La règle d'origine valait pour l'enchaînement de deux balayages : la seconde série y
+        commence là où la première s'arrête, et une valeur saisie arracherait la molécule. En
+        grille, les deux séries ne se suivent pas, elles se croisent : chaque point combine une
+        valeur de chaque axe, et l'axe rouge doit être défini de bout en bout comme le bleu.
+        L'affirmation « jamais » était donc trop large, et obligeait à subir un départ de 1,5 Å
+        sans rapport avec la liaison explorée. On vérifie maintenant la distinction elle-même,
+        sur le comportement et non sur le texte du source.
+        """
+        import os
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PySide6.QtWidgets import QApplication
+        from lilian.chem import rdkit_bridge as rb
+        from lilian.ui.main_window import MainWindow
+        app = QApplication.instance() or QApplication([])
+        w = MainWindow()
+        try:
+            m = rb.from_smiles("CCO")
+            rb.embed_3d_from_2d(m)
+            w.set_current(m)
+            w.show()
+            app.processEvents()
+            w.relaxed_scan()
+            app.processEvents()
+            c = w.calc
+            c._set_scan_mode("seq")
+            app.processEvents()
+            self.assertFalse(c._depart_rouge.isVisibleTo(c),
+                             "en séquentiel, le départ rouge est dicté par la série bleue")
+            self.assertTrue(c._depart_rouge_note.isVisibleTo(c))
+            c._set_scan_mode("grid")
+            app.processEvents()
+            self.assertTrue(c._depart_rouge.isVisibleTo(c),
+                            "en grille, l'axe rouge doit être réglable de bout en bout")
+        finally:
+            w.a_des_modifications = lambda: False
+            w.close()
 
 
 if __name__ == "__main__":
