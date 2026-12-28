@@ -83,7 +83,8 @@ def _decouper(s: str):
 
 _SPEC = re.compile(r"%[-+ #0]*[0-9]*(?:\.[0-9]+)?[a-zA-Z]")
 _NOMBRE = re.compile(r"\s*[-+]?[0-9][0-9\s.,eE+-]*\s*\Z")
-_MOTIFS: List[Tuple[Any, str, int]] = []
+_MOTIFS: List[Tuple[Any, str, int, str]] = []
+_ABSENT = object()
 _MOTIFS_PRETS = False
 
 
@@ -123,9 +124,23 @@ def _preparer_motifs() -> None:
             continue              # gabarits désaccordés : on ne tente rien
         motif = _motif_depuis(fr)
         if motif is not None:
-            _MOTIFS.append((motif, en, len(fr)))
+            # ON GARDE LE PLUS LONG MORCEAU FIXE DU GABARIT.
+            #
+            # Il sert de filtre : un simple test d'appartenance, immédiat, écarte la quasi-totalité
+            # des motifs avant qu'une expression régulière ne soit seulement tentée. Sans lui, tout
+            # texte inconnu affrontait les cinq cents motifs l'un après l'autre, et ceux qui
+            # contiennent plusieurs « %s » — donc plusieurs groupes non gourmands — pouvaient
+            # repartir en arrière un nombre de fois qui explose avec la longueur du texte. Le
+            # balayage de l'interface s'en trouvait figé, et l'application avec lui.
+            morceaux = [m for m in _SPEC.split(fr) if len(m) >= 4]
+            ancre = max(morceaux, key=len) if morceaux else ""
+            _MOTIFS.append((motif, en, len(fr), ancre))
     # Le gabarit le plus long d'abord : le plus spécifique gagne.
     _MOTIFS.sort(key=lambda x: -x[2])
+    global _LONGUEUR_MAX
+    if _MOTIFS:
+        # Une valeur insérée est plus longue que son « %s » : on laisse de la place.
+        _LONGUEUR_MAX = max(_LONGUEUR_MAX, int(_MOTIFS[0][2] * 1.5) + 120)
 
 
 def _valeur_traduite(v: Optional[str]) -> Optional[str]:
@@ -145,10 +160,54 @@ def _valeur_traduite(v: Optional[str]) -> Optional[str]:
     return v
 
 
+#: Au-delà de cette longueur, on ne tente pas la reconnaissance par gabarit : c'est sur les textes
+#: longs que la reprise arrière coûte cher. Le plafond se DÉDUIT des tables, avec une marge pour
+#: les valeurs insérées — figé à la main, il aurait fini par écarter un gabarit légitime écrit plus
+#: tard, qui aurait alors cessé d'être traduit sans que rien ne le signale.
+_LONGUEUR_MAX = 600
+#: Mémoire des réponses déjà données. Les mêmes textes reviennent sans cesse — un journal qui
+#: défile, une infobulle reposée à chaque survol — et les reconnaître une fois suffit.
+_DEJA_VU: Dict[str, Optional[str]] = {}
+_DEJA_VU_MAX = 4000
+
+
+def oublier_memoire() -> None:
+    """Vide la mémoire des reconnaissances. À appeler quand la langue change.
+
+    LA MÉMOIRE DOIT SUIVRE LA LANGUE, SINON ELLE MENT.
+    #
+    En français, aucun texte n'est à traduire : la recherche rend « rien à faire » pour chacun, et
+    la mémoire enregistre cette réponse. Si la langue passe ensuite à l'anglais sans que la
+    mémoire soit vidée, ces réponses sont resservies telles quelles — les textes déjà rencontrés
+    restent en français, et seuls ceux vus pour la première fois sont traduits. L'interface se
+    retrouve alors à moitié dans chaque langue, d'autant plus que l'on a travaillé avant de
+    changer.
+    """
+    _DEJA_VU.clear()
+
+
 def _par_gabarit(s: str) -> Optional[str]:
     """Reconnaît un texte déjà formaté et le reconstruit en anglais, ou rend None."""
+    _preparer_motifs()                     # le plafond se connaît une fois les tables lues
+    if len(s) > _LONGUEUR_MAX:
+        return None
+    connu = _DEJA_VU.get(s, _ABSENT)
+    if connu is not _ABSENT:
+        return connu
+    reponse = _chercher_gabarit(s)
+    if len(_DEJA_VU) >= _DEJA_VU_MAX:
+        _DEJA_VU.clear()
+    _DEJA_VU[s] = reponse
+    return reponse
+
+
+def _chercher_gabarit(s: str) -> Optional[str]:
     _preparer_motifs()
-    for motif, anglais, _ in _MOTIFS:
+    for motif, anglais, _, ancre in _MOTIFS:
+        # Filtre immédiat : si le plus long morceau fixe du gabarit n'est pas dans le texte,
+        # l'expression régulière ne peut pas correspondre et n'a pas à être tentée.
+        if ancre and ancre not in s:
+            continue
         m = motif.match(s)
         if m is None:
             continue

@@ -53,6 +53,31 @@ def numeroter(vue, ordre: List[str], taille: int = 21) -> Dict[str, str]:
     return attribues
 
 
+#: Éléments dont le symbole tient en UNE lettre : la frappe de cette lettre les choisit.
+#
+# P est écarté à dessein : la touche sert déjà ailleurs, et un raccourci qui change de sens selon
+# le contexte est pire que pas de raccourci. Les symboles à deux lettres (Cl, Br, Na…) n'entrent
+# pas dans ce jeu : rien ne dit quelle de leurs deux lettres il faudrait frapper, et les prendre
+# par la première volerait la touche à l'élément à une lettre qui la porte déjà — C, B, N.
+ELEMENTS_UNE_LETTRE: Sequence = ("H", "B", "C", "N", "O", "F", "S", "K", "V", "Y", "I", "W", "U")
+
+
+def lettres_elements(vue, poser) -> Dict[str, str]:
+    """Associe chaque symbole d'une lettre à sa touche. `poser(symbole)` choisit l'élément.
+
+    Frapper « N » pour l'azote et « O » pour l'oxygène évite d'aller chercher dans une liste à
+    chaque atome ; c'est le geste de quelqu'un qui dessine vite. La casse est ignorée, donc « c »
+    et « C » donnent tous deux le carbone.
+    """
+    faits: Dict[str, str] = {}
+    for symbole in ELEMENTS_UNE_LETTRE:
+        raccourci = QShortcut(QKeySequence(symbole), vue)
+        raccourci.setContext(Qt.WidgetWithChildrenShortcut)
+        raccourci.activated.connect(lambda s=symbole: poser(s))
+        faits[symbole] = symbole
+    return faits
+
+
 def _choisir(vue, cle: str) -> None:
     """Active l'outil, et coche son bouton comme un clic l'aurait fait."""
     try:
@@ -87,7 +112,8 @@ def _marquer(bouton, chiffre: str, taille: int) -> None:
     police.setPixelSize(max(7, int(round(haut * 0.42))))
     police.setBold(True)
     p.setFont(police)
-    cadre = QRectF(large * 0.42, haut * 0.40, large * 0.58, haut * 0.60)
+    # Le chiffre descend au ras du bord : plus haut, il mordait sur le dessin de l'outil.
+    cadre = QRectF(large * 0.42, haut * 0.52, large * 0.56, haut * 0.48)
     # Un liseré clair derrière le chiffre : l'icône est sombre par endroits, et un chiffre posé
     # dessus sans contraste devient illisible exactement là où on le cherche.
     p.setPen(QColor(255, 255, 255, 220))

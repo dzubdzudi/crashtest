@@ -845,9 +845,14 @@ class QtaimMmWindow(QMainWindow):
         for k in range(len(geoms)):
             e = d["energies"][k] if k < len(d["energies"]) else float("nan")
             r = d["rmsds"][k] if k < len(d["rmsds"]) else float("nan")
-            bits = ["conformère %d" % (k + 1)]
+            # TEXTE ASSEMBLÉ : chaque morceau est traduit avant d'être joint.
+            #
+            # Collé d'un bloc, le résultat ne ressemble à aucune entrée de table — c'est une
+            # concaténation, et aucune table ne peut en contenir toutes les combinaisons. La ligne
+            # restait donc en français dans l'interface anglaise.
+            bits = [_tr("conformère %d") % (k + 1)]
             if e == e:
-                bits.append("+%.2f kcal/mol" % e if e > 1e-6 else "minimum")
+                bits.append("+%.2f kcal/mol" % e if e > 1e-6 else _tr("minimum"))
             if r == r and k:
                 bits.append("RMSD %.2f Å" % r)
             self.list_conf.addItem("  ·  ".join(bits))

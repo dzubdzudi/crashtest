@@ -10,6 +10,59 @@ Ces messages arrivent dans l'interface par `on_log`, qui les traduit à l'affich
 """
 
 MOTEURS = {
+    "RMSD interne du ligand non calculé (%s) ; le reste de l'analyse est intact.":
+        'Ligand internal RMSD not computed (%s); the rest of the analysis is intact.',
+
+    'Temps du scan : %.0f s pour %d images, soit %.1f s par image en moyenne ; la plus longue a pris %.1f s (image %d).':
+        'Scan timing: %.0f s for %d images, i.e. %.1f s per image on average; the longest took %.1f s (image %d).',
+
+    '%s : préparation de repli (%s)':
+        '%s: fallback preparation (%s)',
+    'lecture de la structure…':
+        'reading the structure…',
+    'résidus et atomes manquants…':
+        'missing residues and atoms…',
+    "solvatation (boîte + ions)… c'est l'étape la plus longue de la préparation":
+        'solvation (box + ions)… this is the longest preparation step',
+    'analyse de la trajectoire…':
+        'analysing the trajectory…',
+    'MM-GBSA sur la trajectoire…':
+        'MM-GBSA over the trajectory…',
+    'calcul électronique…':
+        'electronic calculation…',
+    'optimisation de la géométrie…':
+        'geometry optimisation…',
+    'fréquences harmoniques…':
+        'harmonic frequencies…',
+    'Point simple (molden)…':
+        'Single point (molden)…',
+    'Point simple du cation (N−1)…':
+        'Single point of the cation (N−1)…',
+    "Point simple de l'anion (N+1)…":
+        'Single point of the anion (N+1)…',
+    'Optimisation préalable…':
+        'Preliminary optimisation…',
+    'Fréquences : est-ce vraiment un état de transition ?':
+        'Frequencies: is this really a transition state?',
+    'Optimisation (neutre)…':
+        'Optimisation (neutral)…',
+    'Orbitales frontières (lobes)…':
+        'Frontier orbitals (lobes)…',
+    'contrôle de neutralité : potentiel moyen au bord %+.1f kcal/mol (charge nette %+.2f e)':
+        'neutrality check: mean potential at the box edge %+.1f kcal/mol (net charge %+.2f e)',
+    "potentiel sur la surface d'isodensité (%.4f a.u.) : %+.1f à %+.1f kcal/mol":
+        'potential on the isodensity surface (%.4f a.u.): %+.1f to %+.1f kcal/mol',
+    'ATTENTION : la carte est décalée de %+.0f kcal/mol alors que la molécule est neutre. Ses valeurs absolues ne sont pas exploitables ; seuls les contrastes le restent.':
+        'WARNING: the map is offset by %+.0f kcal/mol although the molecule is neutral. Its absolute values cannot be used; only the contrasts remain meaningful.',
+    "Tout ce qu'il faut pour la dynamique est présent. Détail dans le journal.":
+        'Everything needed for the dynamics is present. Details in the log.',
+    'Analyse QTAIM':
+        'QTAIM analysis',
+    'Collage annulé.':
+        'Paste cancelled.',
+    'Rappel : un col GFN2 donne la TOPOLOGIE du chemin — quel col relie quoi à quoi — et non une barrière publiable. Reprends le col en DFT pour la valeur.':
+        'Reminder: a GFN2 saddle gives the TOPOLOGY of the path — which saddle links what to what — not a publishable barrier. Re-run the saddle in DFT for the value.',
+
     "MM-GBSA : ligand ramené dans l'image la plus proche de la protéine sur %d image(s) — il avait traversé la boîte périodique.":
         'MM-GBSA: ligand moved back into the periodic image nearest the protein on %d frame(s) — it had crossed the periodic box.',
     'MM-GBSA : recentrage périodique impossible (%s) — calcul poursuivi tel quel.':

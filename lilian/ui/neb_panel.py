@@ -302,10 +302,27 @@ class PanneauNEB(QWidget):
         ea = [x.el for x in a.atoms]
         eb = [x.el for x in b.atoms]
         if ea != eb:
+            # ON RANGE LES ATOMES PLUTÔT QUE DE RENVOYER L'UTILISATEUR À SON DESSIN.
+            #
+            # La bande interpole atome par atome : le n° 3 du départ doit être le n° 3 de
+            # l'arrivée. Mais quand on dessine deux structures séparément, rien ne garantit cet
+            # ordre — et il n'y a aucun moyen de le choisir en dessinant. Exiger de refaire la
+            # structure finale à partir de l'initiale revenait à demander un geste que l'éditeur
+            # ne propose pas, pour un détail de numérotation interne dont personne n'a à se
+            # soucier. Si les deux structures ont la même composition, l'appariement existe et se
+            # trouve : on le fait, et on le dit.
+            if sorted(ea) == sorted(eb):
+                ordre = apparier(a, b)
+                if ordre is not None:
+                    reordonner(b, ordre)
+                    self.arrivee._rafraichir(self.arrivee._source)
+                    self._renumerote = True
+                    eb = [x.el for x in b.atoms]
+        if ea != eb:
             k = next((i for i, (x, y) in enumerate(zip(ea, eb)) if x != y), 0)
             return _tr("Les atomes ne sont pas dans le même ordre : le n° %d est %s d'un côté et "
-                       "%s de l'autre. Reprends la structure finale à partir de l'initiale, en la "
-                       "déformant, plutôt que de la redessiner.") % (k + 1, ea[k], eb[k])
+                       "%s de l'autre, et l'appariement automatique n'a pas abouti. Vérifie que "
+                       "les deux structures décrivent bien la même molécule.") % (k + 1, ea[k], eb[k])
         d = float(np.linalg.norm(np.asarray(_xyz(a)) - np.asarray(_xyz(b))))
         if d < 1e-6:
             return _tr("Les deux structures sont identiques : il n'y a aucun chemin à chercher.")
@@ -318,8 +335,13 @@ class PanneauNEB(QWidget):
         self.note.setStyleSheet("font-size:11px;color:%s;" % ("#b00" if p else "#2e7d32"))
         if not p:
             n = self.sp_images.value()
-            self.note.setText(_tr("Prêt : %d images, soit %d gradients par cycle.")
-                              % (n, n))
+            texte = _tr("Prêt : %d images, soit %d gradients par cycle.") % (n, n)
+            if getattr(self, "_renumerote", False):
+                # On le dit une fois, pour que personne ne découvre après coup que la structure
+                # finale n'est plus numérotée comme elle a été dessinée.
+                texte += "  " + _tr("(les atomes de la structure finale ont été renumérotés pour "
+                                    "correspondre à ceux de la structure initiale)")
+            self.note.setText(texte)
 
     # -- lancement ---------------------------------------------------------------------------
     def reglages(self) -> Dict:
@@ -371,6 +393,59 @@ class PanneauNEB(QWidget):
         p.drawText(l + 70, h - 2, _tr("finale"))
         p.end()
         return pm
+
+
+def apparier(depart, arrivee) -> Optional[List[int]]:
+    """Trouve, pour chaque atome du départ, l'atome d'arrivée qui lui correspond.
+
+    Rend la liste des indices d'arrivée dans l'ordre du départ, ou None si l'appariement n'a pas
+    de sens — compositions différentes, ou tailles différentes.
+
+    LE CRITÈRE EST GÉOMÉTRIQUE, ÉLÉMENT PAR ÉLÉMENT. Deux structures reliées par une bande sont
+    les deux bouts d'un même chemin : chaque atome d'arrivée est proche de l'atome de départ dont
+    il provient, une fois les deux structures recentrées. On apparie donc les carbones avec les
+    carbones et les hydrogènes avec les hydrogènes, en prenant chaque fois le plus proche encore
+    libre. Mélanger les éléments n'aurait aucun sens : un hydrogène ne devient pas un carbone.
+
+    Le choix glouton — le plus proche d'abord — n'est pas garanti optimal au sens de la somme des
+    distances, mais pour deux conformations d'une même molécule il donne l'appariement attendu, et
+    son résultat est vérifiable : la fonction appelante contrôle que les éléments concordent
+    ensuite, ce qui est la seule chose dont dépend la justesse de l'interpolation.
+    """
+    if depart is None or arrivee is None:
+        return None
+    if len(depart.atoms) != len(arrivee.atoms):
+        return None
+    ea = [x.el for x in depart.atoms]
+    eb = [x.el for x in arrivee.atoms]
+    if sorted(ea) != sorted(eb):
+        return None
+    A = np.asarray(_xyz(depart), float).reshape(-1, 3)
+    B = np.asarray(_xyz(arrivee), float).reshape(-1, 3)
+    A = A - A.mean(axis=0)
+    B = B - B.mean(axis=0)
+    libres = {}
+    for j, el in enumerate(eb):
+        libres.setdefault(el, []).append(j)
+    ordre: List[int] = []
+    for i, el in enumerate(ea):
+        candidats = libres.get(el) or []
+        if not candidats:
+            return None
+        j = min(candidats, key=lambda c: float(np.sum((A[i] - B[c]) ** 2)))
+        candidats.remove(j)
+        ordre.append(j)
+    return ordre
+
+
+def reordonner(mol, ordre: List[int]) -> None:
+    """Range les atomes de `mol` dans l'ordre donné, en suivant les liaisons."""
+    anciens = list(mol.atoms)
+    rang = {ancien: nouveau for nouveau, ancien in enumerate(ordre)}
+    mol.atoms[:] = [anciens[j] for j in ordre]
+    for b in mol.bonds:
+        b.a, b.b = rang.get(b.a, b.a), rang.get(b.b, b.b)
+    mol.changed("topo")
 
 
 def _xyz(m: Molecule) -> List[List[float]]:

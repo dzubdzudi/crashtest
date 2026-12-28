@@ -23,6 +23,46 @@ from typing import Dict
 
 #: Dock QTAIM/MM. Le panneau que l'utilisateur a signalé comme « quasiment tout en français ».
 QTAIMMM: Dict[str, str] = {
+    '(les atomes de la structure finale ont été renumérotés pour correspondre à ceux de la structure initiale)':
+        '(the atoms of the final structure were renumbered to match those of the initial structure)',
+    "Les atomes ne sont pas dans le même ordre : le n° %d est %s d'un côté et %s de l'autre, et l'appariement automatique n'a pas abouti. Vérifie que les deux structures décrivent bien la même molécule.":
+        'The atoms are not in the same order: no. %d is %s on one side and %s on the other, and automatic matching did not succeed. Check that both structures describe the same molecule.',
+
+    '%d atome(s) copié(s).': '%d atom(s) copied.',
+    '%d atome(s) collé(s).': '%d atom(s) pasted.',
+    'Rien à coller.': 'Nothing to paste.',
+
+    'Un seul graphe':
+        'Single graph',
+    'Met les deux séries bout à bout dans un seul graphe. Une bande de couleur indique la liaison balayée.':
+        'Puts the two series end to end in a single graph. A coloured band shows which bond is being scanned.',
+
+    "images, dans l'ordre du calcul": 'images, in calculation order',
+
+    'conformère %d': 'conformer %d',
+    'minimum': 'minimum',
+
+    'Transparence :': 'Transparency:',
+    'Transparence': 'Transparency',
+
+    '%d optimisations sous contrainte.':
+        '%d constrained optimisations.',
+    "%d × %d = <b>%d</b> optimisations : le coût d'une grille est le PRODUIT des deux séries.":
+        '%d × %d = <b>%d</b> optimisations: the cost of a grid is the PRODUCT of the two series.',
+    '%d + %d = <b>%d</b> optimisations : la SOMME des deux séries, et non leur produit.':
+        '%d + %d = <b>%d</b> optimisations: the SUM of the two series, not their product.',
+    "Au-delà d'une centaine d'images, prends un niveau semi-empirique : chaque image est une optimisation complète.":
+        'Beyond about a hundred images, choose a semi-empirical level: each image is a full optimisation.',
+
+    'Rappel : un col GFN2 donne la TOPOLOGIE du chemin — quel col relie quels minima — pas une barrière de référence.':
+        'Reminder: a GFN2 saddle gives the TOPOLOGY of the path — which saddle links which minima — not a reference barrier.',
+    'Environnement':
+        'Environment',
+    "Tout ce qu'il faut pour la dynamique est présent.\nDétail dans le journal du moteur.":
+        'Everything needed for the dynamics is present.\nDetails in the engine log.',
+    '%s %s%s — %d atome(s)%s':
+        '%s %s%s — %d atom(s)%s',
+
     '×4 ralenti': '4x slower',
     '×2 ralenti': '2x slower',
     'normal': 'normal',

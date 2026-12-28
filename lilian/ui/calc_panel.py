@@ -372,6 +372,8 @@ class ScanWidget(QWidget):
         #: désignent un état de l'interface, pas un résultat, et sur une figure ils feraient croire
         #: à un point remarquable qui n'en est pas un.
         self._pour_figure = False
+        #: Les deux séries en un seul graphe plutôt qu'en deux panneaux côte à côte.
+        self.fusionner = False
         self.hover: Optional[int] = None
         # Position du point qui suit l'animation. Entière, elle saute d'une image calculée à l'autre ; en
         # fraction d'image, elle glisse le long de la courbe au même rythme que la molécule bouge en 3D.
@@ -460,10 +462,20 @@ class ScanWidget(QWidget):
         return out
 
     def _rects(self, w, h):
-        """Rectangle de tracé de chaque étape."""
+        """Rectangle de tracé de chaque étape.
+
+        En mode FUSIONNÉ, il n'y en a qu'un, qui porte les deux séries bout à bout : la courbe
+        devient continue et l'on voit d'un coup d'œil le profil complet, au prix de l'axe des
+        distances — deux liaisons différentes n'ont pas d'abscisse commune. C'est la bande de
+        couleur, sous le graphe, qui dit alors quelle liaison est balayée sur quel intervalle.
+        """
         spans = self._spans()
         if not spans:
             return []
+        if self.fusionner and len(spans) > 1:
+            return [(spans[0][0], spans[-1][1],
+                     QRectF(float(self.L), float(self.TOP),
+                            float(w - self.L - self.R), float(h - self.TOP - self.BOT)))]
         n = len(spans)
         total = w - self.L - self.R - self.GAP * (n - 1)
         # Chaque panneau reçoit une largeur proportionnelle à SON NOMBRE D'IMAGES : une étape de trois
@@ -476,6 +488,59 @@ class ScanWidget(QWidget):
             out.append((a, b, QRectF(x, float(self.TOP), ww, float(h - self.TOP - self.BOT))))
             x += ww + self.GAP
         return out
+
+    def _dessiner_bandes(self, p, rect, w, h, emin, emax, step_e, yof):
+        """Trace le graphe fusionné : grille, axe des rangs, et une bande par série.
+
+        La bande remplace l'axe des distances, qui n'a plus de sens une fois les deux séries mises
+        bout à bout. Elle porte la couleur de sa série, le nom de la liaison balayée et l'intervalle
+        parcouru : on lit donc toujours quelle liaison varie et de combien, sans prétendre que les
+        deux séries partagent une abscisse.
+        """
+        from PySide6.QtGui import QBrush
+        y0, y1 = rect.top(), rect.bottom()
+        # grille horizontale, comme en panneaux séparés
+        p.setPen(QPen(QColor(226, 230, 236), 1))
+        v = math.ceil(emin / step_e) * step_e
+        while v <= emax + 1e-6:
+            p.drawLine(QPointF(rect.x(), yof(v)), QPointF(rect.right(), yof(v)))
+            v += step_e
+        p.setPen(QColor(90, 95, 105))
+        p.drawLine(QPointF(rect.x(), y1), QPointF(rect.right(), y1))
+        p.drawLine(QPointF(rect.x(), y0), QPointF(rect.x(), y1))
+
+        spans = self._spans()
+        n_total = float(max(1, spans[-1][1] - spans[0][0]))
+        haut_bande = 15.0
+        y_bande = y1 + 5.0
+        for idx, (a, b) in enumerate(spans):
+            x_a = rect.x() + (a - spans[0][0]) / n_total * rect.width()
+            x_b = rect.x() + (b - spans[0][0]) / n_total * rect.width()
+            col = self.LEG_COLORS[idx % len(self.LEG_COLORS)]
+            # La bande est pleine mais discrète : elle situe, elle ne doit pas rivaliser avec la
+            # courbe, qui porte le résultat.
+            p.setPen(Qt.NoPen)
+            p.setBrush(QBrush(QColor(col.red(), col.green(), col.blue(), 56)))
+            p.drawRect(QRectF(x_a, y_bande, max(1.0, x_b - x_a), haut_bande))
+            p.setPen(QPen(col, 2.0))
+            p.drawLine(QPointF(x_a, y_bande), QPointF(x_b, y_bande))
+            # Une séparation verticale nette là où l'on change de liaison : c'est l'information
+            # que la courbe continue, à elle seule, cacherait.
+            if idx:
+                p.setPen(QPen(QColor(150, 155, 165), 1.0, Qt.DashLine))
+                p.drawLine(QPointF(x_a, y0), QPointF(x_a, y1))
+            lab = self.leg_labels[idx] if idx < len(self.leg_labels) else ""
+            texte = "%s  %.2f → %.2f Å" % (lab, self.d[a], self.d[b]) if lab \
+                else "%.2f → %.2f Å" % (self.d[a], self.d[b])
+            p.setPen(col)
+            p.drawText(QRectF(x_a, y_bande + haut_bande + 1, max(1.0, x_b - x_a), 14),
+                       Qt.AlignCenter, texte)
+        # La mention de l'axe passe EN HAUT, pas sous les bandes : en bas elle tombait entre les
+        # deux étiquettes de liaison et les chevauchait, ce qui rendait les trois illisibles.
+        p.setPen(QColor(140, 145, 155))
+        p.drawText(QRectF(rect.x(), rect.top() - 15, rect.width(), 13),
+                   Qt.AlignRight | Qt.AlignVCenter, _tr("images, dans l'ordre du calcul"))
+        p.setBrush(Qt.NoBrush)
 
     def _bounds_of(self, a, b):
         """(départ, arrivée, borne gauche, borne droite) pour les points a..b.
@@ -514,6 +579,17 @@ class ScanWidget(QWidget):
         emin, emax = self._erange()
         for a, b, r in self._rects(w, h):
             if a <= k <= b:
+                if self.fusionner and len(self._spans()) > 1:
+                    # L'ABSCISSE DEVIENT LE NUMÉRO D'IMAGE.
+                    #
+                    # Les deux séries balaient des liaisons différentes : porter leurs distances
+                    # sur un même axe ferait croire à une grandeur commune qui n'existe pas, et
+                    # placerait côte à côte des points sans rapport. Le rang, lui, est le seul
+                    # ordre que les deux séries partagent réellement — c'est celui du calcul.
+                    x = r.x() + (k - a) / float(max(1, b - a)) * r.width()
+                    y = r.bottom() - (self.e[k] - self._erange()[0]) / \
+                        ((self._erange()[1] - self._erange()[0]) or 1e-9) * r.height()
+                    return x, y
                 _d0, _d1, left, right = self._bounds_of(a, b)
                 x = r.x() + (self.d[k] - left) / ((right - left) or 1e-9) * r.width()
                 y = r.bottom() - (self.e[k] - emin) / ((emax - emin) or 1e-9) * r.height()
@@ -564,7 +640,11 @@ class ScanWidget(QWidget):
         p.drawText(QRectF(-80, -14, 160, 16), Qt.AlignCenter, "ΔE (kJ/mol)")
         p.restore()
 
+        if self.fusionner and len(self._spans()) > 1 and rects:
+            self._dessiner_bandes(p, rects[0][2], w, h, emin, emax, step_e, yof)
         for idx, (a, b, r) in enumerate(rects):
+            if self.fusionner and len(self._spans()) > 1:
+                continue                      # la bande a déjà tout dit
             d_start, d_end, left, right = self._bounds_of(a, b)
             lo, hi = min(left, right), max(left, right)
 
@@ -819,6 +899,29 @@ def _wrapped(html: str) -> QLabel:
     lab.setMinimumWidth(120)
     lab.setTextFormat(Qt.RichText)
     return lab
+
+
+def _etiquette_de(widget):
+    """Rend le QLabel que le formulaire a placé à gauche de ce widget, ou None.
+
+    Masquer un champ sans masquer son étiquette laisse un « De » orphelin en face du vide, ce qui
+    se remarque plus qu'un champ de trop.
+    """
+    try:
+        from PySide6.QtWidgets import QFormLayout
+        parent = widget.parentWidget()
+        while parent is not None:
+            mise_en_page = parent.layout()
+            if isinstance(mise_en_page, QFormLayout):
+                for i in range(mise_en_page.rowCount()):
+                    item = mise_en_page.itemAt(i, QFormLayout.FieldRole)
+                    if item is not None and item.widget() is widget:
+                        gauche = mise_en_page.itemAt(i, QFormLayout.LabelRole)
+                        return gauche.widget() if gauche is not None else None
+            parent = parent.parentWidget()
+    except Exception:
+        pass
+    return None
 
 
 class CalcPanel(QWidget):
@@ -1324,10 +1427,24 @@ class CalcPanel(QWidget):
                 # trouve alors où il se trouve, et lui imposer une valeur saisie arrachait la
                 # molécule d'un coup, parfois de plusieurs ångströms. On ne demande donc que
                 # l'arrivée, et la continuité des deux branches est garantie par construction.
-                d0.setVisible(False)
+                # LE DÉPART DU COUPLE ROUGE DÉPEND DU TYPE DE SCAN.
+                #
+                # En séquentiel, sa branche commence là où la bleue s'est arrêtée : le second
+                # couple se trouve alors où il se trouve, et lui imposer une valeur saisie
+                # arracherait la molécule d'un coup, parfois de plusieurs ångströms.
+                #
+                # En grille, rien de tel : les deux séries ne se suivent pas, elles se croisent.
+                # Chaque point de la surface combine une valeur de l'axe bleu et une de l'axe
+                # rouge, et l'axe rouge doit donc être défini de bout en bout comme le bleu. Lui
+                # refuser son départ obligeait à subir 1,5 Å, sans rapport avec la liaison qu'on
+                # voulait explorer. Les deux présentations existent, et on montre celle qui
+                # correspond au mode choisi.
                 depart = QLabel(_tr("là où la branche bleue s'arrête"))
                 depart.setStyleSheet("font-size:10px;font-style:italic;")
+                ff.addRow(_tr("De"), d0)
                 ff.addRow(_tr("De"), depart)
+                self._depart_rouge = d0
+                self._depart_rouge_note = depart
             ff.addRow(_tr("À"), d1b); ff.addRow(_tr("Images"), nn)
             note = QLabel("")
             note.setWordWrap(True)
@@ -1339,6 +1456,7 @@ class CalcPanel(QWidget):
             for sp in (d0, d1b, nn):
                 sp.valueChanged.connect(self._refresh_scan_cost)
         # Le scan simple garde ses deux réglages historiques, qui sont ceux du premier couple.
+        self._appliquer_depart_rouge(self.scan_mode)
         self.scan_d = self.scan_legs[0]["to"]
         self.scan_n = self.scan_legs[0]["n"]
         self.scan_freq = QCheckBox("Fréquences à chaque image")
@@ -1385,6 +1503,15 @@ class CalcPanel(QWidget):
         self.scan_vitesse.currentIndexChanged.connect(self._scan_vitesse_changee)
         b2 = QPushButton("Appliquer cette image"); b2.clicked.connect(self._scan_apply)
         self.scan_vitesse.setMaximumWidth(110)
+        # UN SEUL GRAPHE OU DEUX PANNEAUX.
+        #
+        # Deux panneaux gardent l'axe des distances, exact mais coupé en deux ; un seul graphe
+        # donne le profil d'un trait, au prix de cet axe. Les deux lectures servent, à des moments
+        # différents : on choisit.
+        self.chk_fusion = QCheckBox(_tr("Un seul graphe"))
+        self.chk_fusion.setToolTip(_tr("Met les deux séries bout à bout dans un seul graphe. "
+                                       "Une bande de couleur indique la liaison balayée."))
+        self.chk_fusion.toggled.connect(self._basculer_fusion)
         self.b_refine = QPushButton("Affiner autour du maximum")
         self.b_refine.setToolTip("Repart de l'image juste avant le sommet et refait 50 images jusqu'à celle "
                                  "juste après : le maximum est alors connu au millième d'ångström.")
@@ -1393,7 +1520,8 @@ class CalcPanel(QWidget):
         self.b_anim_save.setToolTip("Enregistre le chemin complet en GIF animé, ou en MP4 si le codeur "
                                     "vidéo est présent.")
         self.b_anim_save.clicked.connect(self._export_animation)
-        hb.addWidget(self.b_play); hb.addWidget(self.scan_vitesse); hb.addWidget(b2); hb.addWidget(self.b_refine)
+        hb.addWidget(self.b_play); hb.addWidget(self.scan_vitesse); hb.addWidget(self.chk_fusion)
+        hb.addWidget(b2); hb.addWidget(self.b_refine)
         hb.addWidget(self.b_anim_save)
         # Blocs de configuration qu'on replie une fois le scan terminé : à ce moment-là on regarde la
         # courbe et on anime, on ne règle plus rien. Un bouton les fait revenir pour relancer.
@@ -2656,7 +2784,21 @@ class CalcPanel(QWidget):
             b.setChecked(k == key)
         two = key in ("grid", "seq")
         self.scan_legs[1]["box"].setVisible(two)
+        self._appliquer_depart_rouge(key)
         self._refresh_scan_cost()
+
+    def _appliquer_depart_rouge(self, mode: str) -> None:
+        """Montre le départ saisissable en grille, la mention de continuité en séquentiel."""
+        champ = getattr(self, "_depart_rouge", None)
+        note = getattr(self, "_depart_rouge_note", None)
+        if champ is None or note is None:
+            return
+        libre = (mode == "grid")
+        champ.setVisible(libre)
+        note.setVisible(not libre)
+        for etiquette, visible in ((_etiquette_de(champ), libre), (_etiquette_de(note), not libre)):
+            if etiquette is not None:
+                etiquette.setVisible(visible)
 
     def _avis_distances(self):
         """Prévient quand une distance demandée sort de ce que les deux atomes peuvent tenir.
@@ -2718,18 +2860,27 @@ class CalcPanel(QWidget):
         n1 = int(self.scan_legs[0]["n"].value())
         n2 = int(self.scan_legs[1]["n"].value())
         mode = getattr(self, "scan_mode", "simple")
+        # CHAQUE MORCEAU EST TRADUIT AVANT D'ÊTRE ASSEMBLÉ.
+        #
+        # TROISIÈME FAÇON DE LAISSER PASSER DU FRANÇAIS, après le gabarit formaté trop tôt et le
+        # texte qui ne traverse aucun traducteur : le texte assemblé. Posé d'un bloc, il ne
+        # ressemble à aucune entrée de table — c'est une concaténation, et aucune table ne peut
+        # contenir toutes les combinaisons. Le balayage ne le voit pas davantage, puisqu'il lit un
+        # nom de variable et non un littéral. On traduit donc chaque morceau là où il est écrit.
         if mode == "simple":
-            txt = "%d optimisations sous contrainte." % n1
+            txt = _tr("%d optimisations sous contrainte.") % n1
         elif mode == "grid":
-            txt = ("%d × %d = <b>%d</b> optimisations : le coût d'une grille est le PRODUIT des deux "
-                   "séries." % (n1, n2, n1 * n2))
+            txt = _tr("%d × %d = <b>%d</b> optimisations : le coût d'une grille est le PRODUIT des "
+                      "deux séries.") % (n1, n2, n1 * n2)
         else:
-            txt = ("%d + %d = <b>%d</b> optimisations : la SOMME des deux séries, et non leur produit."
-                   % (n1, n2, n1 + n2))
+            txt = _tr("%d + %d = <b>%d</b> optimisations : la SOMME des deux séries, et non leur "
+                      "produit.") % (n1, n2, n1 + n2)
         n = n1 if mode == "simple" else (n1 * n2 if mode == "grid" else n1 + n2)
         if n > 150:
-            txt += ("<br><span style='color:#C0392B'>Au-delà d'une centaine d'images, prends un niveau "
-                    "semi-empirique : chaque image est une optimisation complète.</span>")
+            txt += ("<br><span style='color:#C0392B'>"
+                    + _tr("Au-delà d'une centaine d'images, prends un niveau semi-empirique : "
+                          "chaque image est une optimisation complète.")
+                    + "</span>")
         avis = self._avis_distances()
         if avis:
             txt += "<br><span style='color:#C0392B'>" + avis + "</span>"
@@ -2805,7 +2956,7 @@ class CalcPanel(QWidget):
         # s'ouvrait sur la configuration de calcul, la consigne « désigne deux atomes » n'était
         # affichée nulle part, et aucun scan ne pouvait être préparé — ce qu'il fallait comprendre
         # comme « cliquer sur scan ouvre l'onglet calcul ».
-        self._give_room_to_results()
+        self._give_room_to_results(force=True, pour_configuration=True)
         # LA CONFIGURATION REVIENT, PUISQU'ON PRÉPARE UN NOUVEAU SCAN.
         #
         # Après un scan, `_show_scan_config(False)` replie les réglages pour laisser la place à la
@@ -3464,6 +3615,16 @@ class CalcPanel(QWidget):
             self.b_csv.setEnabled(True)
             self.scan_slider.setRange(0, max(0, len(self.scan_frames) - 1))
             self._show_scan_config(False, en_cours=False)
+            # PAS D'ANIMATION SUR UNE SURFACE.
+            #
+            # Animer suit un CHEMIN : les images d'un scan à une dimension se succèdent le long
+            # d'une coordonnée, et les faire défiler montre la réaction. Une grille n'a pas de
+            # chemin — ses images balaient deux axes en zigzag — et les dérouler dans l'ordre où
+            # elles ont été calculées ne montre rien de physique. Le curseur, lui, garde son sens :
+            # il désigne un point de la surface.
+            self.b_play.setVisible(False)
+            self.scan_vitesse.setVisible(False)
+            self._give_room_to_results(force=True, pour_lecture=True)
             E = np.asarray(res["energies"], float)
             # Zéro sur le PREMIER point optimisé, c'est-à-dire la géométrie de départ : « combien ça
             # coûte à partir d'ici ». Des valeurs négatives sont donc normales et signifient simplement
@@ -3486,6 +3647,8 @@ class CalcPanel(QWidget):
             self.scan_frames = res["frames"]
             self.pes_box.setVisible(False)
             self.scan_plot.setVisible(True)
+            self.b_play.setVisible(True)            # un chemin, donc une animation qui a un sens
+            self.scan_vitesse.setVisible(True)
             self.b_csv.setEnabled(True)
             e = tasks.rel_kj(res["energies"], origin="first")
             leg_labels = []
@@ -3510,7 +3673,10 @@ class CalcPanel(QWidget):
             for note in (res.get("notes") or []):
                 self.logbox.appendPlainText(_tr("\nÀ SAVOIR : ") + note)
             self.scan_plot.set_data(res["dists"], e, res.get("n_imag"), res.get("legs"), leg_labels)
+            # On vient revoir un scan : sa configuration n'a rien à faire à l'écran, et les
+            # figures prennent toute la place disponible.
             self._show_scan_config(False, en_cours=False)
+            self._give_room_to_results(force=True, pour_lecture=True)
             self._replier_journal()
             self.scan_slider.setRange(0, len(self.scan_frames) - 1)
             self.scan_smooth = self._interpolate(self.scan_frames, 4)
@@ -3572,7 +3738,10 @@ class CalcPanel(QWidget):
         self.show_result_tabs(True)        # le calcul a abouti : les onglets de résultats peuvent apparaître
         self._poser_fichiers(res)
         if kind != "mesh":
-            self._give_room_to_results()
+            # ON REFAIT LE PARTAGE À CHAQUE RÉSULTAT, pas seulement au premier : en rouvrant un
+            # résultat plus tard, les proportions du moment écrasaient les figures tout en bas.
+            # `dt == 0` signale une réouverture — on vient alors LIRE, pas configurer.
+            self._give_room_to_results(force=True, pour_lecture=(dt <= 0.0))
         if self.on_result and self._last:
             eng = str(self._last["params"].get("engine", "")).lower()
             summ = {k: res.get(k) for k in ("E", "H", "G", "n_imag", "converged") if res.get(k) is not None}
@@ -3669,15 +3838,43 @@ class CalcPanel(QWidget):
         need = min(self.split.widget(0).sizeHint().height(), int(h * 0.62))
         self.split.setSizes([need, h - need - 110, 110])
 
-    def _give_room_to_results(self):
-        """Fait apparaître la partie résultats et lui donne sa place, une seule fois."""
-        if self._results_room:
+    def _give_room_to_results(self, force: bool = False, pour_lecture: bool = False,
+                              pour_configuration: bool = False):
+        """Fait apparaître la partie résultats et lui donne sa place.
+
+        `force` REFAIT le partage même s'il a déjà été fait. Sans lui, la place n'était donnée
+        qu'une fois par session : en rouvrant un résultat ensuite, le partage gardait les
+        proportions du moment — le plus souvent la configuration dépliée en haut — et le scan se
+        retrouvait écrasé tout en bas de la fenêtre. Il fallait le savoir et aller tirer la
+        séparation à la main, ce que personne ne devine.
+
+        `pour_lecture` dit qu'on vient REGARDER un résultat, pas en préparer un : la configuration
+        n'a alors plus besoin que du minimum, et tout le reste va aux figures.
+        """
+        if self._results_room and not force:
             return
         self._results_room = True
         self.tabs.setVisible(True)
         if getattr(self, "_logw", None) is not None:
             self._logw.setVisible(True)
         h = max(360, self.split.height())
+        if pour_configuration:
+            # ON PRÉPARE UN CALCUL : C'EST LA CONFIGURATION QU'IL FAUT VOIR.
+            #
+            # Rendre la zone résultats visible était nécessaire — l'onglet Scan vit dedans — mais
+            # lui donner aussitôt toute la place repliait la configuration que l'on venait
+            # d'ouvrir pour la remplir. Désigner les atomes faisait disparaître les champs de
+            # distances, qu'il fallait aller rechercher à la main.
+            top = max(260, int(h * 0.58))
+            rest = max(0, h - top)
+            self.split.setSizes([top, int(rest * 0.75), rest - int(rest * 0.75)])
+            return
+        if pour_lecture:
+            # La configuration garde de quoi rester identifiable, et les figures prennent le reste.
+            top = max(120, int(h * 0.18))
+            rest = h - top
+            self.split.setSizes([top, int(rest * 0.82), int(rest * 0.18)])
+            return
         # La configuration ne descend jamais sous la hauteur qu'il lui faut pour être LISIBLE EN ENTIER :
         # les deux listes, les mots-clés et la ligne « vous pourrez ensuite voir ». En dessous, on ne voit
         # plus que la moitié des mots-clés et il faut faire défiler pour savoir ce qu'on a coché.
@@ -3959,6 +4156,11 @@ class CalcPanel(QWidget):
             self._scan_pick(keep)
         QMessageBox.information(self, "Animation",
                                 _tr("%d images enregistrées dans %s.") % (len(frames), Path(path).name))
+
+    def _basculer_fusion(self, actif: bool):
+        """Passe le graphe de scan d'un panneau par série à un graphe unique, ou l'inverse."""
+        self.scan_plot.fusionner = bool(actif)
+        self.scan_plot.update()
 
     def _pas_animation(self):
         """Durée d'affichage d'une image, en millisecondes : 40 ms (25 i/s) au facteur choisi."""
