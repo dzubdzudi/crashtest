@@ -101,7 +101,10 @@ class MmgbsaNeCompteJamaisLeLigandDeuxFois(unittest.TestCase):
         """Un ΔG calculé sur un récepteur contenant le ligand vaudrait zéro sans rien signaler."""
         src = source_embarquee()
         i = src.find("def mmgbsa(")
-        self.assertIn("se recouvre encore", src[i:i + 4000])
+        # La fenêtre est celle de la FONCTION : un nombre de caractères fixe lie le test à la
+        # longueur du code, et un commentaire ajouté suffit alors à le faire échouer pour rien.
+        j = src.find("\ndef ", i + 1)
+        self.assertIn("se recouvre encore", src[i:j if j > 0 else len(src)])
 
     def test_le_ligand_recoit_ses_parametres(self):
         """Un ligand paramétré par OpenFF pendant la production doit l'être ici aussi."""

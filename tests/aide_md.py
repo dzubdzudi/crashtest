@@ -51,8 +51,29 @@ def charger(noms, journal=None):
                     and n.func.id in toutes and n.func.id not in besoin:
                 besoin.add(n.func.id)
                 a_voir.append(n.func.id)
-    voulues = [n for nom, n in toutes.items() if nom in besoin]
-    manquantes = set(noms) - {n.name for n in voulues}
+    # LES CONSTANTES DU MODULE VIENNENT AUSSI.
+    #
+    # Une fonction chargée seule tombe sur un NameError dès qu'elle lit une table définie au niveau
+    # du module — et ce NameError ne dit rien du défaut cherché : le test échoue parce que son bac
+    # à sable est incomplet. On embarque donc les affectations simples, qui ne coûtent rien à
+    # exécuter et n'ont aucun effet de bord.
+    def _litterale(noeud):
+        """Vrai si l'affectation ne dépend de rien d'autre : que des valeurs écrites en clair.
+
+        Une affectation qui lit une autre variable — les réglages du travail, par exemple — n'a
+        pas sa place dans un bac à sable de test : elle y échouerait, et l'exécuter n'apporterait
+        rien puisque sa valeur dépend d'un contexte que le test ne reproduit pas.
+        """
+        valeur = getattr(noeud, "value", None)
+        if not isinstance(valeur, (ast.Constant, ast.Tuple, ast.List, ast.Set, ast.Dict)):
+            return False
+        return not any(isinstance(x, (ast.Name, ast.Call, ast.Attribute))
+                       for x in ast.walk(valeur))
+
+    constantes = [n for n in arbre.body
+                  if isinstance(n, (ast.Assign, ast.AnnAssign)) and _litterale(n)]
+    voulues = constantes + [n for nom, n in toutes.items() if nom in besoin]
+    manquantes = set(noms) - {x.name for x in voulues if isinstance(x, ast.FunctionDef)}
     assert not manquantes, "fonctions absentes du programme embarqué : %s" % sorted(manquantes)
     espace = {"np": np, "math": math, "json": json, "os": os, "sys": sys, "time": time,
               "log": (journal.append if journal is not None else (lambda *a: None))}

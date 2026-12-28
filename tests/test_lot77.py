@@ -340,11 +340,25 @@ class VitesseDeLAnimation(BaseQt):
             self.fermer(w)
 
     def test_le_facteur_agit_sur_la_cadence(self):
+        """LA DURÉE TOTALE EST CE QUI COMPTE, pas l'intervalle seul.
+
+        Sous le plancher de redessin, raccourcir l'attente n'accélère plus rien : l'accélération
+        se fait en sautant des images, et l'intervalle remonte en conséquence. Vérifier
+        l'intervalle seul reviendrait donc à exiger un réglage qui ne produit pas l'effet voulu —
+        c'est exactement l'erreur qui avait laissé « quatre fois plus vite » sans effet.
+        """
         w = self.fenetre()
         try:
-            for i, attendu in ((0, 160), (2, 40), (4, 10)):
-                w.calc.scan_vitesse.setCurrentIndex(i)
-                self.assertEqual(w.calc._pas_animation(), attendu)
+            c = w.calc
+            n = 100
+            durees = {}
+            for i in range(c.scan_vitesse.count()):
+                c.scan_vitesse.setCurrentIndex(i)
+                durees[float(c.scan_vitesse.currentData())] = (
+                    n / c._saut_animation() * c._pas_animation())
+            base = durees[1.0]
+            for facteur, duree in durees.items():
+                self.assertAlmostEqual(duree, base * facteur, delta=base * 0.02)
         finally:
             self.fermer(w)
 

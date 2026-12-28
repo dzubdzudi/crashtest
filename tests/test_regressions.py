@@ -675,15 +675,29 @@ class FileHandling(unittest.TestCase):
 
     def test_everything_is_inside_the_lilian_file(self):
         """Un `.lilian` doit contenir les sessions, les molécules ET les résultats."""
+        import shutil
         import sqlite3
         import tempfile
         from pathlib import Path
         from lilian.project2 import LilianProject
-        p = Path(tempfile.mkdtemp()) / "x.lilian"
+        # LE DOSSIER DE RÉSULTAT DOIT ÊTRE CELUI DU CALCUL, PAS « /tmp ».
+        #
+        # Ce test passait « /tmp » tel quel. Or `add_result` archive le dossier qu'on lui donne :
+        # il embarquait donc tout le répertoire temporaire de la machine dans le .lilian — y
+        # compris les .lilian laissés par les exécutions précédentes, que `mkdtemp()` n'effaçait
+        # jamais. Chaque passage avalait le précédent : 52 ko au premier, 1,1 Go au cinquantième,
+        # et 55 Go de restes sur le disque. C'est aussi ce qui a mis au jour le défaut réel du
+        # programme — un plafond par fichier mais aucun sur l'archive entière.
+        base = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, base, True)
+        travail = base / "calcul"
+        travail.mkdir()
+        (travail / "sortie.log").write_text("ok", encoding="utf-8")
+        p = base / "x.lilian"
         pr = LilianProject.create(p, "x")
         sid = pr.add_session("essai")
         pr.save_molecule(sid, "eau", "mol", "sdf")
-        pr.add_result(sid, "dock", "essai", {"a": 1}, {"ok": True}, "LIL1,VINA", "/tmp")
+        pr.add_result(sid, "dock", "essai", {"a": 1}, {"ok": True}, "LIL1,VINA", str(travail))
         pr.commit()
         pr.close()
         tables = {r[0] for r in sqlite3.connect(str(p)).execute(
@@ -5659,8 +5673,16 @@ class XtbCanDoTwoCoordinateScans(unittest.TestCase):
     def test_sequential_mode_keeps_the_other_distance_fixed(self):
         """Pendant la première étape, la seconde coordonnée ne doit pas dériver toute seule."""
         src = (Path(__file__).resolve().parents[1] / "lilian" / "qm" / "tasks.py").read_text(encoding="utf-8")
+        # LA FENÊTRE EST CELLE DE LA FONCTION, PAS UN NOMBRE DE CARACTÈRES.
+        #
+        # Chercher dans les 4200 premiers caractères liait le test à la longueur du code plutôt
+        # qu'à son contenu : ajouter un commentaire explicatif suffisait à le faire échouer alors
+        # que rien n'avait changé dans le comportement. On délimite donc la fonction par la
+        # suivante.
         i = src.index("def xtb_scan2d")
-        self.assertIn("keep = float(np.linalg.norm", src[i:i + 4200])
+        j = src.find("\ndef ", i + 1)
+        corps = src[i:j if j > 0 else len(src)]
+        self.assertIn("keep = float(np.linalg.norm", corps)
 
 
 class EngineFailuresAreExplained(unittest.TestCase):

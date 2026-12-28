@@ -210,9 +210,17 @@ class SelectionCroisee(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.dossier = Path("/tmp/figtest")
-        if not (cls.dossier / "figures_job.pkl").exists() and not (cls.dossier / "job.pkl").exists():
-            raise unittest.SkipTest("pas de travail de figures sous la main")
+        # LE TRAVAIL DE FIGURES EST CONSTRUIT, PLUS CHERCHÉ DANS « /tmp ».
+        #
+        # Ces tests visaient « /tmp/figtest », un dossier fabriqué à la main pendant une session de
+        # mise au point et absent du dépôt. Sur la machine de l'auteur comme dans l'intégration
+        # continue, il n'a jamais existé : les tests s'ignoraient en silence et annonçaient une
+        # couverture qu'ils n'apportaient pas. `aide_figtest` reconstruit un vrai travail par la
+        # chaîne réelle, PySCF puis recherche de points critiques.
+        import aide_figtest
+        if not aide_figtest.disponible():
+            raise unittest.SkipTest("PySCF absent : le travail de figures ne peut pas être construit")
+        cls.dossier = Path(aide_figtest.dossier())
 
     def _panneau(self):
         _app()
@@ -277,9 +285,10 @@ class BoucleDeRepeinture(unittest.TestCase):
         _app()
         from PySide6.QtCore import QEvent, QEventLoop, QObject, QTimer
         from lilian.ui.qtaim3d import Graphe3D
-        d = Path("/tmp/figtest")
-        if not (d / "figures_job.pkl").exists() and not (d / "job.pkl").exists():
-            self.skipTest("pas de travail de figures sous la main")
+        import aide_figtest
+        if not aide_figtest.disponible():
+            self.skipTest("PySCF absent : le travail de figures ne peut pas être construit")
+        d = Path(aide_figtest.dossier())
         g = Graphe3D(None, str(d))
         g.resize(1100, 720)
         g.show()
@@ -309,9 +318,10 @@ class BoucleDeRepeinture(unittest.TestCase):
         """La correction ne doit pas figer les étiquettes."""
         _app()
         from lilian.ui.qtaim3d import Graphe3D
-        d = Path("/tmp/figtest")
-        if not (d / "figures_job.pkl").exists() and not (d / "job.pkl").exists():
-            self.skipTest("pas de travail de figures sous la main")
+        import aide_figtest
+        if not aide_figtest.disponible():
+            self.skipTest("PySCF absent : le travail de figures ne peut pas être construit")
+        d = Path(aide_figtest.dossier())
         from PySide6.QtCore import QEventLoop, QTimer
         g = Graphe3D(None, str(d))
         g.resize(1100, 720)
@@ -358,9 +368,10 @@ class FigureDeSurface(unittest.TestCase):
 
     def test_la_figure_sort_a_la_bonne_taille(self):
         _app()
-        d = Path("/tmp/figtest")
-        if not (d / "job.pkl").exists():
-            self.skipTest("pas de travail de figures sous la main")
+        import aide_figtest
+        if not aide_figtest.disponible():
+            self.skipTest("PySCF absent : le travail de figures ne peut pas être construit")
+        d = Path(aide_figtest.dossier())
         import gc
         from lilian.dock import qtaimmm_figs as G
         from lilian.qm.orbitals import parse_molden
@@ -386,9 +397,10 @@ class GestesSurLaCarte(unittest.TestCase):
         from PySide6.QtCore import QEventLoop, QTimer
         from lilian.qm.orbitals import parse_molden
         from lilian.ui.cartes import PageCartes
-        d = Path("/tmp/figtest")
-        if not (d / "job.pkl").exists():
-            self.skipTest("pas de travail de figures sous la main")
+        import aide_figtest
+        if not aide_figtest.disponible():
+            self.skipTest("PySCF absent : le travail de figures ne peut pas être construit")
+        d = Path(aide_figtest.dossier())
         j = pickle.load(open(d / "job.pkl", "rb"))
         pg = PageCartes()
         pg.resize(1100, 740)
@@ -476,9 +488,10 @@ class FermerPendantUnCalcul(unittest.TestCase):
         from PySide6.QtCore import QEventLoop, QTimer
         from lilian.qm.orbitals import parse_molden
         from lilian.ui import cartes as C
-        d = Path("/tmp/figtest")
-        if not (d / "job.pkl").exists():
-            self.skipTest("pas de travail de figures sous la main")
+        import aide_figtest
+        if not aide_figtest.disponible():
+            self.skipTest("PySCF absent : le travail de figures ne peut pas être construit")
+        d = Path(aide_figtest.dossier())
         j = pickle.load(open(d / "job.pkl", "rb"))
         md = parse_molden(j["molden"])
         pg = C.PageCartes()
