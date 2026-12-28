@@ -434,6 +434,11 @@ def run_diversity(rows: List[Row], block: Dict, log: Log) -> Dict:
     from lilian.screen import chimie
     p = block.get("params") or {}
     vivantes = alive(rows)
+    # LA LARGEUR DE CASE EST LE RÉGLAGE NORMAL ; les bornes restent acceptées pour les chaînes
+    # déjà enregistrées, qui ne doivent pas cesser de fonctionner.
+    largeurs = {"mw": float(p.get("largeur_mw") or 0.0),
+                "logp": float(p.get("largeur_logp") or 0.0),
+                "tpsa": float(p.get("largeur_tpsa") or 0.0)}
     bornes = {"mw": _nombres(p.get("bornes_mw")), "logp": _nombres(p.get("bornes_logp")),
               "tpsa": _nombres(p.get("bornes_tpsa"))}
     # LES TROIS GRANDEURS SONT CALCULÉES ICI SI ELLES MANQUENT : la brique doit pouvoir servir
@@ -444,13 +449,13 @@ def run_diversity(rows: List[Row], block: Dict, log: Log) -> Dict:
     gardes, compte = chimie.repartir_en_cases(
         vivantes, bornes, par_case=int(p.get("par_case", 5)),
         colonne=str(p.get("column") or ""), meilleur_grand=bool(p.get("meilleur_grand", False)),
-        graine=int(p.get("seed", 2026)))
+        graine=int(p.get("seed", 2026)), largeurs=largeurs)
     garde = set(gardes)
     stats = {"kind": "diversity", "entrees": len(vivantes), "erreurs": 0, "ecartees": 0}
     for i, r in enumerate(vivantes):
-        r["case_mw"] = chimie.case_de(r.get("mw"), bornes["mw"])
-        r["case_logp"] = chimie.case_de(r.get("logp"), bornes["logp"])
-        r["case_tpsa"] = chimie.case_de(r.get("tpsa"), bornes["tpsa"])
+        for cle, nom in (("mw", "case_mw"), ("logp", "case_logp"), ("tpsa", "case_tpsa")):
+            r[nom] = (chimie.case_par_largeur(r.get(cle), largeurs[cle]) if largeurs[cle]
+                      else chimie.case_de(r.get(cle), bornes[cle]))
         if i not in garde:
             r["_out"] = _tr("diversité : la case (%s, %s, %s) était déjà pleine") % (
                 r["case_mw"], r["case_logp"], r["case_tpsa"])

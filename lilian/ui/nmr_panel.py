@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (QApplication, QDialog, QDialogButtonBox, QDoubleS
 from lilian.nmr import display, qmnmr
 from lilian.ui.nmr_dialog import StickPlot
 from lilian.ui.qmnmr_dialog import NmrSettingsWidget
+from lilian.ui import journal as J
 
 def _tr_journal(s) -> str:
     """Traduit une LIGNE DE JOURNAL avant de l'afficher.
@@ -236,7 +237,7 @@ class NmrPanel(QWidget):
             self.lbl.setText("Arrêt demandé…")
 
     def _on_log(self, line: str):
-        self.log.appendPlainText(_tr_journal(line))
+        J.ajouter(self.log, _tr_journal(line))
 
     def _on_progress(self, frac: float, text: str):
         self.bar.setValue(int(max(0.0, min(1.0, frac)) * 1000))

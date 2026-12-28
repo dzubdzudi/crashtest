@@ -1813,6 +1813,15 @@ class CalcPanel(QWidget):
         self.scan_slider = QSlider(Qt.Horizontal); self.scan_slider.valueChanged.connect(self._scan_pick)
         hb = QHBoxLayout()
         self.b_play = BoutonEtroit("▶ Animer"); self.b_play.clicked.connect(self._scan_play)
+        # UN BOUTON POUR SAUTER AU SOMMET DU CHEMIN.
+        #
+        # Sur une bande élastique, la géométrie qui intéresse est celle du col — et accessoirement
+        # celles des creux de part et d'autre. Les retrouver au curseur parmi onze images demande
+        # de les essayer une à une ; le calcul, lui, sait déjà laquelle c'est.
+        self.b_sommet = BoutonEtroit(_tr("Sommet"))
+        self.b_sommet.clicked.connect(self._aller_au_sommet)
+        self.b_sommet.setVisible(False)
+        self._sommet_image = None
         self.b_play.setObjectName("play")        # vert dans les deux thèmes
         # RÉGLAGE DE VITESSE.
         #
@@ -1848,7 +1857,8 @@ class CalcPanel(QWidget):
         self.b_anim_save.setToolTip("Enregistre le chemin complet en GIF animé, ou en MP4 si le codeur "
                                     "vidéo est présent.")
         self.b_anim_save.clicked.connect(self._export_animation)
-        hb.addWidget(self.b_play); hb.addWidget(self.scan_vitesse); hb.addWidget(self.chk_fusion)
+        hb.addWidget(self.b_play); hb.addWidget(self.b_sommet)
+        hb.addWidget(self.scan_vitesse); hb.addWidget(self.chk_fusion)
         hb.addWidget(b2); hb.addWidget(self.b_refine)
         hb.addWidget(self.b_anim_save)
         # Blocs de configuration qu'on replie une fois le scan terminé : à ce moment-là on regarde la
@@ -3784,10 +3794,14 @@ class CalcPanel(QWidget):
         qu'une à la fois.
         """
         s = _tr_journal(s)
-        self.logbox.appendPlainText(s)
-        self.scan_log.appendPlainText(s)
-        sb = self.scan_log.verticalScrollBar()
-        sb.setValue(sb.maximum())
+        # ON NE DESCEND QUE SI LE LECTEUR SUIVAIT DÉJÀ.
+        #
+        # La vue était ramenée en bas à chaque ligne. Remonter pour relire un message devenait
+        # donc impossible pendant qu'un calcul tourne : le geste était annulé par la ligne
+        # suivante, et l'on croyait que la molette ou le pavé tactile ne fonctionnaient pas.
+        from lilian.ui import journal as J
+        J.ajouter(self.logbox, s)
+        J.ajouter(self.scan_log, s)
         # ET LA FENÊTRE DE LA BANDE ÉLASTIQUE, quand elle est ouverte.
         #
         # Elle occupe tout l'écran et masque la fenêtre principale : sans cette ligne, le journal
@@ -4091,6 +4105,35 @@ class CalcPanel(QWidget):
             self.scan_info.setTextFormat(Qt.RichText)
             if res.get("failed"):
                 lines.append(_tr("⚠ optimisations non convergées : barrière peu fiable"))
+            # ---- LA BANDE ÉLASTIQUE REND LA MAIN À LA FENÊTRE PRINCIPALE.
+            #
+            # Son éditeur occupe tout l'écran : le graphe s'ouvrait donc DERRIÈRE lui, et le calcul
+            # semblait finir sans rien produire. La fenêtre de dessin a fait son travail dès que le
+            # chemin existe ; on la referme pour montrer le résultat, après l'avoir dit dans son
+            # propre journal — qui est l'endroit que l'utilisateur regarde à ce moment-là.
+            if res.get("chemin_kind") == "neb":
+                fen = getattr(self, "_neb_fen", None)
+                if fen is not None and fen.isVisible():
+                    fen.panneau.dire(_tr("Chemin obtenu : la fenêtre se referme pour afficher le "
+                                         "graphe et l'animation."))
+                    fen.close()
+                try:
+                    self.window().raise_()
+                    self.window().activateWindow()
+                except Exception:
+                    pass
+            # LA PREMIÈRE IMAGE EST MISE À L'ÉCRAN TOUT DE SUITE.
+            #
+            # Le curseur partait à zéro mais la vue 3D gardait la molécule d'avant : on appuyait
+            # sur « Animer » sans savoir d'où l'on partait, et les géométries du sommet et des
+            # creux — la seule chose qu'on veuille vraiment regarder — n'étaient jamais montrées.
+            self.scan_slider.setValue(0)
+            self._scan_pick(0)
+            self._sommet_image = res.get("sommet")
+            self.b_sommet.setVisible(self._sommet_image is not None)
+            if self._sommet_image is not None:
+                self.b_sommet.setToolTip(_tr("Montre l'image %d, le point le plus haut du chemin.")
+                                         % (int(self._sommet_image) + 1))
             self._goto_tab(self.SCAN_TAB)      # on reste sur le scan : c'est là qu'on travaille
             view.show_frame(self.scan_frames[0])
         if res.get("preds") is not None:                       # RMN quantique
@@ -4616,6 +4659,14 @@ class CalcPanel(QWidget):
         """Change la cadence SANS interrompre l'animation en cours."""
         if getattr(self, "_play_timer", None) is not None and self._play_timer.isActive():
             self._play_timer.setInterval(self._pas_animation())
+
+    def _aller_au_sommet(self):
+        """Met le curseur sur l'image la plus haute du chemin, et la montre en 3D."""
+        if self._sommet_image is None:
+            return
+        i = max(0, min(int(self._sommet_image), self.scan_slider.maximum()))
+        self.scan_slider.setValue(i)
+        self._scan_pick(i)
 
     def _scan_play(self):
         """Joue le chemin comme une vidéo : la 3D, le curseur et le point sur la courbe avancent ensemble.

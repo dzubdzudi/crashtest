@@ -28,12 +28,13 @@ from PySide6.QtGui import QColor, QDrag, QFont, QKeySequence, QShortcut
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QFormLayout,
                                QFrame, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMessageBox,
                                QPlainTextEdit, QProgressBar, QPushButton, QScrollArea, QSpinBox, QTableWidget,
-                               QTableWidgetItem, QVBoxLayout, QWidget)
+                               QTableWidgetItem, QToolButton, QVBoxLayout, QWidget)
 
 from lilian.repro import code as repro
 from lilian.screen import blocks as B
 from lilian.screen import pipeline as P
 from lilian.ui.blueprint import BlueprintCanvas
+from lilian.ui import journal as J
 
 def _tr_journal(s) -> str:
     """Traduit une LIGNE DE JOURNAL avant de l'afficher (voir `calc_panel._tr_journal`)."""
@@ -81,7 +82,7 @@ class BrickChip(QFrame):
         v = QVBoxLayout(self)
         v.setContentsMargins(7, 4, 7, 4)
         v.setSpacing(1)
-        t = QLabel(d.label)
+        t = QLabel(_tr(d.label))
         t.setWordWrap(True)
         t.setStyleSheet("font-weight:bold;font-size:11px;color:#16181c;background:transparent;border:none;")
         v.addWidget(t)
@@ -547,7 +548,7 @@ class ScreeningWindow(QMainWindow):
         if d is None:
             return
         if d.unique and any(b["kind"] == kind for b in self.chain):
-            self.lbl.setText(_tr("« %s » ne peut figurer qu'une fois.") % d.label)
+            self.lbl.setText(_tr("« %s » ne peut figurer qu'une fois.") % _tr(d.label))
             return
         self._push_undo()
         blk = self._new_block(kind)
@@ -556,14 +557,14 @@ class ScreeningWindow(QMainWindow):
         blk["pos"] = [(max(xs) + 336.0) if xs else 20.0, (ys[-1] + 30.0) if ys else 36.0]
         self.chain.append(blk)
         self.canvas.set_blocks(self.chain, len(self.chain) - 1, self.canvas.links)
-        self.lbl.setText(_tr("« %s » ajoutée. Double-clique dessus pour ses réglages.") % d.label)
+        self.lbl.setText(_tr("« %s » ajoutée. Double-clique dessus pour ses réglages.") % _tr(d.label))
 
     def _drop_brick(self, kind: str, x: float, y: float):
         d = B.BY_KIND.get(kind)
         if d is None:
             return
         if d.unique and any(b["kind"] == kind for b in self.chain):
-            self.lbl.setText(_tr("« %s » ne peut figurer qu'une fois.") % d.label)
+            self.lbl.setText(_tr("« %s » ne peut figurer qu'une fois.") % _tr(d.label))
             return
         self._push_undo()
         blk = self._new_block(kind)
@@ -573,7 +574,7 @@ class ScreeningWindow(QMainWindow):
         # pas d'ouverture automatique des réglages : une fenêtre modale qui surgit à chaque dépôt empêche
         # d'enchaîner les briques. Le double-clic (ou le menu contextuel) ouvre les réglages quand on le veut.
         self.lbl.setText(_tr("« %s » posée. Double-clique dessus pour ses réglages, tire un fil depuis son tenon "
-                         "pour la relier.") % d.label)
+                         "pour la relier.") % _tr(d.label))
 
     def _remove(self, i: int):
         if not (0 <= i < len(self.chain)):
@@ -584,7 +585,7 @@ class ScreeningWindow(QMainWindow):
         del self.chain[i]
         self.canvas.links = [(a, b) for a, b in self.canvas.links if a != bid and b != bid]
         self.canvas.set_blocks(self.chain, max(0, i - 1), self.canvas.links)
-        self.lbl.setText(_tr("« %s » retirée — Ctrl+Z pour la remettre.") % d.label)
+        self.lbl.setText(_tr("« %s » retirée — Ctrl+Z pour la remettre.") % _tr(d.label))
 
     def _preset_chosen(self, _idx: int):
         kinds = self.preset.currentData()
@@ -615,18 +616,35 @@ class ScreeningWindow(QMainWindow):
     def _on_selected(self, i: int):
         if 0 <= i < len(self.chain):
             d = B.BY_KIND[self.chain[i]["kind"]]
-            self.lbl.setText(_tr("%d. %s — difficulté %d/5. Double-clic = réglages.") % (i + 1, d.label, d.difficulty))
+            self.lbl.setText(_tr("%d. %s — difficulté %d/5. Double-clic = réglages.")
+                             % (i + 1, _tr(d.label), d.difficulty))
 
     # ------------------------------------------------------------ réglages d'une brique
     def _edit_block(self, i: int):
         """Petite fenêtre de réglages, à côté de la brique : le canevas garde toute la place."""
+        dlg = self._fenetre_de_reglages(i)
+        if dlg is not None:
+            dlg.exec()
+
+    def _fenetre_de_reglages(self, i: int):
+        """Construit la fenêtre de réglages SANS l'ouvrir, et la rend.
+
+        Construire et ouvrir dans la même fonction rendait la mise en page intestable : y toucher
+        demandait d'ouvrir une fenêtre modale, donc d'arrêter le programme pour l'inspecter. Séparer
+        les deux laisse vérifier ce qui est dessiné sans jamais rendre la main à l'utilisateur.
+        """
         if not (0 <= i < len(self.chain)):
-            return
+            return None
         blk = self.chain[i]
         d = B.BY_KIND[blk["kind"]]
         self._push_undo()
         dlg = QDialog(self)
-        dlg.setWindowTitle("%d. %s" % (i + 1, d.label))
+        # LE TITRE EST ASSEMBLÉ APRÈS TRADUCTION DE SES MORCEAUX.
+        #
+        # Formaté d'abord, il devenait une chaîne qu'aucune table ne peut plus reconnaître :
+        # « 5. Tri par diversité physico-chimique » restait donc en français en haut de la
+        # fenêtre de réglages, alors même que le libellé de la brique, lui, était traduit.
+        dlg.setWindowTitle("%d. %s" % (i + 1, _tr(d.label)))
         dlg.resize(560, 620)
         v = QVBoxLayout(dlg)
         col = B.DIFFICULTY_COLOR.get(d.difficulty, (120, 120, 120))
@@ -636,19 +654,35 @@ class ScreeningWindow(QMainWindow):
                          _tr(d.cost), _tr(d.help)))
         head.setWordWrap(True)
         head.setTextFormat(Qt.RichText)
-        v.addWidget(head)
         area = QScrollArea()
         area.setWidgetResizable(True)
         host = QWidget()
         hv = QVBoxLayout(host)
+        # LE SCHÉMA ET L'EXPLICATION DÉFILENT AVEC LE RESTE.
+        #
+        # Posés hors de la zone défilante, ils gardaient leur hauteur quoi qu'il arrive : sur un
+        # écran modeste, l'explication se faisait couper par le bas sans aucun moyen d'en voir la
+        # fin, et les réglages se retrouvaient écrasés dans ce qui restait. Un texte qu'on ne peut
+        # pas faire défiler est un texte qu'on n'a pas écrit.
+        #
+        # LE SCHÉMA VIENT AVANT L'EXPLICATION, quand la brique en a un : « on découpe l'espace
+        # physico-chimique en cases et on n'en garde qu'un petit nombre par case » demande au
+        # lecteur de se représenter un volume à trois dimensions découpé en cubes. Le dessin le
+        # fait à sa place, et le texte n'a plus qu'à le commenter.
+        if getattr(d, "illustration", ""):
+            from lilian.ui import schemas
+            fig = schemas.schema_pour(d.illustration, dlg)
+            if fig is not None:
+                hv.addWidget(fig)
+        hv.addWidget(head)
         if d.params:
             g = QGroupBox("Réglages")
             f = QFormLayout(g)
             for prm in d.params:
                 w = self._param_widget(blk, prm)
-                f.addRow(prm.label if prm.kind != "bool" else "", w)
+                f.addRow(_tr(prm.label) if prm.kind != "bool" else "", w)
                 if prm.help:
-                    note = QLabel(prm.help)
+                    note = QLabel(_tr(prm.help))
                     note.setWordWrap(True)
                     f.addRow("", note)
             hv.addWidget(g)
@@ -711,7 +745,7 @@ class ScreeningWindow(QMainWindow):
         b.clicked.connect(dlg.accept)
         bas.addWidget(b)
         v.addLayout(bas)
-        dlg.exec()
+        return dlg
 
     #: Au-delà, on prévient avant de lancer : compter coûte alors le prix du calcul lui-même.
     DIFFICULTE_LOURDE = 4
@@ -742,7 +776,7 @@ class ScreeningWindow(QMainWindow):
         if not chemin or not _P(chemin).exists():
             self._dire_au_comptage(_tr("Indique d'abord le fichier CSV d'entrée."))
             return
-        lourdes = [B.BY_KIND[b["kind"]].label for b in sous_chaine
+        lourdes = [_tr(B.BY_KIND[b["kind"]].label) for b in sous_chaine
                    if B.BY_KIND[b["kind"]].difficulty >= self.DIFFICULTE_LOURDE]
         if lourdes:
             boite = QMessageBox(self)
@@ -926,7 +960,7 @@ class ScreeningWindow(QMainWindow):
     def _param_widget(self, blk: Dict, prm: B.Param) -> QWidget:
         cur = (blk.setdefault("params", {})).get(prm.key, prm.default)
         if prm.kind == "bool":
-            w = QCheckBox(prm.label)
+            w = QCheckBox(_tr(prm.label))
             w.setChecked(bool(cur))
             w.toggled.connect(lambda on, k=prm.key: self._set_param(blk, k, on))
             return w
@@ -1002,6 +1036,16 @@ class ScreeningWindow(QMainWindow):
             except Exception as e:
                 self.lbl.setText("⚠ " + str(e))
 
+    def _expliquer_grandeur(self, m: "B.Metric"):
+        """Montre comment une grandeur est obtenue, en toutes lettres."""
+        b = QMessageBox(self)
+        b.setIcon(QMessageBox.Information)
+        b.setWindowTitle(_tr(m.label))
+        b.setTextFormat(Qt.RichText)
+        b.setText("<b>%s</b>%s" % (_tr(m.label), (" (%s)" % _tr(m.unit)) if m.unit else ""))
+        b.setInformativeText(_tr(m.help))
+        b.exec()
+
     def _set_param(self, blk: Dict, key: str, value):
         blk.setdefault("params", {})[key] = value
         self.canvas.update()
@@ -1011,9 +1055,25 @@ class ScreeningWindow(QMainWindow):
         self._metric_rows.append((blk, m, host))
         h = QHBoxLayout(host)
         h.setContentsMargins(0, 0, 0, 0)
-        on = QCheckBox(m.label + (f" ({m.unit})" if m.unit else ""))
+        # LE LIBELLÉ EST TRADUIT AVANT D'ÊTRE ASSEMBLÉ AVEC SON UNITÉ.
+        #
+        # Collés d'abord, les deux morceaux forment une chaîne qu'aucune table ne contient —
+        # « log S estimé (ESOL) (log mol/L) » — et le traducteur, qui cherche la chaîne entière,
+        # passe à côté. Le libellé restait donc en français dans une interface anglaise.
+        on = QCheckBox(_tr(m.label) + (f" ({_tr(m.unit)})" if m.unit else ""))
         on.setChecked(m.key in blk.setdefault("metrics", []))
         h.addWidget(on, 1)
+        if m.help:
+            # UN « ? » DIT D'OÙ SORT LE NOMBRE. Un nom de colonne ne le dit pas, et une case
+            # cochée « franchit probablement la barrière » se lit comme une prédiction alors que
+            # c'est un seuil sur quatre descripteurs.
+            q = QToolButton()
+            q.setText("?")
+            q.setAutoRaise(True)
+            q.setToolTip(_tr(m.help))
+            q.setFixedWidth(20)
+            q.clicked.connect(lambda _=False, _m=m: self._expliquer_grandeur(_m))
+            h.addWidget(q)
         filt = blk.setdefault("filters", {}).setdefault(m.key, {"on": False, "min": m.default_min,
                                                                 "max": m.default_max})
         chk = QCheckBox("filtrer")
@@ -1138,7 +1198,7 @@ class ScreeningWindow(QMainWindow):
         self.thread = ScreenThread(list(chain), wd, self.b_resume.isChecked())
         # Les lignes passent par la traduction avant l'affichage : les blocs du criblage écrivent
         # leurs messages en français depuis `screen/pipeline.py`, qui n'a pas à les connaître.
-        self.thread.log.connect(lambda s: self.logbox.appendPlainText(_tr_journal(s)))
+        self.thread.log.connect(lambda s: J.ajouter(self.logbox, _tr_journal(s)))
         self.thread.progress.connect(self._progress)
         self.thread.done.connect(self._finished)
         self.thread.start()
@@ -1191,7 +1251,7 @@ class ScreeningWindow(QMainWindow):
         self.summary.setRowCount(len(stats))
         for r, s in enumerate(stats):
             d = B.BY_KIND.get(s["kind"])
-            vals = [d.label if d else s["kind"], f"{d.difficulty}/5" if d else "", str(s.get("entrees", "")),
+            vals = [_tr(d.label) if d else s["kind"], f"{d.difficulty}/5" if d else "", str(s.get("entrees", "")),
                     str(s.get("sorties", "")), str(s.get("ecartees", "")), str(s.get("erreurs", "")),
                     Path(s["fichier_retirees"]).name if s.get("fichier_retirees") else ""]
             for c, t in enumerate(vals):

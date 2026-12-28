@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog,
                                QTableWidgetItem, QVBoxLayout, QWidget)
 
 from lilian.dock import qtaimmm as Q
+from lilian.ui import journal as J
 
 def _tr_journal(s) -> str:
     """Traduit une LIGNE DE JOURNAL avant de l'afficher.
@@ -2717,7 +2718,7 @@ class RunOverlay(QWidget):
         self.stopped.emit()
 
     def append(self, line: str):
-        self.log.appendPlainText(_tr_journal(line))
+        J.ajouter(self.log, _tr_journal(line))
         sb = self.log.verticalScrollBar()
         sb.setValue(sb.maximum())
 

@@ -10,6 +10,17 @@ Ces messages arrivent dans l'interface par `on_log`, qui les traduit à l'affich
 """
 
 MOTEURS = {
+    '  %d gradients calculés — %d %%':
+        '  %d gradients computed — %d %%',
+    'au plus %s':
+        'at most %s',
+    '%d min %02d s':
+        '%d min %02d s',
+    '%d h %02d min':
+        '%d h %02d min',
+    '%d s':
+        '%d s',
+
     "Mémoire insuffisante pendant la construction des termes de Coulomb et d'échange%s. Le calcul a déjà été repris une fois avec une promesse de mémoire réduite, sans succès. Trois parades, de la plus simple à la plus radicale : réduire le nombre de fils de calcul dans « Extras » — chaque fil réserve sa propre place —, prendre une base plus petite, dont la taille des tableaux suit la quatrième puissance, ou fermer les autres applications. Pour un scan, un niveau semi-empirique (GFN2-xTB) fait le même travail sans ce coût.":
         'Not enough memory while building the Coulomb and exchange terms%s. The calculation was already retried once with a smaller memory promise, without success. Three ways out, from the simplest to the most drastic: reduce the number of compute threads in “Extras” — each thread reserves its own space —, choose a smaller basis set, whose array sizes follow the fourth power, or close other applications. For a scan, a semi-empirical level (GFN2-xTB) does the same job without this cost.',
     'Mémoire refusée par le système : on reprend le calcul en promettant %d Go au lieu de %d.':

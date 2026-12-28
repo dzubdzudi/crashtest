@@ -7,6 +7,14 @@ aux deux instants où l'on regarde la fenêtre.
 """
 
 MD = {
+    "ANALYSE DE TRAJECTOIRE INTERROMPUE : %s — l'écart du ligand, les contacts et les liaisons hydrogène manqueront au rapport.":
+        'TRAJECTORY ANALYSIS INTERRUPTED: %s — ligand RMSD, contacts and hydrogen bonds will be missing from the report.',
+
+    'Analyse de trajectoire refaite : celle qui était en mémoire datait de la version %s, le logiciel est en %s.':
+        'Trajectory analysis redone: the one in store was made by version %s, the software is at %s.',
+    "Analyse de trajectoire refaite : la version qui l'a produite n'est pas connue.":
+        'Trajectory analysis redone: the version that produced it is not known.',
+
     "Aucun repère de superposition : le système ne contient que le ligand. L'écart du ligand dans la poche n'a pas de sens ici ; le reste est calculé.":
         "No reference to superpose on: the system holds only the ligand. The ligand's movement inside the site is meaningless here; the rest is computed.",
     'Superposition sur : %s (%d atomes).':

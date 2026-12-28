@@ -23,6 +23,127 @@ from typing import Dict
 
 #: Dock QTAIM/MM. Le panneau que l'utilisateur a signalé comme « quasiment tout en français ».
 QTAIMMM: Dict[str, str] = {
+    'Sommet':
+        'Summit',
+    "Montre l'image %d, le point le plus haut du chemin.":
+        'Shows image %d, the highest point of the path.',
+    "Chemin obtenu : la fenêtre se referme pour afficher le graphe et l'animation.":
+        'Path obtained: this window is closing to show the plot and the animation.',
+    'Appliquer cette image':
+        'Apply this image',
+    'Affiner autour du maximum':
+        'Refine around the maximum',
+    "Enregistrer l'animation…":
+        'Save the animation…',
+
+    'gardée':
+        'kept',
+    'écartée : la case était pleine':
+        'dropped: the bin was full',
+    "Largeur d'une case en masse molaire (g/mol)":
+        'Bin width in molecular weight (g/mol)',
+    "Largeur d'une case en logP":
+        'Bin width in logP',
+    "Largeur d'une case en TPSA (Å²)":
+        'Bin width in TPSA (Å²)',
+    "Chaque molécule a trois nombres : sa masse molaire, son logP et sa TPSA. Ces trois nombres la placent en un point d'un espace à trois dimensions — c'est le cube du schéma. On découpe ce cube en petits cubes réguliers, et <b>on ne garde qu'un petit nombre de molécules par petit cube</b> : les autres sont écartées, si serrées soient-elles autour d'un bon score.<br><br><b>Pourquoi.</b> Garder « les mille meilleures » d'un criblage donne mille analogues du même squelette : le score récompense une famille, et la liste finale n'explore rien. Sur le schéma, cela revient à prendre tous les points d'un seul petit cube en laissant les autres vides. Le tri force la variété là où elle compte — ce qu'on peut formuler, doser et faire entrer dans une cellule.<br><br><b>Tu règles la largeur d'un petit cube</b>, pas ses bornes : « 50 g/mol », « 0,5 unité de logP », « 10 Å² ». Une largeur se dit en une fois, se comprend sans tableau, et découpe n'importe quelle chimiothèque de la même façon — là où une liste de bornes posée sur des fragments n'a plus de sens sur des composés entiers. Le bouton « Combien en reste-t-il ? » montre en même temps les repères de ton lot (minimum, quartiles, maximum) pour choisir ces largeurs en connaissance de cause.":
+        'Every molecule has three numbers: its molecular weight, its logP and its TPSA. Those three numbers place it at a point of a three-dimensional space — the cube in the diagram. That cube is cut into regular small cubes, and <b>only a small number of molecules is kept per small cube</b>: the others are dropped, however tightly packed around a good score.<br><br><b>Why.</b> Keeping “the best thousand” of a screen gives a thousand analogues of the same scaffold: the score rewards one family, and the final list explores nothing. On the diagram, that amounts to taking every point of a single small cube and leaving the others empty. The sorting forces variety where it counts — what you can formulate, dose and get into a cell.<br><br><b>You set the width of a small cube</b>, not its bounds: “50 g/mol”, “0.5 logP unit”, “10 Å²”. A width is stated once, understood without a table, and cuts any library the same way — where a list of bounds placed on fragments no longer makes sense on whole compounds. The “How many compounds are left?” button shows the reference points of your batch (minimum, quartiles, maximum) at the same time, so you can choose those widths knowingly.',
+
+    'Somme des charges formelles après application des règles de pKa par famille. Un acide carboxylique donne −1 au-dessus de pH 4,2 ; une amine aliphatique +1 au-dessous de pH 10.':
+        'Sum of the formal charges after the pKa rules for each family are applied. A carboxylic acid gives −1 above pH 4.2; an aliphatic amine +1 below pH 10.',
+    "Nombre de formes tautomères dénombrées par RDKit. La forme retenue est le tautomère canonique ; ce compte dit seulement combien d'autres existent — plus il est élevé, plus le choix de la forme compte pour le docking.":
+        'Number of tautomeric forms enumerated by RDKit. The form kept is the canonical tautomer; this count only says how many others exist — the higher it is, the more the choice of form matters for docking.',
+    'Score QED de Bickerton (2012) : combine huit descripteurs — masse, logP, polarité, donneurs, accepteurs, cycles aromatiques, rotables, alertes — en une note de 0 à 1 par une moyenne géométrique de fonctions de désirabilité ajustées sur des médicaments commercialisés. Une note élevée dit « ressemble à un médicament oral », pas « sera actif ».':
+        "Bickerton's QED score (2012): combines eight descriptors — weight, logP, polarity, donors, acceptors, aromatic rings, rotatable bonds, alerts — into a 0-to-1 mark, as a geometric mean of desirability functions fitted on marketed drugs. A high mark says “looks like an oral drug”, not “will be active”.",
+    "Équation ESOL de Delaney (2004), une régression publiée sur 2 874 composés : logS = 0,16 − 0,63·clogP − 0,0062·MW + 0,066·rotables − 0,74·(fraction d'atomes aromatiques). Quatre descripteurs, pas de modèle appris : estimation grossière, reproductible et vérifiable ligne à ligne.":
+        "Delaney's ESOL equation (2004), a regression published on 2,874 compounds: logS = 0.16 − 0.63·clogP − 0.0062·MW + 0.066·rotatable − 0.74·(fraction of aromatic atoms). Four descriptors, no trained model: a rough estimate, reproducible and checkable line by line.",
+    "logP corrigé de la charge nette au pH : une unité de log retirée par charge. C'est la correction la plus simple qui soit, et elle ne prétend à rien de plus — elle évite seulement de présenter le logP d'une forme neutre pour une molécule qui est ionisée au pH du test. Exige la brique « Protonation » en amont pour connaître la charge.":
+        'logP corrected for the net charge at that pH: one log unit removed per charge. It is the simplest correction there is, and claims nothing more — it only avoids presenting the logP of a neutral form for a molecule that is ionised at the pH of the test. Needs the “Protonation” brick upstream to know the charge.',
+    "Proportion de carbones hybridés sp³ parmi tous les carbones (RDKit). Mesure le caractère « tridimensionnel » d'une molécule : une valeur basse signale un composé plat, souvent moins soluble et plus promiscue.":
+        'Proportion of sp³-hybridised carbons among all carbons (RDKit). Measures how “three-dimensional” a molecule is: a low value flags a flat compound, often less soluble and more promiscuous.',
+    'Réfractivité molaire de Crippen et Wildman (1999), somme de contributions atomiques. Approche le volume polarisable ; elle figure dans le filtre de Ghose, borné à 40–130.':
+        'Molar refractivity of Crippen and Wildman (1999), a sum of atomic contributions. Approximates the polarisable volume; it appears in the Ghose filter, bounded to 40–130.',
+    "Centres chiraux comptés par RDKit, attribués ou non. Un composé à plusieurs centres non attribués demandera une séparation ou une synthèse stéréosélective : c'est un coût réel, pas une propriété.":
+        'Chiral centres counted by RDKit, assigned or not. A compound with several unassigned centres will need a separation or a stereoselective synthesis: that is a real cost, not a property.',
+    "Règle de cinq (Lipinski, 1997) : MW ≤ 500, logP ≤ 5, donneurs ≤ 5, accepteurs ≤ 10. On compte les conditions enfreintes plutôt que de trancher, parce qu'une violation est tolérée en pratique et que la règle décrit l'absorption orale, pas l'activité.":
+        'Rule of five (Lipinski, 1997): MW ≤ 500, logP ≤ 5, donors ≤ 5, acceptors ≤ 10. Breached conditions are counted rather than decided, because one violation is tolerated in practice and the rule describes oral absorption, not activity.',
+    'Veber (2002) : rotables ≤ 10 et TPSA ≤ 140 Å². Deux descripteurs liés à la biodisponibilité orale chez le rat, mesurée sur 1 100 composés.':
+        'Veber (2002): rotatable bonds ≤ 10 and TPSA ≤ 140 Å². Two descriptors tied to oral bioavailability in the rat, measured on 1,100 compounds.',
+    'Ghose (1999) : 160 ≤ MW ≤ 480, −0,4 ≤ logP ≤ 5,6, 20 ≤ atomes lourds ≤ 70, 40 ≤ réfractivité ≤ 130. Un intervalle, et non un plafond : trop petit compte aussi.':
+        'Ghose (1999): 160 ≤ MW ≤ 480, −0.4 ≤ logP ≤ 5.6, 20 ≤ heavy atoms ≤ 70, 40 ≤ refractivity ≤ 130. A range, not a ceiling: too small counts too.',
+    "Egan (2000) : TPSA ≤ 131,6 Å² et −1 ≤ logP ≤ 5,88, deux bornes tirées d'un modèle de l'absorption intestinale passive.":
+        'Egan (2000): TPSA ≤ 131.6 Å² and −1 ≤ logP ≤ 5.88, two bounds drawn from a model of passive intestinal absorption.',
+    'Muegge (2001), sept conditions : 200 ≤ MW ≤ 600, −2 ≤ logP ≤ 5, TPSA ≤ 150 Å², cycles ≤ 7, donneurs ≤ 5, accepteurs ≤ 10, rotables ≤ 15.':
+        'Muegge (2001), seven conditions: 200 ≤ MW ≤ 600, −2 ≤ logP ≤ 5, TPSA ≤ 150 Å², rings ≤ 7, donors ≤ 5, acceptors ≤ 10, rotatable bonds ≤ 15.',
+    'Règle de trois (Congreve, 2003), pour les FRAGMENTS : MW ≤ 300, logP ≤ 3, donneurs ≤ 3, accepteurs ≤ 3, rotables ≤ 3. Sans objet si tu cribles des composés entiers.':
+        'Rule of three (Congreve, 2003), for FRAGMENTS: MW ≤ 300, logP ≤ 3, donors ≤ 3, acceptors ≤ 3, rotatable bonds ≤ 3. Not applicable if you are screening whole compounds.',
+    'Tête de série : 250 ≤ MW ≤ 350, logP ≤ 3,5, rotables ≤ 7. Plus serré que Lipinski, à dessein : un composé optimisé grossit, donc on part plus petit.':
+        'Lead-likeness: 250 ≤ MW ≤ 350, logP ≤ 3.5, rotatable bonds ≤ 7. Tighter than Lipinski, deliberately: an optimised compound grows, so you start smaller.',
+    "CE N'EST PAS UNE PRÉDICTION, c'est un seuil sur quatre descripteurs : TPSA ≤ 90 Å², MW ≤ 450, donneurs ≤ 3 et 1 ≤ logP ≤ 4. Ces bornes viennent des intervalles observés chez les médicaments du système nerveux central (Egan, Lanevskij et les travaux sur le CNS MPO). Elles décrivent une tendance de population : une molécule qui les respecte n'entrera pas forcément dans le cerveau, et le transport actif — notamment l'efflux par la P-glycoprotéine, que AUCUN de ces quatre nombres ne voit — suffit à exclure un composé par ailleurs conforme.":
+        'THIS IS NOT A PREDICTION, it is a threshold on four descriptors: TPSA ≤ 90 Å², MW ≤ 450, donors ≤ 3 and 1 ≤ logP ≤ 4. These bounds come from the ranges observed among central-nervous-system drugs (Egan, Lanevskij, and the CNS MPO work). They describe a population tendency: a molecule that respects them will not necessarily enter the brain, and active transport — notably P-glycoprotein efflux, which NONE of these four numbers sees — is enough to rule out an otherwise compliant compound.',
+    'Nombre de motifs reconnus par les catalogues choisis : BRENK (fonctions indésirables en tête de série), NIH (motifs réactifs ou perturbateurs de dosage), PAINS (Baell et Holloway, 2010 — composés qui ressortent actifs dans des essais sans rapport). Une alerte est un signalement à vérifier, pas une condamnation.':
+        'Number of patterns recognised by the chosen catalogues: BRENK (functions unwanted in a lead), NIH (reactive or assay-interfering motifs), PAINS (Baell and Holloway, 2010 — compounds that come out active in unrelated assays). An alert is something to check, not a conviction.',
+    'Plus forte similarité de Tanimoto aux références, sur empreinte circulaire de Morgan (rayon et taille réglables). 1 signifie empreintes identiques — pas forcément molécules identiques, deux structures pouvant partager tous leurs environnements.':
+        'Highest Tanimoto similarity to the references, on a Morgan circular fingerprint (radius and size adjustable). 1 means identical fingerprints — not necessarily identical molecules, since two structures can share every environment.',
+    '1 si AU MOINS UN conformère satisfait TOUTES les contraintes de distance à la fois. Les conformères sont engendrés par ETKDGv3 avec la graine indiquée, donc le résultat est reproductible ; en demander davantage rend le filtre plus permissif, pas plus juste.':
+        '1 if AT LEAST ONE conformer satisfies ALL the distance constraints at once. Conformers are generated by ETKDGv3 with the given seed, so the result is reproducible; asking for more makes the filter more permissive, not more correct.',
+
+    'glisser : déplacer · molette : zoom · Maj+glisser : tourner · Ctrl+glisser : basculer · Maj+molette : avancer la coupe · clic sur un point critique : le désigner':
+        'drag: move · wheel: zoom · Shift+drag: rotate · Ctrl+drag: tilt · Shift+wheel: advance the slice · click a critical point: select it',
+
+    'figure « %s » non produite : %s':
+        'figure “%s” not produced: %s',
+    'équilibrage NVT…':
+        'NVT equilibration…',
+    'équilibrage NPT…':
+        'NPT equilibration…',
+    'équilibrage NPT (%g ps)…':
+        'NPT equilibration (%g ps)…',
+    'référence TMS…':
+        'TMS reference…',
+    'états excités (TD-DFT)…':
+        'excited states (TD-DFT)…',
+    'écrans RMN (GIAO)…':
+        'NMR shieldings (GIAO)…',
+    'état neutre…':
+        'neutral state…',
+    'cation (N−1 électrons)…':
+        'cation (N−1 electrons)…',
+    'anion (N+1 électrons)…':
+        'anion (N+1 electrons)…',
+    'Potentiel électrostatique…':
+        'Electrostatic potential…',
+    "Recherche de l'état de transition…":
+        'Searching for the transition state…',
+    'Chemin de réaction (IRC)…':
+        'Reaction path (IRC)…',
+    'Scan à deux coordonnées…':
+        'Two-coordinate scan…',
+    "Optimiser d'abord (orbitales, Fukui, scan)":
+        'Optimise first (orbitals, Fukui, scan)',
+    'glisser : déplacer · molette : zoom · Maj+glisser : tourner · Ctrl':
+        'drag: move · wheel: zoom · Shift+drag: rotate · Ctrl',
+    "Ce code rejoue le docking à l'identique. L'onglet « Reproductibilité » explique chaque partie.":
+        'This code replays the docking exactly. The “Reproducibility” tab explains every part.',
+    'Projet enregistré : %s':
+        'Project saved: %s',
+    "<span style='color:rgb(30,150,60)'>■ vert : fiable</span> &nbsp; <span style='color:rgb(230,130,0)'>■ orange : moyen</span> &nbsp; <span style='color:rgb(130,130,130)'>■ gris : pas assez d'information</span> &nbsp;&nbsp; Méthode et limites : Info → Détails.":
+        "<span style='color:rgb(30,150,60)'>■ green: reliable</span> &nbsp; <span style='color:rgb(230,130,0)'>■ orange: fair</span> &nbsp; <span style='color:rgb(130,130,130)'>■ grey: not enough information</span> &nbsp;&nbsp; Method and limits: Info → Details.",
+    "Le déplacement d'un proton échangeable dépend du solvant, de la concentration et de la température : il n'existe pas de correction universelle. Donne la valeur <b>mesurée</b> pour un de ces protons, dans tes conditions, et Lilian en déduit le décalage à appliquer aux protons du même type.":
+        'The shift of an exchangeable proton depends on the solvent, the concentration and the temperature: there is no universal correction. Give the <b>measured</b> value for one of these protons, under your conditions, and Lilian derives the offset to apply to protons of the same kind.',
+    '<b>Points critiques</b> — contacts ligand–site en premier':
+        '<b>Critical points</b> — ligand–site contacts first',
+    "Un SMARTS décrit un <b>motif</b>, pas une molécule : les minuscules désignent un atome aromatique, <code>[OX2H]</code> un oxygène à deux liaisons portant un H, <code>[#7]</code> n'importe quel azote, <code>[r3]</code> un atome dans un cycle à trois.":
+        'A SMARTS describes a <b>pattern</b>, not a molecule: lower case means an aromatic atom, <code>[OX2H]</code> an oxygen with two bonds carrying an H, <code>[#7]</code> any nitrogen, <code>[r3]</code> an atom in a three-membered ring.',
+    "Coche une grandeur pour la calculer. Coche « filtrer » pour imposer une restriction : les bornes min et max apparaissent alors. Tout ce qui est coché s'écrit sur la brique.":
+        'Tick a quantity to compute it. Tick “filter” to impose a restriction: the min and max bounds then appear. Everything ticked is written on the brick.',
+    'colonne « calculer » :':
+        '“compute” column:',
+    'colonne « filtrer » :':
+        '“filter” column:',
+    "Un fichier par étape. Chaque ligne donne l'<b>ID</b>, le SMILES, la <b>raison du retrait</b> et les valeurs calculées à cette étape.":
+        'One file per step. Each line gives the <b>ID</b>, the SMILES, the <b>reason for removal</b> and the values computed at that step.',
+
     'CSV entier':
         'Full CSV',
     'CSV entier — toutes les molécules':

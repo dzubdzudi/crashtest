@@ -271,11 +271,10 @@ class PanneauNEB(QWidget):
         # image, ni la raison d'un arrêt. Un calcul qui dure sans donner signe de vie ne se
         # distingue pas d'un calcul qui n'a pas démarré.
         from PySide6.QtWidgets import QPlainTextEdit
-        self.journal = QPlainTextEdit()
-        self.journal.setReadOnly(True)
+        from lilian.ui import journal as J
+        self.journal = J.preparer(QPlainTextEdit())
         self.journal.setMaximumHeight(130)
         self.journal.setPlaceholderText(_tr("Les messages du calcul s'afficheront ici."))
-        self.journal.setStyleSheet("font-family:Consolas,monospace;font-size:11px;")
         v.addWidget(self.journal)
 
         # ---- résultat : la courbe, et les deux extrémités dessinées en 2D
@@ -349,9 +348,8 @@ class PanneauNEB(QWidget):
         Appelée par le panneau de calcul, qui est le seul à savoir ce que fait le moteur.
         """
         try:
-            self.journal.appendPlainText(str(ligne).rstrip())
-            b = self.journal.verticalScrollBar()
-            b.setValue(b.maximum())
+            from lilian.ui import journal as J
+            J.ajouter(self.journal, ligne)
         except Exception:
             pass
 
