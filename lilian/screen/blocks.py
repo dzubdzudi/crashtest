@@ -304,6 +304,105 @@ BLOCKS: List[BlockDef] = [
                 Param("metals", "Métaux gardés (ex. ZN;MG)", "text", ""),
                 Param("cpu", "Cœurs", "int", 4, minimum=1, maximum=64)]),
     BlockDef(
+        kind="protonation",
+        short="Protonation", purpose="forme majoritaire au pH", label="États de protonation et tautomère au pH",
+        label_en="protonation and tautomer states at a given pH", difficulty=2,
+        cost="quelques millisecondes par molécule", filters=False,
+        help="Met chaque molécule sous la forme qu'elle a VRAIMENT au pH choisi : acides déprotonés, bases "
+             "protonées, et tautomère canonique. C'est la forme qui est ensuite dockée et décrite. Les pKa sont "
+             "tabulés par famille chimique — un acide carboxylique, une amine aliphatique, un imidazole — et non "
+             "calculés : la question posée est binaire (à ce pH, ce groupe est-il chargé ?) et la réponse ne change "
+             "pas dans l'incertitude, sauf tout près du pKa, où la molécule est signalée plutôt que tranchée.",
+        metrics=[Metric("charge_ph", "Charge nette au pH", "", None, None, integer=True),
+                 Metric("n_tautomeres", "Tautomères dénombrés", "", None, None, integer=True)],
+        params=[Param("ph", "pH", "float", 7.4, minimum=0.0, maximum=14.0),
+                Param("tautomere", "Prendre aussi le tautomère canonique", "bool", True),
+                Param("remplacer", "Utiliser cette forme pour la suite de la chaîne", "bool", True,
+                      help="décoché, la forme au pH est seulement notée dans une colonne")]),
+    BlockDef(
+        kind="admet",
+        short="ADMET", purpose="devenir : règles publiées", label="Descripteurs et règles ADMET",
+        label_en="ADMET descriptors and published rules", difficulty=2,
+        cost="quelques millisecondes par molécule",
+        help="Descripteurs et <b>règles publiées</b>, chacune citable : Lipinski, Veber, Ghose, Egan, Muegge, "
+             "règle de trois, « lead-likeness », QED, solubilité estimée par l'équation ESOL de Delaney, logD au pH, "
+             "et les catalogues d'alertes structurales BRENK, NIH et PAINS. "
+             "<b>Ce ne sont pas des prédictions au sens des modèles appris.</b> Une règle dit pourquoi elle écarte ; "
+             "un modèle entraîné sur une autre chimie que la vôtre se trompe sans le dire. Coche « filtrer » sur une "
+             "grandeur pour en faire une condition.",
+        metrics=[Metric("qed", "QED (attrait pharmaceutique, 0–1)", "", 0.3, None),
+                 Metric("logs_esol", "log S estimé (ESOL)", "log mol/L", -6.0, None),
+                 Metric("logd_ph", "logD au pH", "", None, None),
+                 Metric("fsp3", "Fraction de carbones sp³", "", None, None),
+                 Metric("molar_refractivity", "Réfractivité molaire", "", None, None),
+                 Metric("stereocentres", "Centres stéréogènes", "", None, None, integer=True),
+                 Metric("lipinski_violations", "Violations de Lipinski", "", None, 1.0, integer=True),
+                 Metric("veber_violations", "Violations de Veber", "", None, 1.0, integer=True),
+                 Metric("ghose_violations", "Violations de Ghose", "", None, None, integer=True),
+                 Metric("egan_violations", "Violations d'Egan", "", None, None, integer=True),
+                 Metric("muegge_violations", "Violations de Muegge", "", None, None, integer=True),
+                 Metric("ro3_violations", "Violations de la règle de trois", "", None, None, integer=True),
+                 Metric("leadlike_violations", "Violations de « lead-likeness »", "", None, None, integer=True),
+                 Metric("bbb_likely", "Franchit probablement la barrière hémato-encéphalique", "", None, None, integer=True),
+                 Metric("alertes_total", "Alertes structurales", "", None, None, integer=True)],
+        params=[Param("ph", "pH pour le logD", "float", 7.4, minimum=0.0, maximum=14.0),
+                Param("alertes", "Catalogues d'alertes", "choice", "BRENK+NIH+PAINS",
+                      choices=("BRENK+NIH+PAINS", "BRENK", "NIH", "PAINS", "aucun"))]),
+    BlockDef(
+        kind="tanimoto",
+        short="Similarité", purpose="proche d'une référence", label="Similarité de Tanimoto à une référence",
+        label_en="Tanimoto similarity to reference compounds", difficulty=2,
+        cost="quelques millisecondes par molécule",
+        help="Compare chaque molécule à une ou plusieurs références, par empreinte circulaire de Morgan. "
+             "La valeur gardée est la <b>plus forte</b> similarité, et la référence qui la porte est notée. "
+             "Sert dans les deux sens : garder ce qui ressemble à un composé actif connu (borne minimale), ou au "
+             "contraire écarter les analogues trop proches de ce qu'on a déjà (borne maximale).",
+        metrics=[Metric("tanimoto_max", "Similarité maximale", "", None, None)],
+        params=[Param("references", "Références (SMILES séparés par « ; »)", "text", "",
+                      help="chaque référence peut être écrite « nom=SMILES » pour être nommée dans le résultat"),
+                Param("fichier", "…ou fichier CSV de références (ID, SMILES)", "text", ""),
+                Param("rayon", "Rayon de Morgan", "int", 2, minimum=1, maximum=4),
+                Param("bits", "Taille de l'empreinte", "int", 2048, minimum=256, maximum=8192)]),
+    BlockDef(
+        kind="diversity",
+        short="Diversité", purpose="répartit dans l'espace chimique", label="Tri par diversité physico-chimique",
+        label_en="physicochemical diversity binning", difficulty=1, filters=False, unique=True,
+        cost="instantané — le tri porte sur le lot entier, pas molécule par molécule",
+        help="Découpe l'espace (masse molaire, logP, TPSA) en cases et ne garde qu'un petit nombre de molécules "
+             "par case. <b>Pourquoi :</b> garder « les mille meilleures » d'un criblage donne mille analogues du "
+             "même squelette — le score récompense une famille, et la liste n'explore rien. "
+             "Les bornes sont fixes et réglables, et le bouton « Combien en reste-t-il ? » affiche en même temps "
+             "les repères de ta chimiothèque (minimum, quartiles, maximum) pour que tu saches où les poser.",
+        metrics=[Metric("case_mw", "Case de masse molaire", "", None, None, integer=True),
+                 Metric("case_logp", "Case de logP", "", None, None, integer=True),
+                 Metric("case_tpsa", "Case de TPSA", "", None, None, integer=True)],
+        params=[Param("bornes_mw", "Bornes de masse molaire (Å séparées par « ; »)", "text", "150;250;350;450;550"),
+                Param("bornes_logp", "Bornes de logP", "text", "-1;1;2;3;5"),
+                Param("bornes_tpsa", "Bornes de TPSA (Å²)", "text", "20;60;90;140"),
+                Param("par_case", "Molécules gardées par case", "int", 5, minimum=1, maximum=10_000),
+                Param("column", "Choisir les meilleures d'après", "column", "",
+                      help="laissé vide, le choix dans une case est tiré au sort avec une graine fixe, "
+                           "donc reproductible"),
+                Param("meilleur_grand", "Une valeur plus GRANDE est meilleure", "bool", False),
+                Param("seed", "Graine du tirage", "int", 2026, maximum=2_000_000_000)]),
+    BlockDef(
+        kind="pharmacophore",
+        short="Pharmacophore", purpose="exige une géométrie", label="Filtre pharmacophorique (distances 3D)",
+        label_en="3D pharmacophore distance filter", difficulty=3,
+        cost="dixièmes de seconde par molécule : il faut engendrer des conformères",
+        help="Exige des caractéristiques — cycle aromatique, donneur, accepteur, hydrophobe, chargé positivement "
+             "ou négativement — <b>et des distances entre elles</b>. Exemple : « Aromatic–Acceptor entre 4 et 7 Å ». "
+             "Les contraintes sont vérifiées sur un <b>même</b> conformère : exiger deux distances mesurées sur "
+             "deux formes différentes n'aurait aucun sens, puisque la molécule ne peut pas adopter les deux à la "
+             "fois. Une molécule passe dès qu'un conformère satisfait tout.",
+        metrics=[Metric("pharmacophore_ok", "Satisfait le pharmacophore", "", 1.0, None, integer=True)],
+        params=[Param("contraintes", "Contraintes (A-B:dmin-dmax, séparées par « ; »)", "text",
+                      "Aromatic-Acceptor:4.0-7.0",
+                      help="familles : Aromatic, Donor, Acceptor, Hydrophobe, PosIonizable, NegIonizable"),
+                Param("n_conformeres", "Conformères essayés", "int", 10, minimum=1, maximum=200),
+                Param("seed", "Graine", "int", 2026, maximum=2_000_000_000),
+                Param("drop", "Écarter celles qui ne satisfont pas", "bool", True)]),
+    BlockDef(
         kind="rank",
         short="Classement", purpose="garde les N meilleures", label="Classer et garder les N meilleures", label_en="ranking and truncation", difficulty=1, filters=False,
         cost="instantané",

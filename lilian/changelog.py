@@ -321,6 +321,65 @@ INSPIRED: List[Tuple[str, str]] = [
 # ----------------------------------------------------------------------------- journal des versions
 CHANGELOG: List[Release] = [
     Release(
+        "0.74.0", "2026-12-28",
+        "Cinq briques de criblage, un bouton qui dit combien il reste, et le refus muet qui faisait "
+        "passer les boutons pour cassés",
+        fixed=[
+            "<b>Un bouton « Lancer » ne faisait rien, en silence, dès qu'un calcul tournait.</b> "
+            "Tous les lancements du logiciel passent par le même garde : « si un fil tourne, ne "
+            "rien faire ». Il ne disait rien, n'écrivait rien, et rien ne le distinguait d'un "
+            "bouton cassé — y compris quand le fil en question était resté debout après l'échec "
+            "du calcul précédent. C'est ce qui a été signalé pour la bande élastique : un "
+            "rectangle vert sur lequel on clique sans effet. Le refus nomme désormais le calcul "
+            "qui occupe la place, et propose de l'arrêter.",
+            "<b>Le ligand de l'analyse MD était re-cherché par son nom de résidu</b> après avoir "
+            "été identifié. On repartait donc de l'indice le moins sûr : plusieurs molécules "
+            "portant ce nom revenaient toutes, et un nom contenant un chiffre ou un signe faisait "
+            "tomber la requête à côté. Les atomes trouvés sont maintenant filtrés directement.",
+            "<b>Le scan proposait B3LYP-D3 par défaut.</b> C'est le bon choix pour un point, et le "
+            "mauvais pour un scan : une grille de 30 × 12 fait 360 optimisations complètes. "
+            "L'ouverture des réglages propose GFN2-xTB — une fois par session, et jamais "
+            "par-dessus un choix fait à la main.",
+            "<b>Le « Materials and Methods » ne distinguait pas les calculs.</b> Trois calculs "
+            "quantiques donnaient trois paragraphes ouvrant tous sur le même titre. Ils sont "
+            "numérotés quand il y en a plusieurs du même type, et seulement alors.",
+            "<b>La fenêtre de la bande élastique était bridée à 1400 × 900</b> et n'avait aucun "
+            "journal : un calcul lancé depuis elle ne donnait plus signe de vie, puisqu'elle "
+            "masque la fenêtre principale. Elle prend maintenant tout l'écran utile et porte sa "
+            "propre zone de messages.",
+        ],
+        added=[
+            "<b>Protonation et tautomère au pH.</b> Met chaque molécule sous la forme qu'elle a "
+            "vraiment au pH choisi — acides déprotonés, bases protonées, tautomère canonique — et "
+            "c'est cette forme qui est ensuite dockée. Docker la forme neutre d'un acide "
+            "carboxylique qui est un carboxylate à pH 7,4, c'est se tromper de molécule. Les pKa "
+            "sont tabulés par famille, et une molécule trop près de son pKa est signalée plutôt "
+            "que tranchée.",
+            "<b>ADMET par descripteurs et règles publiées</b> : Lipinski, Veber, Ghose, Egan, "
+            "Muegge, règle de trois, « lead-likeness », QED, solubilité ESOL de Delaney, logD au "
+            "pH, et les alertes BRENK, NIH et PAINS. Ce ne sont pas des prédictions de modèle "
+            "appris, et c'est délibéré : une règle dit pourquoi elle écarte, et elle est citable.",
+            "<b>Similarité de Tanimoto</b> à une ou plusieurs références, par empreinte de Morgan. "
+            "Sert dans les deux sens : garder ce qui ressemble à un actif connu, ou écarter les "
+            "analogues trop proches de ce qu'on a déjà.",
+            "<b>Tri par diversité physico-chimique.</b> L'espace (masse molaire, logP, TPSA) est "
+            "découpé en cases et l'on ne garde qu'un petit nombre de molécules par case. Garder "
+            "« les mille meilleures » d'un criblage donne mille analogues du même squelette ; le "
+            "score récompense une famille, et la liste n'explore rien. Bornes fixes et réglables, "
+            "choix dans la case par note ou par tirage à graine fixe.",
+            "<b>Filtre pharmacophorique en trois dimensions.</b> On exige des caractéristiques — "
+            "aromatique, donneur, accepteur, hydrophobe, chargé — et des distances entre elles. "
+            "Les contraintes sont vérifiées sur un MÊME conformère : une molécule ne peut pas "
+            "adopter deux formes à la fois.",
+            "<b>« Combien en reste-t-il ? »</b> Un criblage se règle à l'aveugle : on empile des "
+            "conditions sans savoir si la première en a déjà écarté quatre-vingt-dix-neuf pour "
+            "cent, et l'on s'en aperçoit après le docking, devant une liste vide. Le bouton fait "
+            "tourner la chaîne jusqu'à la brique courante sur un échantillon, donne le compte "
+            "étape par étape, et affiche les repères de la chimiothèque — minimum, quartiles, "
+            "maximum — pour savoir où poser les bornes.",
+        ],
+    ),
+    Release(
         "0.73.0", "2026-12-28",
         "Le ligand du rapport MD, la mémoire promise à PySCF, les cœurs, et un panneau de scan qui "
         "tient dans son volet",

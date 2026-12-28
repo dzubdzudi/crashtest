@@ -330,10 +330,24 @@ def generate(results: List[Dict]) -> str:
     paras = [f"Molecular structures were built and handled in Lilian {__version__} with RDKit {c('RDKit')}; hydrogens were completed from standard valences, "
              f"and three-dimensional geometries were generated with ETKDGv3 {c('ETKDGv3')} and refined with the MMFF94 force field {c('MMFF94')}. "]
     titles = {"dft": "Quantum-chemical calculations", "dock": "Molecular docking", "md": "Molecular dynamics", "screen": "Virtual screening"}
+    # ---- QUAND IL Y EN A PLUSIEURS DU MÊME TYPE, ON LES NUMÉROTE.
+    #
+    # Trois calculs quantiques donnaient trois paragraphes ouvrant tous sur « Quantum-chemical
+    # calculations. » : rien ne disait lequel était lequel, ni combien il y en avait, et le lecteur
+    # — relecteur compris — ne pouvait rattacher un paragraphe à un résultat. Le numéro n'apparaît
+    # que là où il sert : un calcul unique de son espèce garde son titre nu.
+    combien = {}
+    for r in results:
+        combien[r["kind"]] = combien.get(r["kind"], 0) + 1
+    rang = {}
     for r in results:
         maker = {"dft": _dft, "dock": _dock, "md": _md, "screen": _screen}.get(r["kind"], _generic)
         body = maker(r, c)
-        paras.append(f"{titles.get(r['kind'], r['kind'])}. {body}")
+        titre = titles.get(r["kind"], r["kind"])
+        if combien[r["kind"]] > 1:
+            rang[r["kind"]] = rang.get(r["kind"], 0) + 1
+            titre = "%s, calculation %d of %d" % (titre, rang[r["kind"]], combien[r["kind"]])
+        paras.append(f"{titre}. {body}")
     refs = dict(REFS)
     lines = ["MATERIALS AND METHODS", "", *paras[:1], ""]
     for p in paras[1:]:

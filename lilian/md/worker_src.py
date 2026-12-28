@@ -1664,10 +1664,21 @@ def analyse_trajectory(tag, topology, contact_nm=0.4, hbond_occ=0.1, skip_ns=0.0
         noms_lig = [r for r in (ligand_resnames or ("LIG", "UNL", "UNK"))]
         lig, nom_lig = trouver_ligand(t.topology, noms_lig)
         if len(lig):
-            lourds = t.topology.select("(resname %s) and element != H" % nom_lig)
-            if len(lourds):
-                lig = lourds
+            # ON FILTRE LES ATOMES DÉJÀ TROUVÉS, on ne les recherche pas une seconde fois.
+            #
+            # La ligne précédente refaisait une sélection « resname <nom> » pour ne garder que les
+            # atomes lourds. Elle repartait donc du NOM, c'est-à-dire de l'indice le moins sûr :
+            # s'il existe plusieurs molécules portant ce nom, elles revenaient toutes ; si le nom
+            # contient un chiffre ou un signe que le langage de sélection interprète, la requête
+            # tombait à côté — et dans les deux cas le ligand analysé n'était plus celui qu'on
+            # avait identifié, sans que rien ne le signale.
+            lourds = [int(i) for i in lig
+                      if getattr(t.topology.atom(int(i)).element, "symbol", "") not in
+                      ("H", "VS", "D")]
+            if lourds:
+                lig = np.asarray(lourds, dtype=int)
         out["ligand_resname"] = nom_lig
+        out["ligand_atomes"] = int(len(lig))
         log("Ligand retenu pour l'analyse : résidu %s, %d atomes."
             % (nom_lig or "aucun", len(lig)))
         # ---- SUR QUOI SUPERPOSER : le squelette s'il existe, sinon ce qui en tient lieu.
