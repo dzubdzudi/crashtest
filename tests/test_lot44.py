@@ -57,10 +57,21 @@ class LesBlocsSontTaillesSurLaMemoire(unittest.TestCase):
             self.assertIn("if chunk is None:", b)
 
     def test_l_echec_est_explique_sans_mentir(self):
+        """CE TEST EXIGEAIT LUI-MÊME UNE AFFIRMATION FAUSSE.
+
+        Il demandait que le message annonce que la cause était corrigée — « cette version taille
+        les blocs sur la mémoire ». Or le garde-fou reposait sur une mesure indisponible sous
+        Windows et n'y limitait rien : le message promettait donc une correction qui n'opérait pas
+        là où la panne se produit, et envoyait chercher ailleurs. Ce qu'on exige d'un message
+        d'échec, c'est qu'il dise ce qui s'est passé et ce qu'on peut faire.
+        """
         from lilian.qm.pyscfrun import explain_failure
         msg = explain_failure(["malloc(1600136696) failed in CVHFallocate_JKArray"], 1, {})
         self.assertIn("1.6 Go", msg, "la taille demandée est l'information la plus utile")
-        self.assertIn("blocs sur la mémoire", msg, "il faut dire que la cause est corrigée")
+        self.assertNotIn("blocs sur la mémoire", msg,
+                         "le message annonce de nouveau une correction qui n'opère pas partout")
+        self.assertIn("fils de calcul", msg, "il faut dire ce qu'on peut faire")
+        self.assertIn("base plus petite", msg)
 
     def test_le_temps_de_chaque_etape_est_dit(self):
         """« ça a mis 6 min » ne se discute pas tant qu'on ne sait pas où elles sont passées."""

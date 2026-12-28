@@ -93,3 +93,32 @@ def parcourir(racine, limite=4000):
         except Exception:
             pass
     return trouve
+
+
+def corps_de(chemin, nom):
+    """Rend la source de la fonction `nom` du fichier `chemin`, bornée par sa VRAIE fin.
+
+    POURQUOI. Plusieurs tests découpaient la source sur un nombre de caractères fixe —
+    `src[i:i + 4200]` — pour vérifier qu'une fonction contient bien telle ligne. La fenêtre tombe
+    alors au hasard : ajouter trois lignes de commentaire pousse la ligne cherchée au-delà, et le
+    test échoue en annonçant une régression qui n'existe pas. On borne donc sur la fonction
+    elle-même, ce qui est à la fois exact et stable.
+    """
+    import ast
+    import pathlib
+    src = pathlib.Path(chemin).read_text(encoding="utf-8")
+    arbre = ast.parse(src)
+    lignes = src.splitlines(keepends=True)
+
+    def chercher(noeuds):
+        for n in noeuds:
+            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name == nom:
+                return n
+            trouve = chercher(getattr(n, "body", []) or [])
+            if trouve is not None:
+                return trouve
+        return None
+
+    n = chercher(arbre.body)
+    assert n is not None, "fonction %r introuvable dans %s" % (nom, chemin)
+    return "".join(lignes[n.lineno - 1:n.end_lineno])

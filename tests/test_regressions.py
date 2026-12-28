@@ -5648,25 +5648,30 @@ class EveryScanShowsItsProgress(unittest.TestCase):
 class XtbCanDoTwoCoordinateScans(unittest.TestCase):
     """« scan 2D, il n'y a pas avec GFN2-xtb ? c'est simplement opt à une distance fixe »."""
 
+    # LA FENÊTRE DE SOURCE EST BORNÉE PAR LA FONCTION, PAS PAR UN NOMBRE DE CARACTÈRES.
+    #
+    # Ces trois tests lisaient `src[i:i + 4200]`. La borne tombe au hasard : trois lignes de
+    # commentaire de plus poussent la ligne cherchée au-delà, et le test annonce une régression
+    # qui n'existe pas — c'est arrivé.
+    def _corps(self, *chemin, fonction):
+        import aide_inspecteur
+        return aide_inspecteur.corps_de(Path(__file__).resolve().parents[1].joinpath(*chemin),
+                                        fonction)
+
     def test_the_task_exists_and_constrains_both_distances(self):
         from lilian.qm import tasks
         self.assertTrue(hasattr(tasks, "xtb_scan2d"))
-        src = (Path(__file__).resolve().parents[1] / "lilian" / "qm" / "tasks.py").read_text(encoding="utf-8")
-        i = src.index("def xtb_scan2d")
-        block = src[i:i + 4200]
+        block = self._corps("lilian", "qm", "tasks.py", fonction="xtb_scan2d")
         self.assertEqual(block.count("distance: %d, %d, %.4f"), 2,
                          "les DEUX distances doivent être imposées à chaque point")
         self.assertIn("$constrain", block)
 
     def test_the_grid_is_walked_in_a_serpentine(self):
-        src = (Path(__file__).resolve().parents[1] / "lilian" / "qm" / "tasks.py").read_text(encoding="utf-8")
-        i = src.index("def xtb_scan2d")
-        self.assertIn("order = order[::-1]", src[i:i + 4200])
+        self.assertIn("order = order[::-1]",
+                      self._corps("lilian", "qm", "tasks.py", fonction="xtb_scan2d"))
 
     def test_the_panel_routes_xtb_to_it(self):
-        src = (Path(__file__).resolve().parents[1] / "lilian" / "ui" / "calc_panel.py").read_text(encoding="utf-8")
-        i = src.index("def _run_scan_2c")
-        block = src[i:i + 2200]
+        block = self._corps("lilian", "ui", "calc_panel.py", fonction="_run_scan_2c")
         self.assertIn("tasks.xtb_scan2d", block)
         self.assertNotIn("ne propose pas ici", block, "xtb sait maintenant le faire")
 
@@ -5715,8 +5720,13 @@ class EngineFailuresAreExplained(unittest.TestCase):
         import ast as _ast
         from lilian.qm.pyscfrun import WORKER
         tree = _ast.parse(WORKER)
-        fn = [n for n in tree.body if isinstance(n, _ast.FunctionDef) and n.name == "_usable_memory_mb"]
-        self.assertTrue(fn, "le plafonnement doit exister dans le moteur")
+        # LES AUXILIAIRES APPELÉS SONT CHARGÉS AUSSI : le plafonnement s'appuie désormais sur une
+        # mesure séparée, et l'extraire seul le faisait tomber sur un NameError qui ne dit rien du
+        # défaut cherché.
+        voulues = ("_usable_memory_mb", "_memoire_libre_mb", "_memoire_windows_mb")
+        fn = [n for n in tree.body if isinstance(n, _ast.FunctionDef) and n.name in voulues]
+        self.assertEqual({n.name for n in fn}, set(voulues),
+                         "le plafonnement et sa mesure doivent exister dans le moteur")
         g = {}
         exec(compile(_ast.Module(body=fn, type_ignores=[]), "<w>", "exec"), g)
         f = g["_usable_memory_mb"]
