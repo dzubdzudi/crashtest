@@ -154,8 +154,39 @@ def _stat(serie):
     moy = sum(vals) / n
     ec = (sum((v - moy) ** 2 for v in vals) / (n - 1)) ** 0.5 if n > 1 else 0.0
     moitie = vals[n // 2:]
-    return {"mean": moy, "sd": ec, "max": max(vals), "final": vals[-1],
+    return {"mean": moy, "sd": ec, "max": max(vals), "min": min(vals), "final": vals[-1],
             "mean_2nd_half": sum(moitie) / len(moitie) if moitie else moy}
+
+
+def _lire_l_ecart_du_ligand(sl, sc, report):
+    """Dit ce qu'un grand écart du ligand signifie, en le confrontant aux contacts.
+
+    POURQUOI CETTE PHRASE EXISTE. Un écart de plusieurs ångströms se lit spontanément comme « le
+    ligand est parti », et c'est souvent faux : il peut avoir glissé, pivoté, ou changé d'image
+    périodique sans jamais quitter le site. Le rapport donnait les deux chiffres côte à côte — un
+    grand écart ET des contacts stables — en laissant le lecteur conclure, alors qu'ils se
+    contredisent en apparence et que leur rapprochement est précisément ce qui tranche.
+    """
+    if not sl or sl.get("max") is None:
+        return ""
+    bouge = float(sl["max"]) >= 3.0
+    recolle = int(report.get("ligand_recolle") or 0)
+    bouts = []
+    if recolle:
+        bouts.append("The ligand crossed the periodic box on %d frame(s) and was brought back "
+                     "into the image of the protein before the RMSD was measured; without that "
+                     "correction its deviation would have been read as a displacement of several "
+                     "nanometres." % recolle)
+    if bouge and sc and float(sc.get("min", 0.0) or 0.0) > 0.0:
+        bouts.append("The ligand moved up to %.1f \u00c5 relative to the site, yet the contact "
+                     "count never fell below %d: it slid or rotated INSIDE the site rather than "
+                     "leaving it. Read the ligand-fitted curve to tell a change of shape from a "
+                     "change of place." % (float(sl["max"]), int(sc["min"])))
+    elif bouge:
+        bouts.append("The ligand moved up to %.1f \u00c5 relative to the site. Check the contact "
+                     "curve: a count that collapses means it left the pocket, a count that holds "
+                     "means it slid or rotated inside it." % float(sl["max"]))
+    return " ".join(bouts)
 
 
 def _ms(s, chiffres=2):
@@ -214,9 +245,10 @@ def construire(report: Dict, reglages: Optional[Dict] = None, titre: str = "") -
         cards.append(["Ligand", "not identified",
                       "no separate molecule found beside the receptor, so ligand RMSD, contacts "
                       "and hydrogen bonds do not apply to this system"])
-    elif report.get("ligand_resname"):
-        cards.append(["Ligand", str(report["ligand_resname"]),
-                      "identified as the separate molecule next to the receptor"])
+    # Le NOM du ligand ne mérite pas une vignette : il ne s'y lit rien. « UNK » est le nom que
+    # portent la plupart des ligands dans un PDB, il est connu de qui a préparé le système, et il
+    # occupait la première place devant les chiffres qu'on vient chercher. Dire qu'il MANQUE, en
+    # revanche, explique trois sections absentes — c'est le cas ci-dessus, et il reste.
     if sl:
         cards.append(["Ligand RMSD (protein-fitted)", _ms(sl) + " \u00c5",
                       "max %.2f \u00c5 \u00b7 2nd half %.2f \u00c5" % (sl["max"], sl["mean_2nd_half"])])
@@ -405,6 +437,9 @@ def construire(report: Dict, reglages: Optional[Dict] = None, titre: str = "") -
                "present in at least %d %% of the frames." % round(100 * seuil))
 
     avert = report.get("skip_warning") or ""
+    verdict = _lire_l_ecart_du_ligand(sl, sc, report)
+    if verdict:
+        avert = (avert + "  " + verdict).strip()
     if report.get("analysis_error"):
         avert = (avert + " " if avert else "") + str(report["analysis_error"])
 

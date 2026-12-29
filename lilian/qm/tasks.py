@@ -48,6 +48,37 @@ def _read_xyz(path: Path, n: int) -> Optional[np.ndarray]:
     return np.array([[a[1], a[2], a[3]] for a in atoms]) if len(atoms) == n else None
 
 
+#: Écart maximal, en ångströms, sous lequel une contrainte est tenue POUR EXACTE.
+#
+# Le rappel est harmonique : sa pénalité vaut 0,5·k·Δ². Le profil s'affiche au dixième de kJ/mol
+# près ; on exige que la pénalité reste sous le centième de cette précision, pour les DEUX unités
+# dans lesquelles un moteur peut exprimer k — Eh/Å² et Eh/bohr². C'est ce qui rend le raisonnement
+# valable sans connaître cette unité, et c'est pourquoi la tolérance est si serrée : une valeur
+# confortable à lire, 2·10⁻³ Å, laissait déjà passer un cinquième de la dernière décimale.
+TOLERANCE_CONTRAINTE_A = 3e-4
+#: Écart maximal toléré, en hartree, entre l'énergie de l'optimisation et le point simple.
+ECART_RESSORT_EH = 1e-6
+#: Nombre d'images calculées des DEUX façons au début d'un scan, avant d'accorder sa confiance.
+CONTROLES_DE_DEPART = 3
+
+
+def _contraintes_tenues(geom, contraintes) -> bool:
+    """Chaque distance imposée est-elle atteinte à `TOLERANCE_CONTRAINTE_A` près ?
+
+    Sous cette tolérance, la pénalité du ressort est négligeable devant la précision affichée, et
+    l'énergie de l'optimisation vaut celle du système seul. Au-dessus, elle ne la vaut pas, et
+    aucune économie n'est permise.
+    """
+    g = np.asarray(geom, float)
+    for i, j, cible in contraintes:
+        if cible is None:
+            return False
+        d = float(np.linalg.norm(g[i] - g[j]))
+        if abs(d - float(cible)) > TOLERANCE_CONTRAINTE_A:
+            return False
+    return True
+
+
 def _tight(s: xtb.XtbSettings, key: str) -> List[str]:
     return [key, "tight"] if s.tight else [key]
 
@@ -355,10 +386,49 @@ def xtb_neb(ctx: Ctx, s: xtb.XtbSettings, produit, n_images: int = 11, maxcyc: i
     ctx.log(r["message"])
     ctx.log("Rappel : la bande donne un col APPROCHÉ. Passe-le en OptTS pour le resserrer, puis "
             "vérifie-le par ses fréquences.")
+    notes = ["Le sommet de la bande est l'image %d : c'est le col approché."
+             % ((r.get("sommet") or 0) + 1)]
+    notes.extend(_mise_en_garde_barriere(r["energies"], ctx.elements))
     return _chemin_en_scan("neb", r["chemin"], r["energies"],
                            {"sommet": r.get("sommet"), "appels_xtb": r.get("appels"),
-                            "notes": ["Le sommet de la bande est l'image %d : c'est le col approché."
-                                      % ((r.get("sommet") or 0) + 1)]})
+                            "notes": notes})
+
+
+#: Hauteur, en kJ/mol, au-delà de laquelle une barrière GFN2 cesse d'être une estimation utile.
+#
+# GFN2 est paramétré sur des géométries et des énergies d'interaction, pas sur des états de
+# transition : il rend la TOPOLOGIE d'un chemin — quel col relie quels minima — bien mieux que sa
+# hauteur. L'écart au calcul de référence se compte en dizaines de kJ/mol sur une barrière
+# ordinaire, et davantage dès qu'une liaison σ se rompt. Au-delà du seuil ci-dessous, on est dans
+# le domaine où le chiffre ne doit plus être cité tel quel.
+BARRIERE_DOUTEUSE_KJ = 150.0
+
+
+def _mise_en_garde_barriere(energies_kcal, elements) -> List[str]:
+    """Dit ce qu'une barrière semi-empirique haute vaut, et ce qu'elle ne vaut pas.
+
+    POURQUOI CETTE PHRASE. Une barrière s'affiche en gras, en kJ/mol, avec une décimale : elle a
+    toutes les apparences d'une mesure. Rien ne disait que ce nombre vient d'une méthode qui n'est
+    pas paramétrée pour les états de transition, et qu'au-delà d'une certaine hauteur il n'est
+    plus qu'un ordre de grandeur. Un chercheur qui le reporte tel quel dans un rapport n'a commis
+    aucune erreur de manipulation : on ne lui a rien dit.
+    """
+    try:
+        haut = max(float(x) for x in energies_kcal) * 4.184
+    except (TypeError, ValueError):
+        return []
+    if haut < BARRIERE_DOUTEUSE_KJ:
+        return []
+    return ["Barrière de %.0f kJ/mol obtenue en semi-empirique. GFN2 est paramétré sur des "
+            "géométries et des énergies d'interaction, pas sur des états de transition : "
+            "au-delà de %.0f kJ/mol, lis ce nombre comme un ordre de grandeur et non comme une "
+            "barrière. Pour une valeur citable, reprends le sommet en OptTS puis fais-en un "
+            "point simple au niveau DFT voulu."
+            % (haut, BARRIERE_DOUTEUSE_KJ),
+            "Une barrière très haute peut aussi dire que les deux bouts ne sont PAS reliés par "
+            "une étape élémentaire : une bande élastique relie toujours ce qu'on lui donne, même "
+            "s'il faut rompre et former plusieurs liaisons à la fois. Le chemin obtenu est alors "
+            "le moins coûteux de ceux que la bande pouvait emprunter, pas un mécanisme."]
 
 
 def xtb_irc(ctx: Ctx, s: xtb.XtbSettings, direction: str = "both", maxiter: int = 100) -> Dict:
@@ -662,6 +732,8 @@ def xtb_scan2d(ctx: Ctx, s: xtb.XtbSettings, pairs, targets, mode: str = "grid")
         except Exception:
             return None
 
+    controle = {"faits": 0, "desaccord": False, "evites": 0}
+
     def one(c, d_a, d_b, tag):
         """Une optimisation avec les deux distances imposées. Renvoie (géométrie, énergie, convergé)."""
         inp = ("$opt\n  maxcycle=%d\n$constrain\n  force constant=1.0\n"
@@ -689,12 +761,47 @@ def xtb_scan2d(ctx: Ctx, s: xtb.XtbSettings, pairs, targets, mode: str = "grid")
         # On reprend donc l'énergie par un POINT SIMPLE sur la géométrie obtenue, sans contrainte :
         # c'est la seule valeur qui décrive la molécule et non le dispositif qui la maintient. Un
         # point simple coûte une fraction d'une optimisation, donc le profil reste rapide.
-        # On le fait à CHAQUE image. L'éviter quand la contrainte est satisfaite ferait l'économie
-        # d'un appel sur deux, mais supposerait le ressort seul terme ajouté par le moteur — une
-        # hypothèse invérifiable d'ici, et dont la fausseté redonnerait un profil faux en silence.
+        # L'HYPOTHÈSE QUI PERMET D'ÉVITER LE SECOND APPEL EST MESURÉE, PAS SUPPOSÉE.
+        #
+        # Si le ressort est le seul terme ajouté par le moteur, alors sur une image où la
+        # contrainte est exactement satisfaite la pénalité est nulle et « TOTAL ENERGY » vaut déjà
+        # l'énergie sans ressort : le point simple est un appel pour rien, et il y en a un par
+        # image. Cette hypothèse ne se vérifie pas dans la documentation — mais elle se MESURE :
+        # il suffit, sur quelques images, de faire les deux calculs et de comparer.
+        #
+        # C'est ce que fait le contrôle ci-dessous. Les premières images, puis une sur dix, sont
+        # calculées des deux façons. Tant que les deux valeurs coïncident, les autres images se
+        # contentent de l'énergie de l'optimisation, ce qui divise par deux le nombre de
+        # lancements de xtb — et c'est ce nombre, et non la chimie, qui fait la durée d'un scan
+        # sur une petite molécule. Au premier désaccord, on revient au point simple pour tout le
+        # reste du scan et on le dit. Une image dont la contrainte n'est PAS satisfaite porte une
+        # pénalité non nulle : celle-là passe toujours par le point simple.
+        e_opt = xtb.grab(r.out, "TOTAL ENERGY")
+        tenue = _contraintes_tenues(geom, ((a1, b1, d_a), (a2, b2, d_b)))
+        controler = (not controle["desaccord"]
+                     and (controle["faits"] < CONTROLES_DE_DEPART
+                          or controle["faits"] % 10 == 0))
+        # UNE FOIS LE DÉSACCORD CONSTATÉ, PLUS AUCUNE ÉCONOMIE.
+        #
+        # `controler` tombe à faux dès qu'un désaccord est établi — c'est voulu, on ne refait plus
+        # de contrôle. Mais s'en servir seul pour décider d'économiser inversait exactement la
+        # conclusion : le moteur dont on venait de prouver qu'il ajoute le ressort à son énergie
+        # était le seul à qui on faisait confiance. Les deux questions sont distinctes et doivent
+        # le rester : « faut-il contrôler » n'est pas « peut-on se passer du point simple ».
+        if tenue and not controler and not controle["desaccord"] and e_opt is not None:
+            controle["evites"] += 1
+            return geom, e_opt, ok
         e = _energie_sans_contrainte(ctx, s, geom, tag)
+        if tenue and e is not None and e_opt is not None:
+            controle["faits"] += 1
+            if abs(e - e_opt) > ECART_RESSORT_EH and not controle["desaccord"]:
+                controle["desaccord"] = True
+                ctx.log(_tr("Contrôle : sur une image dont la contrainte est tenue, l'énergie de "
+                            "l'optimisation et le point simple diffèrent de %.2e Eh. Le point "
+                            "simple est donc refait à chaque image pour le reste du scan.")
+                        % abs(e - e_opt))
         if e is None:
-            e = xtb.grab(r.out, "TOTAL ENERGY")
+            e = e_opt
         return geom, e, ok
 
     def tick():

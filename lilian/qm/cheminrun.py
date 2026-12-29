@@ -44,6 +44,11 @@ qu'il lui faut dans job.json, y compris les options de xtb déjà construites.
 import json
 import os
 import shutil
+
+# Redéclaré ici parce que ce programme tourne isolé et n'importe rien de Lilian. La définition de
+# référence est `lilian/progression.py` ; un test vérifie que les deux chaînes sont identiques,
+# car deux définitions qui se séparent en silence valent moins qu'une seule qui manque bruyamment.
+MARQUE_AVANCEMENT = "\x01AV\x01"
 import subprocess
 import sys
 import traceback
@@ -286,7 +291,12 @@ def moteur(molecule, dossier):
             if self.appels > 1:
                 shutil.rmtree(self.dossier / ("grad_%05d" % (self.appels - 1)), ignore_errors=True)
             if self.appels % 10 == 0:
-                log(self._avancement())
+                # LE MARQUEUR DIT « CECI EST UN AVANCEMENT », et c'est l'interface qui décide quoi
+                # en faire. Reconnaître ces lignes à leurs mots obligerait à les reconnaître dans
+                # chaque langue — donc à casser la détection le jour où on traduit le message,
+                # c'est-à-dire aujourd'hui. Un marqueur n'est pas de la langue : il survit à la
+                # traduction, et il reste vrai si la phrase change.
+                log(MARQUE_AVANCEMENT + self._avancement())
             return {"energy": float(e), "gradient": np.asarray(g, float)}
 
         def _avancement(self):

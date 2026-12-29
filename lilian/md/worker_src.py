@@ -1737,6 +1737,23 @@ def analyse_trajectory(tag, topology, contact_nm=0.4, hbond_occ=0.1, skip_ns=0.0
             log("Aucun ligand identifié : écart du ligand, contacts et liaisons hydrogène sont "
                 "sans objet pour ce système.")
         if len(lig):
+            # LE LIGAND EST D'ABORD RAMENÉ DANS L'IMAGE PÉRIODIQUE DE LA PROTÉINE.
+            #
+            # C'est une molécule séparée : le rapporteur de trajectoire la replie donc dans la
+            # boîte pour elle-même, indépendamment de la protéine. Dès qu'elle en franchit une
+            # face, ses coordonnées sautent d'un vecteur de boîte — plusieurs nanomètres — alors
+            # qu'elle n'a pas bougé d'un dixième d'ångström par rapport au site. Le RMSD lisait ce
+            # saut comme un déplacement : un ligand parfaitement installé pouvait afficher des
+            # dizaines d'ångströms, et le rapport se contredisait lui-même, puisque les contacts,
+            # eux, étaient comptés avec l'image minimale et restaient parfaitement stables.
+            #
+            # Le MM-GBSA faisait déjà ce recollage pour la même raison. Il manquait ici.
+            t, bouges = _ramener_le_ligand(t, lig, bb if len(bb) else None)
+            if bouges:
+                out["ligand_recolle"] = int(bouges)
+                log("Ligand ramené dans l'image périodique de la protéine sur %d image(s) : il "
+                    "avait traversé la boîte. Sans cette correction, son écart aurait été lu "
+                    "comme un déplacement de plusieurs nanomètres." % bouges)
             # On superpose sur le SQUELETTE de la protéine, puis on mesure le ligand sans le réajuster :
             # c'est la question « le ligand a-t-il bougé DANS la poche », et non « sa forme a-t-elle changé ».
             t3 = t[:]
@@ -1783,14 +1800,25 @@ def analyse_trajectory(tag, topology, contact_nm=0.4, hbond_occ=0.1, skip_ns=0.0
                                  and (a.residue.name or "").upper() not in PAS_LE_LIGAND], dtype=int)
             pairs = np.array([(a, b) for a in lig for b in prot], dtype=np.int32)
             if len(pairs):
-                d = md.compute_distances(t3, pairs,
-                                         periodic=t3.unitcell_lengths is not None)
+                # LES DISTANCES PÉRIODIQUES SE MESURENT SUR LES COORDONNÉES NON SUPERPOSÉES.
+                #
+                # Superposer fait tourner les coordonnées ; les vecteurs de boîte, eux, ne
+                # tournent pas. L'image minimale était donc calculée dans un repère qui n'était
+                # plus celui de la boîte : une convention périodique appliquée à un repère faux.
+                # Les coordonnées d'origine sont les seules où la boîte veuille encore dire
+                # quelque chose, et le recollage ci-dessus les rend utilisables telles quelles.
+                d = md.compute_distances(t, pairs,
+                                         periodic=t.unitcell_lengths is not None)
                 # Le seuil de contact est celui qu'on a demandé, et non 0,40 nm figé : c'est tout
                 # l'objet d'une étape d'analyse qu'on puisse relancer avec un autre seuil.
                 out["contacts"] = [int(x) for x in
                                    (d.reshape(len(d), len(lig), -1).min(axis=1) < contact_nm).sum(axis=1)]
             try:
-                hb = md.baker_hubbard(t3, freq=0.1, periodic=False)
+                # Même raison que pour les contacts : la trajectoire d'origine, recollée, et non
+                # la superposée. Une liaison hydrogène cherchée sur un ligand resté dans l'image
+                # d'en face ne se trouve jamais — ce qui ressemble à « aucune liaison hydrogène »
+                # et n'en est pas une.
+                hb = md.baker_hubbard(t, freq=0.1, periodic=False)
                 names = []
                 # LE LIGAND EST CELUI QU'ON A TROUVÉ, pas un résidu nommé « LIG ».
                 #
@@ -2053,6 +2081,59 @@ def mmgbsa(topology, S, max_frames=50):
     return out
 
 
+def _ramener_le_ligand(t, lig, repere=None):
+    """Translate le ligand d'un nombre ENTIER de vecteurs de boîte pour le coller au récepteur.
+
+    Le ligand est déplacé d'un bloc : sa géométrie interne est intacte, et seule change l'image
+    périodique retenue, qui n'a aucune signification physique. Sans boîte enregistrée il n'y a
+    rien à corriger, et la trajectoire est rendue telle quelle.
+
+    Rend le couple (trajectoire, nombre d'images corrigées) ; ce nombre est dit au journal et au
+    rapport, car il distingue un ligand qui a VRAIMENT bougé d'un ligand qui a seulement changé
+    d'image — deux lectures opposées du même chiffre.
+    """
+    try:
+        import numpy as np
+        if t.unitcell_lengths is None or not len(lig):
+            return t, 0
+        autres = repere if (repere is not None and len(repere)) else None
+        if autres is None:
+            ens = set(int(i) for i in lig)
+            autres = np.array([a.index for a in t.topology.atoms if a.index not in ens], dtype=int)
+        if not len(autres):
+            return t, 0
+        xyz = np.array(t.xyz)
+        # LES VECTEURS DE BOÎTE, PAS SES LONGUEURS.
+        #
+        # La boîte par défaut est un dodécaèdre rhombique : ses vecteurs ne sont PAS alignés sur
+        # les axes. Arrondir composante par composante sur les seules longueurs revient à traiter
+        # la boîte comme un pavé droit, et le saut retranché n'est alors pas un vecteur de la
+        # boîte : on déplace le ligand d'une quantité qui ne correspond à aucune image périodique,
+        # ce qui remplace une erreur franche par une erreur silencieuse. On passe donc en
+        # coordonnées fractionnaires, où l'arrondi a un sens pour n'importe quelle maille.
+        vecteurs = t.unitcell_vectors
+        if vecteurs is None:
+            return t, 0
+        vecteurs = np.asarray(vecteurs, float)
+        bouges = 0
+        for k in range(t.n_frames):
+            H = vecteurs[k].T                      # colonnes = vecteurs de la maille
+            if not np.all(np.isfinite(H)) or abs(np.linalg.det(H)) < 1e-12:
+                continue
+            delta = xyz[k, lig].mean(axis=0) - xyz[k, autres].mean(axis=0)
+            n = np.round(np.linalg.solve(H, delta))
+            if np.any(n != 0):
+                xyz[k, lig] -= H.dot(n)
+                bouges += 1
+        if bouges:
+            t.xyz = xyz
+        return t, bouges
+    except Exception as exc:
+        log("Recollage périodique du ligand impossible (%s) — analyse poursuivie telle quelle."
+            % exc)
+        return t, 0
+
+
 def _recentrer_ligand(sub, n_prot):
     """Translate le ligand d'un nombre entier de vecteurs de boîte pour le rapprocher du site.
 
@@ -2061,20 +2142,21 @@ def _recentrer_ligand(sub, n_prot):
     rien à corriger et la trajectoire est rendue telle quelle.
     """
     try:
-        if sub.unitcell_lengths is None or n_prot <= 0 or sub.n_atoms <= n_prot:
+        if sub.unitcell_vectors is None or n_prot <= 0 or sub.n_atoms <= n_prot:
             return sub
         xyz = np.array(sub.xyz)
-        boites = np.asarray(sub.unitcell_lengths, float)
+        # Coordonnées fractionnaires, pour la même raison que dans `_ramener_le_ligand` : la boîte
+        # par défaut est un dodécaèdre, et ses vecteurs ne sont pas alignés sur les axes.
+        vecteurs = np.asarray(sub.unitcell_vectors, float)
         bouges = 0
         for k in range(sub.n_frames):
-            boite = boites[k]
-            if not np.all(np.isfinite(boite)) or np.any(boite <= 0):
+            H = vecteurs[k].T
+            if not np.all(np.isfinite(H)) or abs(np.linalg.det(H)) < 1e-12:
                 continue
-            c_prot = xyz[k, :n_prot].mean(axis=0)
-            c_lig = xyz[k, n_prot:].mean(axis=0)
-            saut = np.round((c_lig - c_prot) / boite) * boite
-            if np.any(saut != 0):
-                xyz[k, n_prot:] -= saut
+            delta = xyz[k, n_prot:].mean(axis=0) - xyz[k, :n_prot].mean(axis=0)
+            n = np.round(np.linalg.solve(H, delta))
+            if np.any(n != 0):
+                xyz[k, n_prot:] -= H.dot(n)
                 bouges += 1
         if bouges:
             log("MM-GBSA : ligand ramené dans l'image la plus proche de la protéine sur %d image(s) "

@@ -321,6 +321,79 @@ INSPIRED: List[Tuple[str, str]] = [
 # ----------------------------------------------------------------------------- journal des versions
 CHANGELOG: List[Release] = [
     Release(
+        "0.76.0", "2026-12-28",
+        "Le ligand ne saute plus de boîte, le français ne passe plus par les tuples, "
+        "la bande élastique rend son résultat",
+        fixed=[
+            "<b>L'écart du ligand lisait un changement d'image périodique comme un "
+            "déplacement.</b> Le rapporteur de trajectoire replie chaque molécule dans la boîte "
+            "pour elle-même ; un ligand, molécule séparée, saute donc d'un vecteur de boîte dès "
+            "qu'il franchit une face — plusieurs nanomètres — sans avoir bougé d'un dixième "
+            "d'ångström par rapport au site. Le rapport se contredisait alors lui-même : un écart "
+            "énorme et des contacts parfaitement stables. Le ligand est maintenant ramené dans "
+            "l'image de la protéine avant toute mesure, et le rapport dit sur combien d'images il "
+            "a fallu le faire.",
+            "<b>Le recollage périodique traitait la boîte comme un pavé droit.</b> La boîte par "
+            "défaut est un dodécaèdre rhombique : ses vecteurs ne sont pas alignés sur les axes, "
+            "et arrondir composante par composante sur les seules longueurs retranchait une "
+            "quantité qui ne correspond à aucune image périodique — une erreur silencieuse à la "
+            "place d'une erreur franche. Le calcul passe désormais par les coordonnées "
+            "fractionnaires, valables pour n'importe quelle maille.",
+            "<b>Les distances périodiques étaient mesurées sur des coordonnées tournées.</b> "
+            "Superposer fait tourner les coordonnées ; les vecteurs de boîte, eux, ne tournent "
+            "pas. Contacts et liaisons hydrogène appliquaient donc la convention d'image minimale "
+            "dans un repère qui n'était plus celui de la boîte.",
+            "<b>Deux boutons du criblage restaient en français.</b> « tout » et « rien » vivaient "
+            "dans un tuple, et c'est une variable qui arrivait au constructeur : aucune "
+            "inspection d'appel ne pouvait les voir. C'était la cinquième et dernière voie de "
+            "fuite. Le détecteur regarde maintenant ce qu'une chaîne EST et non comment elle "
+            "voyage ; il a relevé 81 autres textes, tous traduits.",
+            "<b>Tout un journal restait en français.</b> Le traducteur parcourt les widgets quand "
+            "ils s'affichent : une ligne de journal n'en est pas un, et aucun balayage ne "
+            "repassait dessus — alors que sa traduction existait, mot pour mot, dans les tables. "
+            "Les journaux passent maintenant tous par un même point de traduction.",
+            "<b>La fin d'une bande élastique laissait l'écran en 3D plein cadre et vide.</b> La "
+            "disposition de lecture renonçait quand le volet de résultat était masqué — "
+            "exactement le cas quand l'éditeur de la bande vient d'occuper tout l'écran. Il "
+            "fallait aller rouvrir le résultat à la main pour voir le graphe qui venait d'être "
+            "calculé.",
+            "<b>Rouvrir une dynamique montrait une page de courbes vide.</b> Les séries ne sont "
+            "reconstruites que par le chemin de fin de calcul, et une relecture n'y passe pas : "
+            "on tombait sur un graphique blanc et l'on concluait que le calcul était perdu, alors "
+            "que la page HTML du rapport était intacte sur le disque. Un double-clic rouvre "
+            "maintenant le rapport final et la conduite pas à pas.",
+        ],
+        changed=[
+            "<b>Le rapport de dynamique se rouvre.</b> Le chemin de la page ne vivait qu'en "
+            "mémoire : fermée, elle devenait introuvable. Un bouton « Rapport final » la retrouve "
+            "dans le dossier de travail.",
+            "<b>L'avancement d'une bande élastique s'affiche au-dessus de la console.</b> Une "
+            "bande de cinquante images écrit plusieurs centaines de lignes d'avancement : versées "
+            "dans la console, elles poussaient hors de vue la seule ligne qui dit pourquoi un "
+            "calcul s'est arrêté.",
+            "<b>Un scan à deux couples lance xtb une fois par image au lieu de deux, quand c'est "
+            "démontrable.</b> L'énergie d'une optimisation sous contrainte contient le ressort ; "
+            "on la reprenait donc par un point simple à chaque image, ce qui double le nombre de "
+            "lancements — et c'est ce nombre, non la chimie, qui fait la durée d'un scan sur une "
+            "petite molécule. Les premières images, puis une sur dix, sont maintenant calculées "
+            "des DEUX façons et comparées : tant que les valeurs coïncident et que la contrainte "
+            "est exactement tenue, le point simple est évité. Au premier désaccord, il revient "
+            "pour tout le reste du scan, et le journal le dit.",
+            "<b>L'abscisse d'un chemin de réaction n'est plus annoncée comme une distance.</b> "
+            "Dans un scan, « 1,20 → 2,60 Å » est la liaison qu'on étire ; dans une bande "
+            "élastique, toute la géométrie change et l'abscisse est le chemin PARCOURU depuis le "
+            "réactif. Le même mot pour deux choses faisait chercher quelle liaison mesure 6,7 Å.",
+            "<b>Une barrière semi-empirique haute est située.</b> Un nombre affiché en gras, en "
+            "kJ/mol, avec une décimale, a toutes les apparences d'une mesure. Au-delà de "
+            "150 kJ/mol, Lilian rappelle que GFN2 n'est pas paramétré pour les états de "
+            "transition, et qu'une barrière très haute peut aussi dire que les deux bouts ne sont "
+            "pas reliés par une étape élémentaire.",
+            "<b>Le nom du ligand n'occupe plus une vignette du rapport.</b> Il est connu de qui a "
+            "préparé le système et occupait la première place devant les chiffres. Dire qu'aucun "
+            "ligand n'a été trouvé, en revanche, explique trois sections absentes : cela reste.",
+        ],
+    ),
+    Release(
         "0.75.2", "2026-12-28",
         "Les trois axes du schéma de diversité sont portés par les arêtes du cube",
         changed=[
