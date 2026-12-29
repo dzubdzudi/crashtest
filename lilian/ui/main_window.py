@@ -259,8 +259,17 @@ class MainWindow(QMainWindow):
         b = self.modes.button(0)
         if b is not None:
             b.setChecked(True)
+        # LE VOLET DE CALCUL EST MONTRÉ, PAS ATTENDU.
+        #
+        # Cette méthode abandonnait quand le volet n'était pas visible. C'est précisément le cas à
+        # la fin d'une bande élastique : son éditeur occupe tout l'écran, le volet est masqué
+        # derrière, et la fenêtre se retrouvait donc disposée en 3D seule — grande, et vide,
+        # puisque le résultat est justement dans le volet qu'on venait de renoncer à montrer. Il
+        # fallait alors aller rouvrir le résultat à la main pour voir le graphe qui venait d'être
+        # calculé. Disposer l'écran pour lire un résultat implique de montrer le résultat.
         if not self.calc_dock.isVisible():
-            return
+            self.calc_dock.show()
+        self.calc_dock.raise_()
         largeur = max(0, self.width())
         if largeur > 0:
             self.resizeDocks([self.calc_dock], [largeur // 2], Qt.Horizontal)

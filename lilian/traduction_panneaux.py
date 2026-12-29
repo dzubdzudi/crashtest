@@ -3294,8 +3294,10 @@ from lilian.traduction_repro import REPRO  # noqa: E402
 from lilian.traduction_moteurs import MOTEURS  # noqa: E402
 from lilian.traduction_md import MD  # noqa: E402
 from lilian.traduction_qtaim import QTAIM  # noqa: E402
+# Les textes rangés dans des structures de données, qu'aucune inspection d'appel ne peut voir.
+from lilian.traduction_litteraux import LITTERAUX  # noqa: E402
 
 TOUS = [DESSIN_2D, QUANTIQUE, DOCKING, DYNAMIQUE, CRIBLAGE, DIVERS, FICHIERS,
         REGLAGES_FIGURES, QTAIMMM, DERNIERS, PEINTS, JOURNAUX, LOT57,
         CRIBLAGE_DONNEES, CRIBLAGE_AIDES,
-        RAPPORT, LOT59, REPRO, MOTEURS, MD, QTAIM]
+        RAPPORT, LOT59, REPRO, MOTEURS, MD, QTAIM, LITTERAUX]

@@ -41,13 +41,35 @@ def en_bas(widget: QPlainTextEdit) -> bool:
     return b.value() >= b.maximum() - MARGE_BAS
 
 
+def traduire(ligne: str) -> str:
+    """Traduit une ligne de journal, gabarits compris.
+
+    POURQUOI ICI ET NULLE PART AILLEURS. Le traducteur d'interface parcourt les WIDGETS quand ils
+    s'affichent : il voit un titre, un bouton, une étiquette. Une ligne de journal n'est pas un
+    widget — c'est du texte ajouté au fil de l'eau dans une zone déjà affichée, et aucun balayage
+    ne repassera jamais dessus. C'est pourquoi un journal entier restait en français dans une
+    interface anglaise alors que sa traduction existait, mot pour mot, dans les tables : personne
+    ne la lui appliquait.
+
+    Le point de passage est commun à tous les journaux — calcul, NEB, criblage, RMN, QTAIM/MM —
+    donc les traduire ici les traduit tous, et un journal ajouté demain héritera du correctif sans
+    que personne ait à y penser.
+    """
+    try:
+        from lilian.traduction import tr_texte
+        return tr_texte(str(ligne))
+    except Exception:
+        # Un journal qui s'affiche en français vaut mieux qu'un journal qui ne s'affiche pas.
+        return str(ligne)
+
+
 def ajouter(widget: QPlainTextEdit, texte: str) -> None:
-    """Ajoute une ligne, et ne descend QUE si le lecteur était déjà en bas.
+    """Ajoute une ligne — traduite — et ne descend QUE si le lecteur était déjà en bas.
 
     C'est la règle des consoles : suivre quand on suit, laisser lire quand on lit.
     """
     suivait = en_bas(widget)
-    widget.appendPlainText(str(texte).rstrip())
+    widget.appendPlainText(traduire(texte).rstrip())
     # LE VRAI CORRECTIF EST L'ABSENCE DE FORÇAGE, pas la ligne ci-dessous.
     #
     # Qt descend déjà tout seul quand le curseur est au bout et que la vue y était : le défaut

@@ -482,11 +482,13 @@ class MdPanel(QWidget):
         b4.clicked.connect(self._copy)
         row4.addWidget(b3); row4.addWidget(b4); row4.addStretch()
         dv.addLayout(row4)
+        self.boutons_onglets = {}
         for txt, tab in (("Courbes", 1), ("Rapport", 2), ("Journal", 0)):
             b = QPushButton(txt)
             b.clicked.connect(lambda _=False, k=tab: (self.tabs.setCurrentIndex(k), self.res_dialog.show(),
                                                       self.res_dialog.raise_()))
             rl.addWidget(b)
+            self.boutons_onglets[txt] = b
         outer.addWidget(self.res_box)
         self.minilog = QPlainTextEdit()
         self.minilog.setReadOnly(True)
@@ -997,10 +999,35 @@ class MdPanel(QWidget):
             except Exception:
                 pass
 
+    def _accorder_onglet_courbes(self, visible: bool):
+        """Montre ou retire la page « Courbes » selon que la tâche en a une à montrer."""
+        try:
+            i = self.tabs.indexOf(self.curve)
+            if visible and i < 0:
+                self.tabs.insertTab(1, self.curve, _tr("Courbes"))
+            elif not visible and i >= 0:
+                self.tabs.removeTab(i)
+            b = getattr(self, "boutons_onglets", {}).get("Courbes")
+            if b is not None:
+                b.setVisible(bool(visible))
+        except Exception:
+            pass
+
     def _open_report(self):
         import webbrowser
-        if getattr(self, "_report", None):
-            webbrowser.open(Path(self._report).as_uri())
+        from PySide6.QtWidgets import QMessageBox
+        page = getattr(self, "_report", "") or self._retrouver_le_rapport(
+            getattr(self, "_last_dir", "") or "")
+        if page and Path(page).exists():
+            webbrowser.open(Path(page).as_uri())
+            return
+        # UN BOUTON QUI NE FAIT RIEN EST PIRE QU'UN BOUTON ABSENT : il laisse croire que la page
+        # a été ouverte quelque part, et on la cherche.
+        QMessageBox.information(
+            self, _tr("Rapport de dynamique"),
+            _tr("La page du rapport n'a pas été retrouvée dans le dossier de ce calcul. Les "
+                "fichiers de la trajectoire, eux, y sont toujours : relancer l'étape d'analyse "
+                "la réécrit."))
 
     def _progress(self, f: float, text: str):
         # Temps restant estimé : une dynamique dure des heures, et une barre sans échéance n'aide pas à
@@ -1061,7 +1088,56 @@ class MdPanel(QWidget):
                 except Exception:
                     pass
 
-        return relire.rejouer(self, record, avant)
+        pourquoi = relire.rejouer(self, record, avant)
+        if not pourquoi:
+            self._rouvrir_comme_a_la_fin(record)
+        return pourquoi
+
+    def _rouvrir_comme_a_la_fin(self, record):
+        """Rouvre une dynamique finie comme elle s'était terminée : le rapport, et la conduite.
+
+        POURQUOI PAS LES ONGLETS DE RÉSULTAT. Rouvrir un calcul montrait une fenêtre d'onglets dont
+        la page « Courbes » était vide : les séries ne sont reconstruites que par le chemin de fin
+        de calcul, et une relecture n'y passe pas. Le lecteur tombait donc sur un graphique blanc
+        et concluait que son calcul était perdu — alors que la page HTML du rapport, elle, était
+        intacte sur le disque, avec toutes ses courbes.
+
+        Un double-clic sur un résultat veut dire « montre-moi celui-là ». Ce qu'il y a à montrer,
+        c'est le rapport final et la frise des étapes franchies, c'est-à-dire exactement l'écran
+        sur lequel le calcul s'était arrêté.
+        """
+        dossier = (record or {}).get("folder") or getattr(self, "_last_dir", "") or ""
+        self._retrouver_le_rapport(dossier)
+        try:
+            self.open_staged()
+        except Exception:
+            pass
+        self._open_report()
+
+    def _retrouver_le_rapport(self, dossier) -> str:
+        """Retrouve `md_report.html` sur le disque et le rend rouvrable.
+
+        Le chemin du rapport ne vivait qu'en mémoire : fermer la page, ou simplement rouvrir le
+        logiciel, et il n'existait plus aucun moyen de la retrouver — alors que le fichier n'avait
+        pas bougé du dossier de travail.
+        """
+        from pathlib import Path as _P
+        if getattr(self, "_report", None) and _P(str(self._report)).exists():
+            return str(self._report)
+        if not dossier:
+            return ""
+        page = _P(str(dossier)) / "md_report.html"
+        if not page.exists():
+            trouves = sorted(_P(str(dossier)).rglob("md_report.html"))
+            page = trouves[0] if trouves else None
+        if page is None or not page.exists():
+            return ""
+        self._report = str(page)
+        try:
+            self.b_report.setEnabled(True)
+        except Exception:
+            pass
+        return str(page)
 
     def _poser_fichiers(self, res, record=None):
         """Remplit l'onglet Files depuis le dossier du calcul."""
@@ -1154,6 +1230,16 @@ class MdPanel(QWidget):
         if rep.get("residue_kinds"):
             rows.append(("Composition", ", ".join(f"{n}×{r}" for r, n in rep["residue_kinds"][:12])))
         series: List[Dict] = []
+        # POUR UNE DYNAMIQUE ORDINAIRE, LA PAGE « COURBES » EST EN DOUBLE ET PERD À CHAQUE FOIS.
+        #
+        # Le rapport HTML porte les mêmes grandeurs, mais toutes : RMSD du ligand ajusté sur la
+        # protéine ET sur lui-même, contacts, rayon de giration, MM-GBSA image par image, chacune
+        # survolable image par image. L'onglet, lui, n'en montre qu'une, sans légende utile — et
+        # il reste vide après une relecture, puisque les séries ne sont reconstruites qu'en fin de
+        # calcul. Garder la moins bonne des deux vues, et la montrer vide une fois sur deux, ne
+        # rend service à personne. Elle reste pour le SMD et l'ombrelle, où elle porte le PMF,
+        # qui n'est nulle part ailleurs.
+        self._accorder_onglet_courbes(task != "md")
         if task == "md":
             sd = rep.get("state_data") or {}
             tkey = next((k for k in sd if k.lower().startswith("time")), None)

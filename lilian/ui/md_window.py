@@ -229,8 +229,20 @@ class MdWindow(QDialog):
         self.b_stop.setEnabled(False)
         self.b_stop.setMaximumWidth(130)
         self.b_stop.clicked.connect(self._stop)
+        # LE RAPPORT DOIT POUVOIR SE ROUVRIR.
+        #
+        # La page HTML s'ouvrait toute seule à la fin de l'analyse, puis plus jamais : fermée par
+        # mégarde, ou simplement laissée derrière en quittant le logiciel, elle devenait
+        # introuvable — alors que le fichier n'a pas bougé du dossier de travail. Un résultat
+        # qu'on ne peut consulter qu'une fois n'est pas un résultat consultable.
+        self.b_rapport = QPushButton(_tr("Rapport final"))
+        self.b_rapport.setToolTip(_tr("Rouvre la page du rapport : courbes survolables, résumé "
+                                      "chiffré, réglages employés et méthode."))
+        self.b_rapport.setMaximumWidth(150)
+        self.b_rapport.clicked.connect(self._ouvrir_le_rapport)
         rb.addWidget(self.progress, 4)
         rb.addWidget(self.eta, 2)
+        rb.addWidget(self.b_rapport)
         rb.addWidget(self.b_stop)
         v.addLayout(rb)
 
@@ -1080,6 +1092,28 @@ class MdWindow(QDialog):
             w.setVisible(True)
         else:
             w.setVisible(False)
+
+    def _ouvrir_le_rapport(self):
+        """Rouvre la page du rapport, cherchée dans le dossier de travail affiché."""
+        from PySide6.QtWidgets import QMessageBox
+        panneau = self.parent()
+        dossier = ""
+        try:
+            dossier = self.out.text().strip()
+        except Exception:
+            pass
+        page = ""
+        if panneau is not None and hasattr(panneau, "_retrouver_le_rapport"):
+            page = panneau._retrouver_le_rapport(dossier)
+        if page:
+            import webbrowser
+            from pathlib import Path as _P
+            webbrowser.open(_P(page).as_uri())
+            return
+        QMessageBox.information(
+            self, _tr("Rapport final"),
+            _tr("Aucune page de rapport dans ce dossier pour l'instant : elle est écrite par "
+                "l'étape d'analyse, à la fin de la production."))
 
     def _copier_journal(self):
         """Tout le journal dans le presse-papiers.

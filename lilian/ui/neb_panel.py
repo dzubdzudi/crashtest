@@ -272,6 +272,18 @@ class PanneauNEB(QWidget):
         # distingue pas d'un calcul qui n'a pas démarré.
         from PySide6.QtWidgets import QPlainTextEdit
         from lilian.ui import journal as J
+        # L'AVANCEMENT SE LIT AU-DESSUS DE LA CONSOLE, ET NE S'Y EMPILE PAS.
+        #
+        # Une bande de cinquante images écrit plusieurs centaines de lignes d'avancement. Versées
+        # dans la console, elles poussent hors de vue la seule ligne qui compte vraiment — celle
+        # qui dit pourquoi le calcul s'est arrêté — et il faut remonter trois cents « 32 % » pour
+        # la retrouver. Une ligne d'avancement n'a d'intérêt que tant qu'elle est la dernière :
+        # elle se REMPLACE, elle ne s'accumule pas.
+        self.avancement = QLabel("")
+        self.avancement.setWordWrap(True)
+        self.avancement.setStyleSheet("font-size:12px;font-weight:600;")
+        self.avancement.setVisible(False)
+        v.addWidget(self.avancement)
         self.journal = J.preparer(QPlainTextEdit())
         self.journal.setMaximumHeight(130)
         self.journal.setPlaceholderText(_tr("Les messages du calcul s'afficheront ici."))
@@ -343,18 +355,33 @@ class PanneauNEB(QWidget):
         return ""
 
     def dire(self, ligne: str):
-        """Ajoute une ligne au journal de la fenêtre, et garde la vue sur la dernière.
+        """Range la ligne là où elle doit aller : l'avancement au-dessus, le reste dans la console.
 
         Appelée par le panneau de calcul, qui est le seul à savoir ce que fait le moteur.
         """
         try:
             from lilian.ui import journal as J
+            from lilian import progression
+            if progression.est_un_avancement(ligne):
+                texte = J.traduire(progression.sans_marque(ligne)).strip()
+                self.avancement.setText(texte)
+                self.avancement.setVisible(bool(texte))
+                return
             J.ajouter(self.journal, ligne)
+        except Exception:
+            pass
+
+    def finir_l_avancement(self):
+        """Efface l'avancement : un « 96 % » laissé en place après la fin ferait croire à un arrêt."""
+        try:
+            self.avancement.setText("")
+            self.avancement.setVisible(False)
         except Exception:
             pass
 
     def vider_journal(self):
         try:
+            self.finir_l_avancement()
             self.journal.clear()
         except Exception:
             pass

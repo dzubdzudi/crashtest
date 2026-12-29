@@ -4097,11 +4097,28 @@ class CalcPanel(QWidget):
                 # scan dont la distance repartirait en arrière au milieu sans raison.
                 cut = sum(1 for z in legs if z == 0)
                 extra = _tr(" — deux étapes, la seconde commence à l'image %d") % (cut + 1)
-            self.scan_info.setText(
-                _tr("%d images, %.2f → %.2f Å ; barrière ≈ <b>%.1f kJ/mol</b> (%.1f kcal/mol) ; optimisations "
-                "convergées : %s, non convergées : %s%s")
-                % (len(self.scan_frames), d0, d1, max(e), max(e) / 4.184,
-                   res.get("converged", "?"), res.get("failed", "?"), extra))
+            # L'ABSCISSE D'UN CHEMIN DE RÉACTION N'EST PAS UNE DISTANCE ENTRE DEUX ATOMES.
+            #
+            # Dans un scan ordinaire, « 1,20 → 2,60 Å » se lit sans hésiter : c'est la liaison
+            # qu'on étire. Dans une bande élastique, toute la géométrie change à la fois, et
+            # l'abscisse est la longueur PARCOURUE depuis le réactif — la somme des écarts
+            # quadratiques d'une image à la suivante. Le même mot pour deux choses différentes
+            # fait chercher quelle liaison mesure 6,7 Å, et il n'y en a aucune. On dit donc
+            # laquelle des deux on affiche.
+            if res.get("chemin_kind"):
+                modele = _tr("%d images, coordonnée de réaction 0 → %.2f Å (chemin parcouru, "
+                             "écart quadratique cumulé) ; barrière ≈ <b>%.1f kJ/mol</b> "
+                             "(%.1f kcal/mol) ; optimisations convergées : %s, non "
+                             "convergées : %s%s")
+                self.scan_info.setText(modele % (len(self.scan_frames), d1, max(e),
+                                                 max(e) / 4.184, res.get("converged", "?"),
+                                                 res.get("failed", "?"), extra))
+            else:
+                self.scan_info.setText(
+                    _tr("%d images, %.2f → %.2f Å ; barrière ≈ <b>%.1f kJ/mol</b> (%.1f kcal/mol) ; optimisations "
+                    "convergées : %s, non convergées : %s%s")
+                    % (len(self.scan_frames), d0, d1, max(e), max(e) / 4.184,
+                       res.get("converged", "?"), res.get("failed", "?"), extra))
             self.scan_info.setTextFormat(Qt.RichText)
             if res.get("failed"):
                 lines.append(_tr("⚠ optimisations non convergées : barrière peu fiable"))
@@ -4122,6 +4139,13 @@ class CalcPanel(QWidget):
                     self.window().activateWindow()
                 except Exception:
                     pass
+                # LA DISPOSITION DE LECTURE EST REFAITE APRÈS LA FERMETURE, pas avant.
+                #
+                # Elle avait déjà été demandée plus haut — mais à ce moment-là l'éditeur de la
+                # bande occupait encore tout l'écran et le volet de résultat était masqué derrière
+                # lui : la disposition renonçait, et l'on se retrouvait devant une 3D plein cadre
+                # et vide. L'ordre compte : on referme, puis on dispose.
+                self._ecran_de_lecture_du_scan()
             # LA PREMIÈRE IMAGE EST MISE À L'ÉCRAN TOUT DE SUITE.
             #
             # Le curseur partait à zéro mais la vue 3D gardait la molécule d'avant : on appuyait

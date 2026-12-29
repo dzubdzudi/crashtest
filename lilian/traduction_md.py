@@ -359,4 +359,12 @@ MD = {
     "de référence.":
         "Rebuilt from the PDB coordinates: the bond orders are worked out from the distances. If "
         "the molecule does not look like what you expect, supply a reference .sdf file instead.",
+    "Ligand ramené dans l'image périodique de la protéine sur %d image(s) : il avait traversé la "
+    "boîte. Sans cette correction, son écart aurait été lu comme un déplacement de plusieurs "
+    "nanomètres.":
+        "Ligand brought back into the periodic image of the protein on %d frame(s): it had "
+        "crossed the box. Without this correction its deviation would have been read as a "
+        "displacement of several nanometres.",
+    "Recollage périodique du ligand impossible (%s) — analyse poursuivie telle quelle.":
+        "Periodic re-gluing of the ligand failed (%s) — analysis continued as is.",
 }
