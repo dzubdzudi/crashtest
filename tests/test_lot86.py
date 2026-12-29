@@ -1,0 +1,342 @@
+# -*- coding: utf-8 -*-
+"""Lot 86 — musique d'ambiance, et pourquoi CUDA n'était pas disponible.
+
+Deux demandes du 29 décembre. L'une est un agrément, l'autre une question dont la réponse décide
+d'un achat de matériel : « il ne marche pas à cause de mon PC actuel ou c'est un bug ? »
+"""
+import os
+import pathlib
+import sys
+import tempfile
+import unittest
+import wave
+
+import numpy as np
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+
+def _app():
+    from PySide6.QtWidgets import QApplication
+    return QApplication.instance() or QApplication([])
+
+
+# =====================================================================================
+#  Rien n'est redistribué
+# =====================================================================================
+class AucunEnregistrementNEstRedistribue(unittest.TestCase):
+    """L'œuvre est de 1801 et donc libre ; une INTERPRÉTATION ne l'est pas.
+
+    Un enregistrement porte des droits propres — ceux de l'interprète et du producteur — qui durent
+    des décennies. Joindre au paquet un fichier trouvé quelque part reviendrait à redistribuer le
+    travail de quelqu'un, ce que Lilian ne peut pas faire en restant libre de redistribution. D'où
+    la règle que ces tests tiennent : le paquet ne contient AUCUN son, et la musique est calculée.
+    """
+
+    def test_le_depot_ne_contient_aucun_fichier_son(self):
+        racine = pathlib.Path(__file__).resolve().parent.parent
+        sons = []
+        for motif in ("*.wav", "*.mp3", "*.ogg", "*.flac", "*.m4a", "*.aac", "*.mid", "*.midi"):
+            sons += [str(f.relative_to(racine)) for f in racine.rglob(motif)
+                     if ".git" not in f.parts and "__pycache__" not in f.parts]
+        self.assertEqual(sons, [], "un fichier son est joint au paquet : %s" % sons)
+
+    def test_la_musique_est_calculee_et_non_telechargee(self):
+        """Aucun accès au réseau dans le module : il n'y a rien à aller chercher."""
+        src = (pathlib.Path(__file__).resolve().parent.parent
+               / "lilian" / "ambiance.py").read_text(encoding="utf-8")
+        for interdit in ("urllib", "requests", "urlopen", "socket", "http"):
+            self.assertNotIn(interdit + ".", src,
+                             "le module va chercher quelque chose au lieu de le calculer")
+
+    def test_le_credit_nomme_l_auteur_et_dit_ce_qui_est_joue(self):
+        """Lilian cite les auteurs de tout ce dont elle se sert ; une œuvre ne fait pas exception."""
+        from lilian import ambiance
+        for langue in ("fr", "en"):
+            texte = ambiance.credit(langue)
+            self.assertIn("Beethoven", texte)
+            self.assertIn("1801", texte)
+            self.assertTrue("pas un enregistrement" in texte or "not a recording" in texte,
+                            "le crédit laisse croire à un enregistrement")
+
+    def test_le_credit_figure_dans_la_page_des_credits(self):
+        """Un crédit que personne ne voit ne crédite personne."""
+        from lilian.ui.info_dialog import credits_html
+        import lilian.i18n as i18n
+        avant = i18n.lang()
+        try:
+            for langue in ("fr", "en"):
+                i18n.set_lang(langue)
+                page = credits_html({})
+                self.assertIn("Beethoven", page, "page %s" % langue)
+                self.assertTrue("domaine public" in page or "public domain" in page)
+        finally:
+            i18n.set_lang(avant)
+
+
+# =====================================================================================
+#  Ce qui est joué
+# =====================================================================================
+class LaMusiqueEstCeQuElleAnnonce(unittest.TestCase):
+    """On ne peut pas écouter un test ; on peut mesurer ce qu'il produit.
+
+    Les hauteurs, la durée, l'absence de saturation et le raccord de la boucle se vérifient par le
+    calcul. C'est moins que d'entendre, mais c'est ce qui se contrôle sans oreille — et c'est là
+    que sont les fautes qui s'entendraient le plus : une note fausse, un claquement à chaque tour.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        from lilian import ambiance
+        cls.amb = ambiance
+        cls.dossier = pathlib.Path(tempfile.mkdtemp())
+        cls.fichier = ambiance.rendre(cls.dossier / "essai.wav")
+        with wave.open(str(cls.fichier)) as f:
+            cls.taux = f.getframerate()
+            cls.x = (np.frombuffer(f.readframes(f.getnframes()), dtype="<i2").astype(float)
+                     / 32768.0)
+
+    def test_les_hauteurs_sont_justes(self):
+        """Le tempérament égal, et les altérations écrites comme dans la partition."""
+        h = self.amb.hauteur
+        self.assertAlmostEqual(h("A4"), 440.0, places=6)
+        self.assertAlmostEqual(h("C#4"), 277.1826, places=3)
+        self.assertAlmostEqual(h("G#3"), 207.6523, places=3)
+        self.assertAlmostEqual(h("E4"), 329.6276, places=3)
+        # Le si dièse est la SENSIBLE de do dièse mineur : même hauteur que do, autre fonction.
+        self.assertAlmostEqual(h("B#3"), h("C4"), places=6)
+
+    def test_la_duree_annoncee_est_celle_du_fichier(self):
+        """Écrite à part, elle oubliait la résonance finale et mentait d'une seconde."""
+        reelle = len(self.x) / self.taux
+        self.assertAlmostEqual(self.amb.duree_secondes(), reelle, places=1)
+
+    def test_rien_ne_sature(self):
+        """Un fond sonore qui touche le maximum craque, et on ne peut plus le baisser."""
+        self.assertLess(float(np.max(np.abs(self.x))), 0.95)
+        self.assertGreater(float(np.max(np.abs(self.x))), 0.3, "le son est inaudible")
+
+    def test_la_boucle_ne_claque_pas(self):
+        """Une boucle qui reprend sur un échantillon non nul fait un clic à chaque tour."""
+        self.assertLess(abs(float(self.x[0])), 0.06, "le début de la boucle part d'un saut")
+        self.assertLess(abs(float(self.x[-1])), 0.06, "la fin de la boucle s'arrête sur un saut")
+
+    def test_le_debut_de_la_boucle_porte_la_resonance_de_sa_fin(self):
+        """Ce que le repli fait VRAIMENT, et non ce qu'on dit d'ordinaire des fondus.
+
+        Il n'évite aucun clic : les deux bouts se raccordent déjà à un niveau comparable. Ce qu'il
+        change, c'est que le tour suivant commence sous la résonance du précédent au lieu de
+        repartir du silence — et cela, cela se mesure.
+        """
+        # On compare AVANT ET APRÈS LE REPLI, sur la même table : le fichier écrit, lui, est
+        # normalisé, et comparer un signal normalisé à un signal brut ne mesure que le gain.
+        brut = np.asarray(self.amb._table())
+        replie = np.asarray(self.amb._boucler(brut))
+        n = int(0.05 * self.taux)
+        sec = float(np.sqrt((brut[:n] ** 2).mean()))
+        avec = float(np.sqrt((replie[:n] ** 2).mean()))
+        self.assertGreater(avec, sec * 1.3,
+                           "le début de la boucle ne porte pas la résonance de la fin "
+                           "(%.4f contre %.4f)" % (avec, sec))
+
+    def test_l_accord_de_depart_est_bien_do_diese_mineur(self):
+        """Les pics du spectre doivent être les notes écrites, et pas d'autres."""
+        n = int(2.3 * self.taux)
+        seg = self.x[:n] * np.hanning(n)
+        sp = np.abs(np.fft.rfft(seg))
+        fr = np.fft.rfftfreq(n, 1.0 / self.taux)
+        pics = sorted(((sp[i], fr[i]) for i in range(2, len(sp) - 1)
+                       if sp[i] > sp[i - 1] and sp[i] > sp[i + 1]), reverse=True)[:6]
+        trouves = [f for _a, f in pics]
+        for note in ("G#3", "C#4", "E4"):
+            attendu = self.amb.hauteur(note)
+            self.assertTrue(any(abs(f - attendu) < attendu * 0.02 for f in trouves),
+                            "%s (%.1f Hz) ne ressort pas : pics %s"
+                            % (note, attendu, [round(f, 1) for f in trouves]))
+
+    def test_l_arpege_passe_devant_les_basses(self):
+        """À poids égal, l'octave grave écrase tout et il ne reste qu'un bourdon."""
+        n = int(2.3 * self.taux)
+        seg = self.x[:n] * np.hanning(n)
+        sp = np.abs(np.fft.rfft(seg))
+        fr = np.fft.rfftfreq(n, 1.0 / self.taux)
+        grave = float(sp[(fr > 20) & (fr < 100)].sum())
+        medium = float(sp[(fr >= 180) & (fr < 700)].sum())
+        self.assertLess(grave, medium, "les basses couvrent la figure")
+
+    def test_le_calcul_ne_fait_pas_attendre(self):
+        """Quatre secondes d'attente inexpliquée au premier lancement font croire à un blocage."""
+        import time
+        t0 = time.time()
+        self.amb.rendre(self.dossier / "chrono.wav")
+        self.assertLess(time.time() - t0, 2.0)
+
+
+# =====================================================================================
+#  Le réglage
+# =====================================================================================
+class LeReglageEstALArretParDefaut(unittest.TestCase):
+    """Un logiciel qui se met à jouer tout seul au premier lancement ne fait pas une surprise."""
+
+    def setUp(self):
+        _app()
+        from PySide6.QtCore import QSettings
+        self.r = QSettings("Lilian", "LilianEssai86")
+        self.r.clear()
+
+    def test_rien_ne_joue_tant_que_personne_ne_l_a_demande(self):
+        from lilian.ui import musique
+        from PySide6.QtCore import QSettings
+        reel = musique._reglages
+        musique._reglages = lambda: QSettings("Lilian", "LilianEssai86")
+        self.addCleanup(lambda: setattr(musique, "_reglages", reel))
+        self.assertFalse(musique.active(), "la musique est en marche par défaut")
+        a = musique.Ambiance()
+        a.demarrer_si_demande()
+        self.assertIsNone(a.effet, "un son a été préparé alors que le réglage est à l'arrêt")
+
+    def test_le_volume_de_depart_est_un_fond_et_non_un_accompagnement(self):
+        from lilian.ui import musique
+        self.assertLessEqual(musique.VOLUME_PAR_DEFAUT, 40)
+        self.assertGreater(musique.VOLUME_PAR_DEFAUT, 0)
+
+    def test_un_volume_abime_dans_les_reglages_ne_hurle_pas(self):
+        from lilian.ui import musique
+        from PySide6.QtCore import QSettings
+        reel = musique._reglages
+        r = QSettings("Lilian", "LilianEssai86")
+        musique._reglages = lambda: r
+        self.addCleanup(lambda: setattr(musique, "_reglages", reel))
+        for abime in ("n'importe quoi", "-40", "900", ""):
+            r.setValue(musique.CLE_VOLUME, abime)
+            self.assertTrue(0 <= musique.volume() <= 100, "volume rendu : %r" % musique.volume())
+
+    def test_le_fichier_de_l_utilisateur_passe_avant_la_synthese(self):
+        """Qui veut une vraie interprétation désigne la sienne ; Lilian la lit sans la copier."""
+        from lilian.ui import musique
+        from PySide6.QtCore import QSettings
+        reel = musique._reglages
+        r = QSettings("Lilian", "LilianEssai86")
+        musique._reglages = lambda: r
+        self.addCleanup(lambda: setattr(musique, "_reglages", reel))
+        sien = pathlib.Path(tempfile.mkdtemp()) / "le_mien.wav"
+        with wave.open(str(sien), "wb") as f:
+            f.setnchannels(1)
+            f.setsampwidth(2)
+            f.setframerate(8000)
+            f.writeframes(b"\x00\x00" * 800)
+        r.setValue(musique.CLE_FICHIER, str(sien))
+        self.assertEqual(musique.Ambiance()._chemin_a_jouer(), str(sien))
+        # Et le fichier reste où il est : rien n'est recopié dans le dossier de Lilian.
+        self.assertTrue(sien.exists())
+
+    def test_un_fichier_disparu_revient_a_la_synthese(self):
+        from lilian.ui import musique
+        from PySide6.QtCore import QSettings
+        reel = musique._reglages
+        r = QSettings("Lilian", "LilianEssai86")
+        musique._reglages = lambda: r
+        self.addCleanup(lambda: setattr(musique, "_reglages", reel))
+        r.setValue(musique.CLE_FICHIER, "/un/chemin/qui/n/existe/pas.wav")
+        chemin = musique.Ambiance()._chemin_a_jouer()
+        self.assertTrue(chemin.endswith(".wav"))
+        self.assertNotIn("n/existe/pas", chemin)
+
+    def test_la_fenetre_de_reglage_s_ouvre_et_porte_le_credit(self):
+        app = _app()
+        from lilian.ui.musique import Ambiance, FenetreMusique
+        from PySide6.QtWidgets import QLabel
+        d = FenetreMusique(Ambiance())
+        self.addCleanup(d.deleteLater)
+        for _ in range(3):
+            app.processEvents()
+        textes = " ".join(q.text() for q in d.findChildren(QLabel))
+        self.assertIn("Beethoven", textes)
+
+
+# =====================================================================================
+#  Pourquoi CUDA n'est pas disponible
+# =====================================================================================
+class LeLogicielDitPourquoiLaPlateformeManque(unittest.TestCase):
+    """« il ne marche pas à cause de mon PC actuel ou c'est un bug ? »
+
+    Les deux explications sont opposées et le lecteur n'a aucun moyen de les départager : ou bien
+    le greffon n'est pas livré — et alors aucune carte graphique n'y changera rien — ou bien il est
+    là et c'est la machine qui n'a pas le matériel, auquel cas la même version marchera telle
+    quelle ailleurs. La différence décide d'un achat.
+    """
+
+    @staticmethod
+    def _worker(noms):
+        import ast as A
+        import re
+        racine = pathlib.Path(__file__).resolve().parent.parent
+        src = (racine / "lilian" / "md" / "worker_src.py").read_text(encoding="utf-8")
+        motif = "WORKER = PREAMBLE " + chr(92) + "+ r" + "'''" + "(.*?)" + "'''"
+        corps = re.search(motif, src, re.S).group(1)
+        arbre = A.parse(corps)
+        gardes = [n for n in arbre.body
+                  if isinstance(n, (A.FunctionDef, A.Assign)) and (
+                      getattr(n, "name", None) in set(noms)
+                      or any(getattr(c, "id", "") in set(noms) for c in getattr(n, "targets", [])))]
+        espace = {"__name__": "w86", "os": os, "log": lambda *_a, **_k: None, "mm": None}
+        exec(compile(A.Module(body=gardes, type_ignores=[]), "w86", "exec"), espace)
+        return espace
+
+    def setUp(self):
+        self.w = self._worker(["pourquoi_pas_cette_plateforme", "GREFFON_DE"])
+
+    def _avec_dossier(self, fichiers):
+        d = pathlib.Path(tempfile.mkdtemp())
+        for n in fichiers:
+            (d / n).write_bytes(b"x")
+        os.environ["OPENMM_PLUGIN_DIR"] = str(d)
+        self.addCleanup(lambda: os.environ.pop("OPENMM_PLUGIN_DIR", None))
+        return d
+
+    def test_le_greffon_present_designe_la_machine_et_non_le_logiciel(self):
+        self._avec_dossier(["OpenMMCUDA.dll", "OpenMMCPU.dll"])
+        dit = self.w["pourquoi_pas_cette_plateforme"]("CUDA")
+        self.assertIn("EST fourni", dit)
+        self.assertIn("machine", dit)
+        self.assertNotIn("PAS fourni", dit)
+
+    def test_le_greffon_absent_designe_le_paquet_et_non_la_machine(self):
+        self._avec_dossier(["OpenMMCPU.dll"])
+        dit = self.w["pourquoi_pas_cette_plateforme"]("CUDA")
+        self.assertIn("PAS fourni", dit)
+        self.assertIn("Moteurs", dit)
+
+    def test_un_fichier_d_edition_de_liens_ne_compte_pas_pour_un_greffon(self):
+        """`OpenMMCUDA.lib` sert à compiler, pas à exécuter : le prendre pour le greffon ferait
+        répondre « c'est ta machine » à quelqu'un dont l'installation est incomplète."""
+        self._avec_dossier(["OpenMMCUDA.lib"])
+        self.assertIn("PAS fourni", self.w["pourquoi_pas_cette_plateforme"]("CUDA"))
+
+    def test_sans_dossier_de_greffons_on_ne_tranche_pas(self):
+        """Ne pas savoir et prétendre savoir sont deux choses différentes."""
+        os.environ["OPENMM_PLUGIN_DIR"] = str(pathlib.Path(tempfile.mkdtemp()) / "absent")
+        self.addCleanup(lambda: os.environ.pop("OPENMM_PLUGIN_DIR", None))
+        dit = self.w["pourquoi_pas_cette_plateforme"]("CUDA")
+        self.assertIn("introuvable", dit)
+        self.assertNotIn("EST fourni", dit)
+
+    def test_le_message_d_erreur_renvoie_au_journal(self):
+        from lilian.md.run import explain
+        dit = explain("Exception: There is no registered Platform called \"CUDA\"")
+        self.assertIn("greffon", dit.lower())
+        self.assertIn("machine", dit.lower())
+
+    def test_la_demande_explicite_dit_pourquoi_elle_echoue(self):
+        """Choisir CUDA à la main et n'obtenir qu'un repli silencieux n'apprend rien."""
+        from tests.aide_inspecteur import corps_de
+        racine = pathlib.Path(__file__).resolve().parent.parent
+        src = (racine / "lilian" / "md" / "worker_src.py").read_text(encoding="utf-8")
+        i = src.index('"demandée explicitement"')
+        self.assertIn("pourquoi_pas_cette_plateforme", src[i:i + 500],
+                      "le repli reste muet sur sa cause")
+
+
+if __name__ == "__main__":
+    unittest.main()
