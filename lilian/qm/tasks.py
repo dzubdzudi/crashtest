@@ -389,9 +389,15 @@ def xtb_neb(ctx: Ctx, s: xtb.XtbSettings, produit, n_images: int = 11, maxcyc: i
     notes = ["Le sommet de la bande est l'image %d : c'est le col approché."
              % ((r.get("sommet") or 0) + 1)]
     notes.extend(_mise_en_garde_barriere(r["energies"], ctx.elements))
+    # LES ÉLÉMENTS VOYAGENT AVEC LE CHEMIN.
+    #
+    # Un scan ordinaire porte sur la molécule affichée : ses coordonnées suffisent, l'écran sait
+    # déjà de quels atomes il s'agit. Une bande élastique, elle, part de deux structures dessinées
+    # dans SON propre éditeur — l'écran principal peut n'avoir rien, ou tout autre chose. Des
+    # coordonnées sans atomes ne dessinent rien, et c'est ainsi que le résultat s'affichait vide.
     return _chemin_en_scan("neb", r["chemin"], r["energies"],
                            {"sommet": r.get("sommet"), "appels_xtb": r.get("appels"),
-                            "notes": notes})
+                            "elements": list(ctx.elements), "notes": notes})
 
 
 #: Hauteur, en kJ/mol, au-delà de laquelle une barrière GFN2 cesse d'être une estimation utile.
@@ -456,6 +462,7 @@ def xtb_irc(ctx: Ctx, s: xtb.XtbSettings, direction: str = "both", maxiter: int 
             "une barrière de référence.")
     return _chemin_en_scan("irc", r["chemin"], rel,
                            {"sommet": sommet, "appels_xtb": r.get("appels"),
+                            "elements": list(ctx.elements),
                             "notes": ["Le col est à l'image %d ; les deux bouts sont les minima "
                                       "qu'il relie." % (sommet + 1)]})
 

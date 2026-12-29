@@ -321,6 +321,54 @@ INSPIRED: List[Tuple[str, str]] = [
 # ----------------------------------------------------------------------------- journal des versions
 CHANGELOG: List[Release] = [
     Release(
+        "0.76.2", "2026-12-29",
+        "Le détecteur de français ne s'arrête plus au dossier de l'interface : 261 textes de plus",
+        fixed=[
+            "<b>Deux cent soixante et un textes français s'affichaient encore dans "
+            "l'interface anglaise.</b> Le détecteur ne regardait que <code>lilian/ui</code> — un "
+            "découpage arbitraire, car un nom de fragment vit dans <code>chem/library.py</code>, "
+            "une explication d'erreur dans <code>qm/tasks.py</code>, une description de pKa dans "
+            "<code>chem/pka.py</code>. Cent quatorze acides aminés, lipides, sucres et "
+            "médicaments restaient ainsi en français dans un menu anglais pendant que l'outil "
+            "annonçait zéro. Ce qui décide qu'un texte doit être traduit, c'est qu'il s'affiche, "
+            "pas l'endroit où il est écrit.",
+            "<b>Les messages des moteurs échappaient entièrement au contrôle.</b> Un moteur "
+            "tourne dans un interpréteur à part : son code est écrit dans une CHAÎNE du module, "
+            "qu'une analyse de code voit comme un bloc opaque. Les lignes qu'il adresse à "
+            "l'utilisateur — « xtb n'a pas produit de gradient », « le fichier gradient ne porte "
+            "pas d'énergie », le diagnostic complet d'une dynamique qui diverge — arrivaient dans "
+            "le journal en français. Ces chaînes sont maintenant ouvertes et inspectées comme le "
+            "reste.",
+            "<b>Un accent ne fait plus de l'anglais du français.</b> Un paragraphe de méthode "
+            "parfaitement anglais était signalé parce qu'il contenait « ångström » ; « Löwdin » "
+            "et « Poincaré–Hopf » l'étaient parce qu'ils portent un accent. Des mots anglais sans "
+            "aucun mot français tranchent désormais la question, et les noms propres savants sont "
+            "reconnus comme tels.",
+        ],
+    ),
+    Release(
+        "0.76.1", "2026-12-29",
+        "Le bouton du rapport ouvre la page qui porte les courbes, et un chemin de réaction "
+        "apporte sa molécule",
+        fixed=[
+            "<b>Deux pages de rapport étaient écrites pour la même simulation, et le bouton "
+            "retenait la mauvaise.</b> L'étape d'analyse déposait <code>md_report.html</code> "
+            "avec le rapport cumulé de toutes les étapes — donc les courbes — puis la fin du "
+            "calcul écrivait <code>rapport.html</code> avec le seul résultat de la dernière "
+            "étape, donc sans elles. Le constructeur est pourtant le même : les deux pages ne "
+            "différaient que par ce qu'on leur donnait à montrer. On ouvrait la page vide en "
+            "croyant ouvrir le rapport. Il n'y a plus qu'un fichier, et une page déjà écrite par "
+            "l'analyse n'est jamais réécrite avec des données plus pauvres.",
+            "<b>Un chemin de réaction s'affichait sans molécule et sans animation.</b> Une image "
+            "dont le nombre d'atomes ne correspond pas à la molécule en place est écartée sans un "
+            "mot — et une bande élastique part de structures dessinées dans SON éditeur, si bien "
+            "que l'écran principal pouvait être vide ou montrer tout autre chose. Le chemin "
+            "transporte désormais ses éléments, et la vue adopte sa molécule quand ce n'est pas "
+            "déjà la sienne. Une molécule qui correspond déjà n'est pas touchée : elle porte des "
+            "liaisons et des charges qu'un rebâtissage depuis de simples coordonnées perdrait.",
+        ],
+    ),
+    Release(
         "0.76.0", "2026-12-28",
         "Le ligand ne saute plus de boîte, le français ne passe plus par les tuples, "
         "la bande élastique rend son résultat",
