@@ -573,5 +573,238 @@ class UneBarriereSemiEmpiriqueEstSituee(unittest.TestCase):
         self.assertEqual(_mise_en_garde_barriere([], ["C"]), [])
 
 
+class LeBoutonOuvreLaBonnePage(unittest.TestCase):
+    """Deux pages étaient écrites pour la même simulation, au même endroit, par le même
+    constructeur — et elles ne différaient que par ce qu'on leur donnait à montrer. Le bouton
+    retenait celle qui n'avait pas les courbes."""
+
+    def test_la_page_du_dossier_passe_avant_le_souvenir(self):
+        from lilian.ui.md_panel import MdPanel
+        d = pathlib.Path(tempfile.mkdtemp())
+        (d / "md_report.html").write_text("<html>les courbes</html>", encoding="utf-8")
+        vieille = d / "rapport.html"
+        vieille.write_text("<html>sans courbes</html>", encoding="utf-8")
+        faux = MdPanel.__new__(MdPanel)
+        faux._report = str(vieille)
+        trouve = MdPanel._retrouver_le_rapport(faux, str(d))
+        self.assertEqual(pathlib.Path(trouve).name, "md_report.html",
+                         "le bouton rouvre encore la page sans courbes")
+
+    def test_la_page_de_l_analyse_n_est_jamais_reecrite_a_la_fin(self):
+        """La réécrire avec le résultat de la seule dernière étape lui ferait perdre ses courbes."""
+        from tests.aide_inspecteur import corps_de
+        src = corps_de("lilian/ui/md_panel.py", "_finished")
+        self.assertIn("if page.exists():", src,
+                      "rien ne protège la page écrite par l'analyse")
+        i = src.index("if page.exists():")
+        self.assertIn("self._report = str(page)", src[i:i + 400],
+                      "la page existante n'est pas simplement désignée")
+
+    def test_plus_aucune_page_concurrente_n_est_ecrite(self):
+        racine = pathlib.Path(__file__).resolve().parent.parent
+        for f in (racine / "lilian").rglob("*.py"):
+            texte = f.read_text(encoding="utf-8")
+            for ligne in texte.splitlines():
+                if '"rapport.html"' in ligne or "/ 'rapport.html'" in ligne:
+                    self.fail("%s écrit encore une seconde page : %s" % (f.name, ligne.strip()))
+
+
+class LeCheminApporteSaMolecule(unittest.TestCase):
+    """« NEB la molécule de départ s'affiche pas, la réaction non plus ».
+
+    Une image dont le nombre d'atomes ne correspond pas à la molécule en place est écartée sans un
+    mot. Une bande élastique partant de structures dessinées dans SON éditeur, l'écran principal
+    pouvait être vide : on voyait une 3D vide après un calcul réussi.
+    """
+
+    def _vue(self):
+        from lilian.ui.view3d import View3D
+        _app()
+        v = View3D((255, 255, 255))
+        self.addCleanup(v.deleteLater)
+        return v
+
+    @staticmethod
+    def _methane():
+        return (["C", "H", "H", "H", "H"],
+                [np.array([[0.0, 0.0, 0.0], [1.09, 0.0, 0.0], [-0.36, 1.03, 0.0],
+                           [-0.36, -0.51, 0.89], [-0.36, -0.51, -0.89]])])
+
+    def _adopter(self, vue, res):
+        from lilian.ui.calc_panel import CalcPanel
+        CalcPanel._adopter_la_molecule_du_chemin(CalcPanel.__new__(CalcPanel), vue, res)
+
+    def test_la_vue_adopte_la_molecule_du_chemin(self):
+        els, frames = self._methane()
+        v = self._vue()
+        self.assertNotEqual(len(getattr(v.mol, "atoms", []) or []), len(els),
+                            "la vue a déjà la bonne molécule : le cas ne prouve rien")
+        self._adopter(v, {"elements": els, "frames": frames})
+        self.assertEqual(len(v.mol.atoms), len(els))
+
+    def test_l_image_est_alors_vraiment_dessinee(self):
+        """Adopter la molécule ne sert à rien si l'image reste écartée au moment du rendu."""
+        els, frames = self._methane()
+        v = self._vue()
+        self._adopter(v, {"elements": els, "frames": frames})
+        v.show_frame(frames[0])
+        self.assertEqual(len(v._coords_now()), len(els),
+                         "la vue retombe sur ses propres coordonnées : l'image est écartée")
+
+    def test_une_molecule_deja_juste_n_est_pas_remplacee(self):
+        """Elle porte des liaisons et des charges qu'un rebâtissage depuis des coordonnées perd."""
+        from lilian.chem.molecule import Molecule
+        els, frames = self._methane()
+        v = self._vue()
+        m = Molecule()
+        m.name = "la mienne"
+        for el, p in zip(els, frames[0]):
+            m.add_atom(el, float(p[0]), float(p[1]), float(p[2]))
+        v.set_molecule(m)
+        self._adopter(v, {"elements": els, "frames": frames})
+        self.assertIs(v.mol, m, "une molécule déjà juste a été remplacée")
+
+    def test_un_resultat_sans_elements_ne_casse_rien(self):
+        els, frames = self._methane()
+        v = self._vue()
+        avant = v.mol
+        self._adopter(v, {"frames": frames})
+        self._adopter(v, {"elements": els, "frames": []})
+        self.assertIs(v.mol, avant)
+
+    def test_la_bande_et_l_irc_portent_leurs_elements(self):
+        """Sans eux, la vue n'a aucun moyen de savoir de quels atomes il s'agit."""
+        from tests.aide_inspecteur import corps_de
+        for nom in ("xtb_neb", "xtb_irc"):
+            src = corps_de("lilian/qm/tasks.py", nom)
+            self.assertIn('"elements": list(ctx.elements)', src,
+                          "%s ne transmet pas ses éléments" % nom)
+
+    def test_la_vue_est_servie_a_la_fin_de_la_bande(self):
+        from tests.aide_inspecteur import corps_de
+        src = corps_de("lilian/ui/calc_panel.py", "afficher_resultat")
+        i = src.index('chemin_kind") == "neb"')
+        bloc = src[i:i + 1600]
+        self.assertIn("_adopter_la_molecule_du_chemin", bloc,
+                      "la fin de la bande ne donne pas sa molécule à la vue")
+
+
+class LeDetecteurCouvreToutLeLogiciel(unittest.TestCase):
+    """La règle ne portait que sur `lilian/ui`. C'était un découpage arbitraire.
+
+    Un nom de fragment vit dans `chem/library.py`, une explication d'erreur dans `qm/tasks.py`,
+    un message de moteur dans une CHAÎNE de `md/worker_src.py` — et tous s'affichent. Cent
+    quatorze acides aminés, lipides et médicaments sont restés en français dans un menu anglais
+    pendant que l'outil annonçait zéro, parce qu'ils n'étaient pas rangés dans le bon dossier.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        import contextlib
+        import importlib.util
+        import io
+        racine = pathlib.Path(__file__).resolve().parent.parent
+        spec = importlib.util.spec_from_file_location(
+            "det85b", racine / "tools" / "francais_non_traduits.py")
+        cls.det = importlib.util.module_from_spec(spec)
+        with contextlib.redirect_stdout(io.StringIO()):
+            spec.loader.exec_module(cls.det)
+
+    def test_la_regle_ne_s_arrete_pas_au_dossier_de_l_interface(self):
+        self.assertEqual(self.det.UI, self.det.RACINE,
+                         "le détecteur ne regarde toujours qu'une partie du logiciel")
+
+    def test_les_programmes_embarques_sont_ouverts(self):
+        """Le code d'un moteur vit dans une chaîne : une analyse de code y voit un bloc opaque.
+
+        Les messages qu'il adresse à l'utilisateur — « le fichier gradient ne porte pas
+        d'énergie » — échappaient donc entièrement au détecteur, alors qu'ils arrivent dans le
+        journal comme les autres.
+        """
+        import ast as A
+        module = 'WORKER = """\nimport os\n\n\ndef f():\n    raise RuntimeError("le fichier gradient ne porte pas d\'energie")\n"""\n'
+        # Le programme doit dépasser la taille à partir de laquelle une chaîne est ouverte :
+        # en dessous, c'est un texte ordinaire, et l'ouvrir ferait signaler des bouts de phrase.
+        module = module.replace("import os", "import os\n# " + "r" * 500)
+        arbre = A.parse(module)
+        vus = self.det._toutes_les_chaines(arbre, set())
+        self.assertIn("programme embarqué", [ou for _nd, ou in vus],
+                      "les chaînes du programme embarqué ne sont pas ouvertes")
+        dedans = [nd.value for nd, ou in vus if ou == "programme embarqué"]
+        self.assertTrue(any("gradient" in s for s in dedans),
+                        "le message du moteur reste invisible")
+
+    def test_un_nom_propre_accentue_n_est_pas_du_francais(self):
+        """Traduire « Löwdin » n'aurait aucun sens, et le signaler ferait ignorer la liste."""
+        self.assertTrue(self.det._nom_propre("Löwdin"))
+        self.assertTrue(self.det._nom_propre("Poincaré–Hopf"))
+        self.assertFalse(self.det._nom_propre("Densité de valence"))
+
+    def test_un_accent_isole_ne_fait_pas_du_francais(self):
+        """Un paragraphe anglais contenant « ångström » était signalé comme français."""
+        self.assertTrue(self.det._est_de_l_anglais(
+            "Protein RMSD: backbone atoms, values in \u00e5ngstr\u00f6ms"))
+        self.assertFalse(self.det._est_de_l_anglais("Densité de valence sans électrons"))
+
+    def test_un_code_court_hors_interface_n_est_pas_un_mot(self):
+        """« LA » est l'abréviation de l'acide lipoïque, pas l'article défini."""
+        self.assertTrue(self.det._code_et_non_mot("LA", pathlib.Path("lilian/chem/library.py")))
+        self.assertFalse(
+            self.det._code_et_non_mot("tout", pathlib.Path("lilian/ui/screening_window.py")),
+            "un libellé de bouton de quatre lettres doit rester visible du détecteur")
+
+    def test_le_journal_des_versions_reste_hors_du_compte(self):
+        """`changelog_html()` n'est appelé par aucune fenêtre : rien n'y est affiché.
+
+        Si cela change un jour, ses six cents paragraphes devront être traduits — et ce test
+        tombera pour le dire, au lieu de laisser l'exclusion devenir un mensonge.
+        """
+        racine = pathlib.Path(__file__).resolve().parent.parent
+        appels = []
+        for f in (racine / "lilian").rglob("*.py"):
+            if f.name == "changelog.py":
+                continue
+            if "changelog_html" in f.read_text(encoding="utf-8"):
+                appels.append(str(f))
+        self.assertEqual(appels, [],
+                         "le journal des versions est affiché : il doit être traduit")
+
+    def test_les_noms_chimiques_passent_vraiment_en_anglais(self):
+        """La table ne sert à rien si le traducteur ne s'en sert pas."""
+        app = _app()
+        import lilian.i18n as i18n
+        import lilian.traduction as TR
+        from lilian.ui import journal as J
+        avant = i18n.lang()
+        i18n.set_lang("en")
+        TR.installer(app)
+        try:
+            for fr, en in (("Cystéine", "Cysteine"),
+                           ("Acide oléique (C18:1 ω-9)", "Oleic acid (C18:1 ω-9)"),
+                           ("phénol (O–H)", "phenol (O–H)"),
+                           ("Dioxygène", "Dioxygen"),
+                           ("Point simple (énergie)", "Single point (energy)"),
+                           ("Ouvrir un projet…", "Open a project…")):
+                self.assertEqual(J.traduire(fr), en)
+        finally:
+            i18n.set_lang(avant)
+
+    def test_un_message_de_moteur_passe_en_anglais(self):
+        """Le journal du NEB venait d'un programme embarqué : invisible à l'ancienne règle."""
+        app = _app()
+        import lilian.i18n as i18n
+        import lilian.traduction as TR
+        from lilian.ui import journal as J
+        avant = i18n.lang()
+        i18n.set_lang("en")
+        TR.installer(app)
+        try:
+            rendu = J.traduire("Bande élastique : %d cycle(s) d'optimisation" % 42)
+            self.assertNotIn("Bande", rendu)
+            self.assertIn("42", rendu, "le nombre a été perdu dans la traduction")
+            self.assertEqual(J.traduire("énergie non finie"), "non-finite energy")
+        finally:
+            i18n.set_lang(avant)
+
 if __name__ == "__main__":
     unittest.main()

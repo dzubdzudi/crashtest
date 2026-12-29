@@ -122,7 +122,15 @@ def enveloppe_traduite(n):
 #     traduction d'une traduction ;
 #   — ce qui n'est pas de la langue : un programme de carte graphique, une feuille de style. Ces
 #     chaînes contiennent « sur », « pas » ou un accent par accident.
-UI = RACINE / "ui"
+# LE PAQUET ENTIER, ET NON LA SEULE INTERFACE.
+#
+# La règle précédente ne regardait que `lilian/ui`. C'était arbitraire : un nom de fragment vit
+# dans `chem/library.py`, une explication d'erreur dans `qm/tasks.py`, une description de pKa dans
+# `chem/pka.py` — et tous trois s'affichent. Cent onze acides aminés sont ainsi restés en français
+# dans un menu anglais pendant que le détecteur annonçait zéro, parce qu'ils n'étaient pas rangés
+# dans le bon dossier. Ce qui décide qu'un texte doit être traduit, c'est qu'il s'affiche, pas
+# l'endroit où il est écrit.
+UI = RACINE
 SANS_LANGUE = ("gl_Position", "uniform ", "varying ", "attribute ", "QPushButton#", "font-family:",
                "background:", "border-radius:", "#version ", "precision ")
 
@@ -204,6 +212,36 @@ def _textes_a_jumeau(arbre):
     return couverts
 
 
+def _toutes_les_chaines(arbre, docs):
+    """Toutes les chaînes du module, Y COMPRIS CELLES DES PROGRAMMES EMBARQUÉS.
+
+    Les moteurs tournent dans un interpréteur à part : leur code est écrit dans une CHAÎNE du
+    module, qu'une analyse de code voit comme un bloc opaque. Les messages qu'ils adressent à
+    l'utilisateur — « xtb n'a pas produit de gradient », « le fichier gradient ne porte pas
+    d'énergie » — échappaient donc entièrement au détecteur, alors qu'ils arrivent dans le journal
+    comme les autres. On ouvre ces chaînes et on y cherche la même chose.
+    """
+    sorties = []
+    for nd in ast.walk(arbre):
+        if not (isinstance(nd, ast.Constant) and isinstance(nd.value, str)):
+            continue
+        s = nd.value
+        if len(s) > 400 and ("def " in s or "import " in s):
+            try:
+                sous = ast.parse(s)
+            except SyntaxError:
+                sorties.append((nd, "littéral"))
+                continue
+            interieur = _docstrings(sous)
+            for autre in ast.walk(sous):
+                if (isinstance(autre, ast.Constant) and isinstance(autre.value, str)
+                        and autre.value not in interieur):
+                    sorties.append((autre, "programme embarqué"))
+            continue
+        sorties.append((nd, "littéral"))
+    return sorties
+
+
 def _docstrings(arbre):
     vus = set()
     for nd in ast.walk(arbre):
@@ -227,6 +265,54 @@ FR_SUR = re.compile(r"\b(?:le|la|les|des|une|du|aux|est|sont|avec|sans|pour|dans
                     re.IGNORECASE)
 
 
+#: Noms propres et termes savants identiques dans les deux langues : rien à traduire.
+#
+# Ils portent un accent — Löwdin, Poincaré — et seraient donc pris pour du français. Traduire un
+# nom de personne ou de théorème n'aurait aucun sens, et le signaler à chaque passage finirait par
+# faire ignorer la liste entière.
+NOMS_PROPRES = ("Löwdin", "Poincaré", "Hopf", "Lilian Rouillé", "Ångström", "Hückel",
+                "Schrödinger", "Møller", "Hartree–Fock", "Mulliken", "Mayer", "Bader")
+
+
+def _nom_propre(s):
+    """La chaîne ne contient-elle qu'un nom propre accentué ?"""
+    reste = s
+    for nom in NOMS_PROPRES:
+        reste = reste.replace(nom, "")
+    return not ACCENT.search(reste) and not FR_SUR.search(reste)
+
+
+def _code_et_non_mot(s, fichier):
+    """Un mot court sans accent est-il un code plutôt qu'un mot français ?
+
+    « LA » est l'abréviation de l'acide lipoïque, « pas » peut être une clé interne : hors d'un
+    module d'interface, un fragment de quelques lettres sans accent est bien plus souvent un code
+    qu'un texte affiché. Dans `lilian/ui`, au contraire, une étiquette de bouton fait quatre
+    lettres — « tout », « rien » — et c'est précisément là qu'il faut les voir.
+    """
+    court = len(s.strip()) < 7 and not ACCENT.search(s)
+    return court and "ui" not in fichier.parts
+
+
+def _est_de_l_anglais(s):
+    """Cette phrase est-elle anglaise, malgré un mot savant accentué ?
+
+    « ångström » et « Å » portent un accent, et un paragraphe de méthode parfaitement anglais s'en
+    trouvait signalé comme français. Un accent isolé ne fait pas une langue : deux mots-outils
+    anglais, si.
+    """
+    mots = len(ANGLAIS.findall(s))
+    if not mots:
+        return False
+    # DES MOTS ANGLAIS ET AUCUN MOT FRANÇAIS : la question est tranchée, accent ou pas. L'accent
+    # vient alors d'un terme savant — « ångström », « Löwdin » — qui s'écrit pareil dans les deux
+    # langues. Exiger deux mots-outils anglais laissait passer les phrases courtes, qui sont
+    # justement celles où un seul « in » suffit à lever le doute.
+    if not FR_SUR.search(s):
+        return True
+    return mots >= 2 and not ACCENT.search(s)
+
+
 def _deja_traduit(s):
     """Le traducteur sait-il DÉJÀ rendre cette chaîne ? C'est le seul critère qui vaille.
 
@@ -244,16 +330,22 @@ def litteraux_perdus():
     """Chaînes françaises d'un module d'interface que le traducteur laisse telles quelles."""
     perdus = []
     for f in sorted(UI.rglob("*.py")):
-        if "traduction" in f.name or _jumeau_anglais(f):
+        # `changelog.py` est un registre de développement : `changelog_html()` n'est appelé par
+        # aucune fenêtre. Le traduire ne mettrait pas un mot de plus sous les yeux de personne, et
+        # ses six cents paragraphes noieraient les textes qui, eux, s'affichent.
+        # L'OUTIL NE SE SIGNALE PAS LUI-MÊME. Ses listes de mots français — « le », « des »,
+        # « aucun » — sont sa matière de travail, pas du texte affiché ; les compter reviendrait à
+        # réclamer la traduction du détecteur de traductions manquantes.
+        if f.resolve() == pathlib.Path(__file__).resolve():
+            continue
+        if "traduction" in f.name or f.name == "changelog.py" or _jumeau_anglais(f):
             continue
         try:
             arbre = ast.parse(f.read_text(encoding="utf-8"))
         except SyntaxError:
             continue
         docs = _docstrings(arbre) | _textes_a_jumeau(arbre)
-        for nd in ast.walk(arbre):
-            if not (isinstance(nd, ast.Constant) and isinstance(nd.value, str)):
-                continue
+        for nd, ou in _toutes_les_chaines(arbre, docs):
             s = nd.value
             if s in docs or len(s.strip()) < 2:
                 continue
@@ -261,11 +353,19 @@ def litteraux_perdus():
                 continue
             if not (ACCENT.search(s) or FR_SUR.search(s)):
                 continue
-            if ANGLAIS.search(s) and not ACCENT.search(s):
+            if _est_de_l_anglais(s):
+                continue
+            if _nom_propre(s):
+                continue
+            if _code_et_non_mot(s, f):
+                continue
+            # Un jeu de ponctuation — « .,;:)]}>»”" » — contient des guillemets français sans être
+            # du texte. Sans lettre, il n'y a pas de langue, donc rien à traduire.
+            if not any(c.isalpha() for c in s):
                 continue
             if _deja_traduit(s):
                 continue
-            perdus.append((f.relative_to(RACINE.parent), nd.lineno, "littéral", s))
+            perdus.append((f.relative_to(RACINE.parent), nd.lineno, ou, s))
     return perdus
 
 
