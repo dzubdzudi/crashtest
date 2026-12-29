@@ -193,12 +193,26 @@ class LeLigandEstLaMoleculeSeparee(unittest.TestCase):
         self.assertTrue(out.get("ligand_absent"), "l'absence de ligand doit être déclarée")
         self.assertFalse(out.get("rmsd_ligand_nm"))
 
-    def test_le_rapport_nomme_le_ligand_retenu(self):
+    def test_l_analyse_retient_le_bon_ligand(self):
+        """Ce qui compte est l'IDENTIFICATION, pas son affichage.
+
+        Ce test exigeait auparavant une vignette « Ligand : STI » en tête du rapport. Elle a été
+        retirée : le nom d'un ligand est connu de qui a préparé le système, il ne s'y lit aucun
+        résultat, et il occupait la première place devant les chiffres qu'on vient chercher. Le
+        choix du ligand, lui, décide de TOUT le reste du rapport — écart, contacts, liaisons
+        hydrogène, MM-GBSA — et doit donc rester vérifié ici.
+        """
+        out, _j = self.analyse()
+        self.assertEqual(out.get("ligand_resname"), "STI")
+
+    def test_le_rapport_ne_met_plus_le_nom_du_ligand_en_vignette(self):
         from lilian.md import rapport_html
         out, _j = self.analyse()
-        vue = rapport_html.construire(out, {})
-        cartes = {c[0]: c[1] for c in vue.get("cards", [])}
-        self.assertEqual(cartes.get("Ligand"), "STI")
+        cartes = {c[0]: c[1] for c in rapport_html.construire(out, {}).get("cards", [])}
+        self.assertIsNone(cartes.get("Ligand"),
+                          "le nom du ligand occupe de nouveau une vignette")
+        self.assertTrue(any("RMSD" in c for c in cartes),
+                        "le rapport ne montre plus rien du ligand")
 
     def test_le_rapport_dit_quand_il_n_a_pas_trouve_de_ligand(self):
         """Sans cela la page paraît seulement incomplète, sans qu'on sache pourquoi."""
