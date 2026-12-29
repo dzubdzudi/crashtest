@@ -750,6 +750,22 @@ def diagnostiquer_plateformes():
         log("  greffon non chargé : %s" % str(e)[:200])
     if echecs and len(echecs) > 8:
         log("  ... et %d autres" % (len(echecs) - 8))
+    # QUELS GREFFONS SONT LÀ, et pas seulement lesquels ont démarré. Un greffon présent mais
+    # inutilisable et un greffon absent produisent le même silence, et ne demandent pas du tout la
+    # même chose au lecteur : acheter du matériel, ou réinstaller les moteurs.
+    try:
+        pg = os.environ.get("OPENMM_PLUGIN_DIR") or mm.Platform.getDefaultPluginsDirectory() or ""
+        if pg and os.path.isdir(pg):
+            fournis = sorted({n.split(".")[0] for n in os.listdir(pg)
+                              if not n.endswith(".lib")})
+            log("greffons fournis dans le paquet : %s" % (", ".join(fournis) or "aucun"))
+            for nom_p in ("CUDA", "OpenCL", "HIP"):
+                g = GREFFON_DE.get(nom_p, "")
+                if g and g in fournis and nom_p not in noms:
+                    log("  %s est fourni mais n'a pas démarré : matériel ou pilote absent sur "
+                        "cette machine, pas un défaut du paquet." % nom_p)
+    except Exception:
+        pass
     if "CPU" not in noms:
         log("ATTENTION : la plateforme CPU manque. Il reste %s, qui ne convient pas à un système "
             "solvaté : c'est l'implémentation de référence, écrite pour vérifier les autres. Les "
@@ -757,6 +773,51 @@ def diagnostiquer_plateformes():
             "conflit. Réinstaller les moteurs (Info → Moteurs) remet un jeu cohérent."
             % (" et ".join(noms) or "rien"))
     return noms
+
+
+#: Nom du greffon qui porte chaque plateforme, pour savoir s'il est DANS le paquet.
+GREFFON_DE = {"CUDA": "OpenMMCUDA", "OpenCL": "OpenMMOpenCL", "HIP": "OpenMMHIP",
+              "CPU": "OpenMMCPU"}
+
+
+def pourquoi_pas_cette_plateforme(nom):
+    """Distingue « ce paquet ne sait pas faire » de « cette machine ne peut pas ».
+
+    POURQUOI CETTE PHRASE EXISTE. « Plateforme indisponible, choisis CPU » laisse le lecteur devant
+    deux explications opposées, qu'il n'a aucun moyen de départager : ou bien Lilian a été livré
+    sans le greffon — et alors aucune carte graphique n'y changera jamais rien — ou bien le greffon
+    est là et c'est la machine qui n'a pas le matériel, auquel cas la même version marchera telle
+    quelle sur un autre ordinateur. La différence décide d'un achat ; le logiciel sait laquelle des
+    deux s'applique, et doit donc le dire.
+
+    Il la sait parce que le greffon est un FICHIER : il suffit de regarder s'il est dans le dossier
+    des greffons.
+    """
+    greffon = GREFFON_DE.get(nom, "")
+    dossier = os.environ.get("OPENMM_PLUGIN_DIR") or ""
+    if not dossier:
+        try:
+            dossier = mm.Platform.getDefaultPluginsDirectory() or ""
+        except Exception:
+            dossier = ""
+    fichiers = []
+    if dossier and os.path.isdir(dossier):
+        try:
+            fichiers = os.listdir(dossier)
+        except OSError:
+            fichiers = []
+    present = any(greffon and f.startswith(greffon) and not f.endswith(".lib") for f in fichiers)
+    if not fichiers:
+        return ("  Le dossier des greffons est introuvable : impossible de dire si %s est fourni. "
+                "Réinstaller les moteurs (Info → Moteurs) remet un jeu cohérent." % nom)
+    if present:
+        return ("  Le greffon %s EST fourni avec Lilian : ce n'est donc pas un défaut du logiciel, "
+                "c'est cette machine qui ne peut pas l'utiliser — carte graphique absente ou pilote "
+                "trop ancien. Sur une machine équipée et à jour, la même version de Lilian "
+                "utilisera %s sans rien avoir à installer." % (greffon, nom))
+    return ("  Le greffon %s n'est PAS fourni avec cette installation de Lilian : aucune carte "
+            "graphique n'y changera rien. C'est l'installation des moteurs qu'il faut reprendre "
+            "(Info → Moteurs)." % greffon)
 
 
 #: Plateformes OpenMM de la plus rapide à la plus lente, et la précision qui convient à chacune.
@@ -826,6 +887,7 @@ def choisir_plateforme(modeller, system):
             return mm.Platform.getPlatformByName(choix), {}, "demandée explicitement"
         except Exception as e:
             log("plateforme %s indisponible (%s) : on choisit automatiquement." % (choix, e))
+            log(pourquoi_pas_cette_plateforme(choix))
     for nom, props in PLATEFORMES:
         if nom not in dispo:
             continue

@@ -348,7 +348,10 @@ MD_REASONS = [
     ("Energy is NaN", "l'énergie est devenue indéfinie : même cause qu'une divergence, voir ci-dessus."),
     ("is not periodic", "la boîte périodique n'a pas été construite : vérifie la solvatation."),
     ("unknown boxShape", "cette version d'OpenMM ne connaît pas la forme de boîte demandée : choisis « Cube »."),
-    ("CUDA", "la plateforme graphique demandée n'est pas disponible : choisis la plateforme CPU."),
+    ("CUDA", "la plateforme graphique demandée n'est pas disponible sur cette machine : choisis "
+             "la plateforme CPU. Le journal dit si le greffon CUDA est fourni avec Lilian — "
+             "auquel cas c'est le matériel ou le pilote qui manque, et la même version marchera "
+             "telle quelle sur une machine équipée."),
 ]
 
 

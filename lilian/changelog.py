@@ -321,6 +321,33 @@ INSPIRED: List[Tuple[str, str]] = [
 # ----------------------------------------------------------------------------- journal des versions
 CHANGELOG: List[Release] = [
     Release(
+        "0.77.0", "2026-12-29",
+        "Musique d'ambiance synthétisée par Lilian, et le logiciel dit pourquoi une carte "
+        "graphique n'est pas utilisée",
+        added=[
+            "<b>Une musique d'ambiance facultative, à l'arrêt par défaut.</b> Menu Réglages → "
+            "Musique d'ambiance : une case, un volume, et c'est tout. Un logiciel qui se met à "
+            "jouer tout seul au premier lancement, dans un bureau ou une bibliothèque, ne fait "
+            "pas une bonne surprise ; rien n'est même calculé tant que personne ne l'a demandé.",
+            "<b>Aucun enregistrement n'est redistribué.</b> La sonate op. 27 nº 2 date de 1801 et "
+            "l'œuvre est libre, mais une INTERPRÉTATION porte des droits propres — ceux de "
+            "l'interprète et du producteur — qui durent des décennies. Lilian ne joint donc aucun "
+            "fichier son : elle synthétise la figure d'ouverture à partir des notes, à la "
+            "première écoute, dans le dossier de l'utilisateur. Le paquet ne grossit pas d'un "
+            "octet et reste libre de redistribution. Qui veut une vraie interprétation désigne "
+            "son propre fichier : Lilian le lit là où il est, sans le copier.",
+        ],
+        fixed=[
+            "<b>« Plateforme graphique non disponible » ne disait pas laquelle des deux causes "
+            "s'applique.</b> Ou bien le greffon CUDA n'est pas livré — et alors aucune carte "
+            "graphique n'y changera jamais rien — ou bien il est là et c'est la machine qui n'a "
+            "pas le matériel, auquel cas la même version marchera telle quelle ailleurs. Les deux "
+            "explications sont opposées et le lecteur n'avait aucun moyen de les départager, "
+            "alors que la différence décide d'un achat. Le greffon étant un FICHIER, le logiciel "
+            "peut regarder s'il est là : il le fait, et le dit.",
+        ],
+    ),
+    Release(
         "0.76.2", "2026-12-29",
         "Le détecteur de français ne s'arrête plus au dossier de l'interface : 261 textes de plus",
         fixed=[
