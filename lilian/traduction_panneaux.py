@@ -3296,8 +3296,10 @@ from lilian.traduction_md import MD  # noqa: E402
 from lilian.traduction_qtaim import QTAIM  # noqa: E402
 # Les textes rangés dans des structures de données, qu'aucune inspection d'appel ne peut voir.
 from lilian.traduction_litteraux import LITTERAUX  # noqa: E402
+# Noms chimiques, explications savantes et messages de moteur : hors de `lilian/ui`, mais affichés.
+from lilian.traduction_noms import NOMS  # noqa: E402
 
 TOUS = [DESSIN_2D, QUANTIQUE, DOCKING, DYNAMIQUE, CRIBLAGE, DIVERS, FICHIERS,
         REGLAGES_FIGURES, QTAIMMM, DERNIERS, PEINTS, JOURNAUX, LOT57,
         CRIBLAGE_DONNEES, CRIBLAGE_AIDES,
-        RAPPORT, LOT59, REPRO, MOTEURS, MD, QTAIM, LITTERAUX]
+        RAPPORT, LOT59, REPRO, MOTEURS, MD, QTAIM, LITTERAUX, NOMS]

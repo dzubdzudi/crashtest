@@ -226,4 +226,5 @@ LITTERAUX: Dict[str, str] = {
         "an elastic band always connects whatever it is given, even when several bonds must break "
         "and form at once. The path obtained is then the cheapest of those the band could take, "
         "not a mechanism.",
+    "Chemin de réaction": "Reaction path",
 }

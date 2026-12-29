@@ -1122,6 +1122,20 @@ class MdPanel(QWidget):
         pas bougé du dossier de travail.
         """
         from pathlib import Path as _P
+        # LA PAGE DU DOSSIER PASSE AVANT CELLE QU'ON A EN MÉMOIRE.
+        #
+        # `_report` pouvait désigner une page écrite plus tôt, avec moins de données que celle que
+        # l'étape d'analyse a déposée depuis dans le dossier. Faire confiance au souvenir plutôt
+        # qu'au disque revenait à ouvrir la plus pauvre des deux.
+        if dossier:
+            page = _P(str(dossier)) / "md_report.html"
+            if page.exists():
+                self._report = str(page)
+                try:
+                    self.b_report.setEnabled(True)
+                except Exception:
+                    pass
+                return str(page)
         if getattr(self, "_report", None) and _P(str(self._report)).exists():
             return str(self._report)
         if not dossier:
@@ -1204,13 +1218,29 @@ class MdPanel(QWidget):
                     % len(self._residus_en_cause))
             return
         # Rapport HTML autonome : un dossier de .dcd et de .csv ne se relit pas six mois plus tard.
+        #
+        # UN SEUL FICHIER, ET C'EST CELUI QUE L'ANALYSE A ÉCRIT.
+        #
+        # Deux pages étaient produites pour la même simulation, au même endroit : `md_report.html`
+        # par l'étape d'analyse, avec le rapport CUMULÉ de toutes les étapes — donc les courbes —
+        # et `rapport.html` ici, avec le seul résultat de la dernière étape, donc sans elles. Le
+        # constructeur est pourtant le même : les deux pages ne diffèrent que par ce qu'on leur
+        # donne à montrer. Le bouton retenait la seconde, et l'on ouvrait la page vide en croyant
+        # ouvrir le rapport. Deux fichiers dont l'un est un piège valent moins qu'un seul.
         try:
-            from lilian.md import report as mdreport
             import datetime
             folder = Path(res.get("dir") or getattr(self, "_last_dir", ".") or ".")
             res.setdefault("generated", datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
             res.setdefault("system_note", "%s atomes" % res.get("n_atoms", "?"))
-            self._report = mdreport.build(res, dict(self._last_params or {}), folder / "rapport.html")
+            page = folder / "md_report.html"
+            if page.exists():
+                # L'analyse a déjà écrit la bonne page. La réécrire avec le résultat de la seule
+                # dernière étape lui ferait PERDRE ses courbes : on s'en garde, et on se contente
+                # de la désigner.
+                self._report = str(page)
+            else:
+                from lilian.md import report as mdreport
+                self._report = mdreport.build(res, dict(self._last_params or {}), page)
             self.b_report.setEnabled(True)
             self.logbox.appendPlainText(_tr("\nRapport écrit : %s") % self._report)
         except Exception as e:

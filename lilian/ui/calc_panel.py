@@ -4139,6 +4139,7 @@ class CalcPanel(QWidget):
                     self.window().activateWindow()
                 except Exception:
                     pass
+                self._adopter_la_molecule_du_chemin(view, res)
                 # LA DISPOSITION DE LECTURE EST REFAITE APRÈS LA FERMETURE, pas avant.
                 #
                 # Elle avait déjà été demandée plus haut — mais à ce moment-là l'éditeur de la
@@ -4299,6 +4300,43 @@ class CalcPanel(QWidget):
         h = max(420, self.split.height())
         need = min(self.split.widget(0).sizeHint().height(), int(h * 0.62))
         self.split.setSizes([need, h - need - 110, 110])
+
+    def _adopter_la_molecule_du_chemin(self, view, res):
+        """Donne à l'écran principal la molécule du chemin, quand ce n'est pas déjà la sienne.
+
+        POURQUOI C'EST NÉCESSAIRE ICI ET NULLE PART AILLEURS. Un scan porte sur la molécule
+        affichée : ses images n'ont besoin que de coordonnées, l'écran sait de quels atomes il
+        s'agit. Une bande élastique part de deux structures dessinées dans SON propre éditeur :
+        l'écran principal peut être vide, ou montrer tout autre chose. Or une image dont le nombre
+        d'atomes ne correspond pas à la molécule en place est écartée sans un mot — la vue garde
+        la sienne, ou rien. On voyait donc une 3D vide après un calcul réussi, sans animation et
+        sans molécule de départ, et il n'y avait rien à en conclure.
+
+        On ne remplace QUE si c'est nécessaire : une molécule déjà juste garde ses liaisons, ses
+        charges et tout ce que l'utilisateur y a mis, qu'un rebâtissage depuis de simples
+        coordonnées perdrait.
+        """
+        els = list(res.get("elements") or [])
+        frames = res.get("frames") or []
+        if not els or not len(frames):
+            return
+        try:
+            mol = getattr(view, "mol", None)
+            if mol is not None and len(getattr(mol, "atoms", []) or []) == len(els):
+                return
+            from lilian.chem.molecule import Molecule
+            neuve = Molecule()
+            neuve.name = _tr("Chemin de réaction")
+            depart = np.asarray(frames[0], float).reshape(-1, 3)
+            for el, p in zip(els, depart):
+                neuve.add_atom(str(el), float(p[0]), float(p[1]), float(p[2]))
+            view.set_molecule(neuve)
+            # Les liaisons sont déduites des distances : un chemin de réaction en rompt et en
+            # forme, et aucune table de liaisons fixe ne pourrait le suivre image par image.
+            if hasattr(view, "dynamic_bonds"):
+                view.dynamic_bonds = True
+        except Exception:
+            pass
 
     def _ecran_de_lecture_du_scan(self):
         """Demande à la fenêtre de se disposer pour LIRE le scan qui vient de finir.
