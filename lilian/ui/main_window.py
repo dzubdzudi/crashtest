@@ -166,6 +166,12 @@ class MainWindow(QMainWindow):
         self.view3d.on_ph = self.add_h_ph
         QTimer.singleShot(0, lambda: self.resizeDocks([self.proj_dock], [175], Qt.Horizontal))   # moitié moins large
         self._open_startup_project()
+        # LA MUSIQUE REPREND SI, ET SEULEMENT SI, ELLE A ÉTÉ DEMANDÉE.
+        #
+        # Elle part APRÈS l'ouverture de la fenêtre, parce que la première écoute calcule le son :
+        # le faire avant retarderait l'affichage d'une fraction de seconde sans raison. Un réglage
+        # qu'on a mis en marche et qui ne reprend pas au lancement suivant n'est pas un réglage.
+        QTimer.singleShot(400, self._reprendre_la_musique)
 
     def _reopen_result(self, record: dict):
         """Double-clic sur un résultat de l'historique : on le rouvre tel quel, sans recalculer."""
@@ -374,6 +380,11 @@ class MainWindow(QMainWindow):
         self.act_zoom.setCheckable(True)
         self.act_zoom.setChecked(_zoom.inverse())
         self.act_zoom.toggled.connect(_zoom.poser)
+        # MUSIQUE D'AMBIANCE, à l'arrêt par défaut. Un logiciel qui se met à jouer tout seul au
+        # premier lancement, dans un bureau ou une bibliothèque, ne fait pas une bonne surprise.
+        a_mus = sm.addAction(_tr("Musique d'ambiance…"), self._reglage_musique)
+        a_mus.setToolTip(_tr("Un fond sonore, à l'arrêt par défaut : l'ouverture de la sonate au "
+                             "clair de lune, que Lilian synthétise lui-même à partir des notes."))
         from lilian.ui import reperes as _rep
         self.act_valence = sm.addAction(t("valence_badge"))
         self.act_valence.setCheckable(True)
@@ -399,6 +410,31 @@ class MainWindow(QMainWindow):
         from lilian.ui import reperes
         reperes.poser_valence(bool(montrer))
         self.view2d.update()
+
+    def _reprendre_la_musique(self):
+        """Relance la musique si le réglage est en marche. Ne fait rien dans le cas contraire."""
+        try:
+            from lilian.ui.musique import Ambiance, active
+            if not active():
+                return
+            if getattr(self, "_ambiance", None) is None:
+                self._ambiance = Ambiance(self)
+            self._ambiance.demarrer_si_demande()
+        except Exception:
+            # Un fond sonore ne doit jamais empêcher le logiciel de s'ouvrir.
+            pass
+
+    def _reglage_musique(self):
+        """Ouvre le réglage de la musique, en gardant le lecteur vivant avec la fenêtre.
+
+        Un `QSoundEffect` tenu par une variable locale est détruit par le ramasse-miettes dès que
+        la fonction rend la main, et la musique s'arrête sans rien dire. Il appartient donc à la
+        fenêtre principale, qui vit aussi longtemps que le logiciel.
+        """
+        from lilian.ui.musique import Ambiance, FenetreMusique
+        if getattr(self, "_ambiance", None) is None:
+            self._ambiance = Ambiance(self)
+        FenetreMusique(self._ambiance, self).exec()
 
     def _diagnostic_rendu(self):
         """Ouvre le diagnostic du rendu des surfaces, qui vit dans la vue 3D."""

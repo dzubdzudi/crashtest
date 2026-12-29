@@ -227,4 +227,56 @@ LITTERAUX: Dict[str, str] = {
         "and form at once. The path obtained is then the cheapest of those the band could take, "
         "not a mechanism.",
     "Chemin de réaction": "Reaction path",
+
+    # ---- Musique d'ambiance
+    "Sonate pour piano nº 14 en do dièse mineur, op. 27 nº 2 (« au clair de lune »), premier "
+    "mouvement — Ludwig van Beethoven, 1801. L'œuvre est dans le domaine public. Ce que vous "
+    "entendez n'est pas un enregistrement : Lilian synthétise la figure d'ouverture et son "
+    "squelette harmonique à partir des notes, de sorte que rien de ce que quelqu'un a joué n'est "
+    "redistribué.":
+        "Piano Sonata No. 14 in C♯ minor, Op. 27 No. 2 (\"Moonlight\"), first movement — Ludwig "
+        "van Beethoven, 1801. The work is in the public domain. What you hear is not a recording: "
+        "Lilian synthesises the opening figure and its harmonic skeleton from the notes, so that "
+        "nothing anyone performed is redistributed.",
+    "Musique d'ambiance…": "Ambient music…",
+    "Musique d'ambiance": "Ambient music",
+    "Un fond sonore, à l'arrêt par défaut : l'ouverture de la sonate au clair de lune, que Lilian "
+    "synthétise lui-même à partir des notes.":
+        "A background sound, off by default: the opening of the Moonlight Sonata, which Lilian "
+        "synthesises itself from the notes.",
+    "Jouer une musique d'ambiance": "Play ambient music",
+    "Ou bien ton propre fichier WAV, si tu préfères une vraie interprétation :":
+        "Or your own WAV file, if you would rather have a real performance:",
+    "(aucun : Lilian joue sa propre synthèse)": "(none: Lilian plays its own synthesis)",
+    "Un fichier que tu désignes n'est ni copié ni redistribué : Lilian le lit depuis l'endroit où "
+    "il est.":
+        "A file you point to is neither copied nor redistributed: Lilian reads it where it sits.",
+    "La musique n'a pas pu démarrer : %s": "The music could not start: %s",
+    "Son WAV (*.wav)": "WAV sound (*.wav)",
+    "Fichier de musique": "Music file",
+    "Parcourir…": "Browse…",
+    "Retirer": "Remove",
+    "Volume": "Volume",
+
+    # ---- Diagnostic des plateformes de calcul
+    "greffons fournis dans le paquet : %s": "plugins shipped in the package: %s",
+    "  %s est fourni mais n'a pas démarré : matériel ou pilote absent sur cette machine, pas un "
+    "défaut du paquet.":
+        "  %s is shipped but did not start: hardware or driver missing on this machine, not a "
+        "fault of the package.",
+    "  Le dossier des greffons est introuvable : impossible de dire si %s est fourni. Réinstaller "
+    "les moteurs (Info → Moteurs) remet un jeu cohérent.":
+        "  The plugins folder cannot be found: there is no way to tell whether %s is shipped. "
+        "Reinstalling the engines (Info → Engines) restores a consistent set.",
+    "  Le greffon %s EST fourni avec Lilian : ce n'est donc pas un défaut du logiciel, c'est cette "
+    "machine qui ne peut pas l'utiliser — carte graphique absente ou pilote trop ancien. Sur une "
+    "machine équipée et à jour, la même version de Lilian utilisera %s sans rien avoir à "
+    "installer.":
+        "  The %s plugin IS shipped with Lilian: this is not a fault of the software, it is this "
+        "machine that cannot use it — no graphics card, or too old a driver. On an equipped and "
+        "up-to-date machine, this very version of Lilian will use %s with nothing to install.",
+    "  Le greffon %s n'est PAS fourni avec cette installation de Lilian : aucune carte graphique "
+    "n'y changera rien. C'est l'installation des moteurs qu'il faut reprendre (Info → Moteurs).":
+        "  The %s plugin is NOT shipped with this installation of Lilian: no graphics card will "
+        "change that. It is the engine installation that must be redone (Info → Engines).",
 }

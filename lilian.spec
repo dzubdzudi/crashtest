@@ -45,6 +45,12 @@ hidden = rd_hidden + [
     # nouveau à redistribuer. opengl32.dll est fourni par Windows.
     'PySide6.QtOpenGL',
     'PySide6.QtOpenGLWidgets',
+    # Musique d'ambiance. Partie de PySide6, déjà embarqué (LGPL v3) : rien de nouveau à
+    # redistribuer, et aucun fichier son n'est joint — Lilian calcule le sien à la première
+    # écoute, à partir de notes qui sont dans le domaine public depuis 1801.
+    'PySide6.QtMultimedia',
+    'lilian.ambiance',
+    'lilian.ui.musique',
     'lilian.engines.preamble',
     'lilian.chem.air',
     'lilian.ui.air_dialog',

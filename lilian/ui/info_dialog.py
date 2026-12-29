@@ -189,7 +189,15 @@ def credits_html(versions=None) -> str:
             "exchanges data through files. The complete inventory, with the source address of every "
             "component, is in the repository's <code>THIRD-PARTY-LICENSES.md</code>, and in "
             "<code>engines/THIRD_PARTY_LICENSES.txt</code> beside the engines, whose licence texts "
-            "sit in <code>engines/licenses/</code>.</p>")
+            "sit in <code>engines/licenses/</code>.</p>"
+            "<h3>Ambient music</h3>"
+            "<p>The optional background music is the opening of the <b>Piano Sonata No. 14 in "
+            "C\u266f minor, Op. 27 No. 2</b> (\"Moonlight\"), by <b>Ludwig van Beethoven</b>, "
+            "1801. The work is in the public domain. What you hear is <b>not a recording</b>: "
+            "a performance carries rights of its own, held by the performer and the producer, "
+            "which Lilian could not redistribute while remaining free. Lilian therefore "
+            "synthesises the opening figure from the notes. Nothing anyone played is included "
+            "in this package.</p>")
     return (
         "<h2>Crédits</h2>"
         f"<p>Lilian est écrite par <b>{_echappe(AUTHOR)}</b> et son code est sous licence "
@@ -210,7 +218,15 @@ def credits_html(versions=None) -> str:
         "exécutables dans des processus séparés et communique par fichiers. Le relevé complet, avec "
         "l'adresse du code source de chaque composant, est dans le fichier "
         "<code>THIRD-PARTY-LICENSES.md</code> du dépôt, et dans "
-        "<code>engines/THIRD_PARTY_LICENSES.txt</code> à côté des moteurs.</p>")
+        "<code>engines/THIRD_PARTY_LICENSES.txt</code> à côté des moteurs.</p>"
+        "<h3>Musique d'ambiance</h3>"
+        "<p>Le fond sonore facultatif est l'ouverture de la <b>Sonate pour piano nº 14 en do "
+        "dièse mineur, op. 27 nº 2</b> (« au clair de lune »), de <b>Ludwig van Beethoven</b>, "
+        "1801. L'œuvre est dans le domaine public. Ce que vous entendez n'est <b>pas un "
+        "enregistrement</b> : une interprétation porte des droits propres, ceux de l'interprète "
+        "et du producteur, que Lilian ne pourrait pas redistribuer en restant libre. Lilian "
+        "synthétise donc la figure d'ouverture à partir des notes. Rien de ce que quelqu'un a "
+        "joué n'est inclus dans ce paquet.</p>")
 
 
 class InfoDialog(QDialog):
