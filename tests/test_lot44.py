@@ -384,7 +384,9 @@ class LaMdNommeUnVoisinUtile(unittest.TestCase):
         self.assertIn("def _copier_journal", src)
         self.assertIn("def _enregistrer_journal", src)
         # Et surtout : l'échec passe par on_log, qui fait défiler.
-        self.assertIn('self.on_log("ÉCHEC : %s" % res["error"])', src)
+        # Le gabarit est traduit AVANT d'être rempli, et le texte de l'erreur — écrit en
+        # français par le sous-processus — passe par le traducteur de journal.
+        self.assertIn('self.on_log(_tr("ÉCHEC : %s") % _tr_journal(res["error"]))', src)
         self.assertNotIn('self.console.appendPlainText("ÉCHEC', src)
 
 

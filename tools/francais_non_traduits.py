@@ -261,7 +261,13 @@ ACCENT = re.compile(r"[«»]|[àâäçéèêëîïôöùûüÿœæÀÂÄÇÉÈÊ
 FR_SUR = re.compile(r"\b(?:le|la|les|des|une|du|aux|est|sont|avec|sans|pour|dans|sur|par|pas|"
                     r"cette|cet|ces|son|ses|leur|tout|tous|toute|toutes|rien|aucun|aucune|chaque|"
                     r"selon|vers|fermer|annuler|ouvrir|enregistrer|lancer|choisir|afficher|"
-                    r"filtrer|calculer|colonne|colonnes|masquer|copier|ajouter|retirer|lire)\b",
+                    r"filtrer|calculer|colonne|colonnes|masquer|copier|ajouter|retirer|lire|"
+                    # VERBES ET NOMS D'INTERFACE, français sans être accentués ni accompagnés d'un
+                    # mot-outil. « glisser : tourner · molette : zoom » n'en contenait aucun des
+                    # précédents et passait donc pour de l'anglais — en haut à droite de la vue des
+                    # protéines, en français, depuis le début.
+                    r"glisser|tourner|molette|cliquer|clic|souris|pivoter|agrandir|reduire|"
+                    r"dessiner|effacer|mesurer|deplacer|basculer|survoler|relancer)\b",
                     re.IGNORECASE)
 
 
@@ -280,6 +286,146 @@ def _nom_propre(s):
     for nom in NOMS_PROPRES:
         reste = reste.replace(nom, "")
     return not ACCENT.search(reste) and not FR_SUR.search(reste)
+
+
+COMPARES_PARTOUT = None
+
+
+def _mots_compares_partout():
+    """Chaînes comparées QUELQUE PART DANS LE PAQUET : des noms d'état, pas des libellés.
+
+    Un mode est souvent posé dans un module et relu dans un autre — `commencer("deplacer")` ici,
+    `if mode == "deplacer"` là. Chercher les comparaisons fichier par fichier laissait donc passer
+    exactement la moitié des cas, celle où le mot est écrit loin de l'endroit où il est lu.
+    """
+    global COMPARES_PARTOUT
+    if COMPARES_PARTOUT is None:
+        COMPARES_PARTOUT = set()
+        for f in RACINE.rglob("*.py"):
+            try:
+                a = ast.parse(f.read_text(encoding="utf-8"))
+            except SyntaxError:
+                continue
+            COMPARES_PARTOUT |= _mots_compares(a)
+    return COMPARES_PARTOUT
+
+
+#: Mots français SANS accent dont l'orthographe anglaise diffère. Un accent trahit le français
+#: tout seul ; « atomes » non — et c'est précisément le mot qui est resté visible dans la vue 3D
+#: sous une fenêtre anglaise. Chaque entrée est choisie pour ne pas exister telle quelle en
+#: anglais : « image », « pose », « session » ou « charge » en sont donc absents, malgré
+#: l'envie, parce qu'ils signaleraient du français là où il n'y en a pas.
+FR_SANS_ACCENT = re.compile(
+    r"\b(atomes?|liaisons?|aucun|aucune|afficher|choisir|enregistrer|annuler|ouvrir|fermer|"
+    r"supprimer|charger|lancer|calcul|essai|fichier|dossier|niveau|grille|boule|nuage|"
+    r"largeur|hauteur|point|points|ligne|lignes|nombre|chaine|couche|coupe)\b", re.I)
+
+
+def gabarits_non_enrobes(fichier, arbre):
+    """NEUVIÈME FAMILLE : un gabarit français rempli AVANT d'être traduit.
+
+    `"La carte n'a pas pu être écrite :\n%s" % e` passe par `%` puis file droit dans une boîte de
+    dialogue. Le texte rempli est différent à chaque appel : il ne figure dans aucun dictionnaire,
+    et le traducteur qui parcourt les widgets ne le reconnaît pas. Le piège est que la traduction
+    EXISTE — le gabarit, lui, est bien dans une table — si bien que le contrôle se déclarait
+    satisfait pendant que la phrase s'affichait en français. Cent cinq sites étaient dans ce cas.
+
+    La règle ne demande pas une traduction de plus : elle demande que `_tr` soit APPELÉ.
+    """
+    souci = []
+    fichier = pathlib.Path(fichier)
+    if "ui" not in fichier.parts:
+        return souci
+    for nd in ast.walk(arbre):
+        if not (isinstance(nd, ast.BinOp) and isinstance(nd.op, (ast.Mod, ast.Add))):
+            continue
+        g = nd.left
+        if not (isinstance(g, ast.Constant) and isinstance(g.value, str)):
+            continue
+        s = g.value.strip()
+        if len(s) < 6 or _code_et_non_mot(s, fichier) or _est_de_l_anglais(s):
+            continue
+        if not (ACCENT.search(s) or FR_SUR.search(s) or FR_SANS_ACCENT.search(s)):
+            continue
+        souci.append((str(fichier), nd.lineno, s[:70]))
+    return souci
+
+
+def fstrings_francaises(fichier, arbre):
+    """HUITIÈME FAMILLE : une f-string n'est pas une chaîne constante.
+
+    `f"{m.formula()} · {len(m.atoms)} atomes"` ne contient, pour l'analyseur, que des morceaux :
+    « · » et « atomes ». Aucun n'est un texte entier, donc aucun traducteur ne les cherche et
+    aucune règle ne les relevait. La vue 3D affichait « 6 atomes » sous une fenêtre anglaise, et
+    c'est un APERÇU qui l'a montré — pas le contrôle, qui se déclarait satisfait.
+
+    La règle recolle les morceaux littéraux et juge le texte reconstitué. Les trous laissés par
+    les champs comptent comme des blancs : « Niveau «  » inconnu pour » se lit encore.
+    """
+    souci = []
+    fichier = pathlib.Path(fichier)
+    for nd in ast.walk(arbre):
+        if not isinstance(nd, ast.JoinedStr):
+            continue
+        if any(isinstance(v, ast.FormattedValue) for v in nd.values) is False:
+            continue
+        lit = " ".join(v.value for v in nd.values
+                       if isinstance(v, ast.Constant) and isinstance(v.value, str))
+        s = lit.strip()
+        if "{" in s and ";" in s and ":" in s:
+            continue                                   # feuille de style, pas une phrase
+        if len(s) < 3 or _code_et_non_mot(s, fichier) or _est_de_l_anglais(s):
+            continue
+        if not (ACCENT.search(s) or FR_SUR.search(s) or FR_SANS_ACCENT.search(s)):
+            continue
+        souci.append((str(fichier), nd.lineno, s[:70]))
+    return souci
+
+
+def _mots_ranges_pour_affichage(arbre):
+    """Chaînes rangées dans un tuple ou une liste HORS comparaison.
+
+    Un nom d'état se compare ; il ne se range pas dans une table d'affichage. C'est ce qui sépare
+    « tourner » — comparé, jamais montré — de « tout », qui est à la fois comparé ailleurs dans le
+    paquet (`genre == "tout"`, un mode de carte) ET rangé dans `(("tout", 0, True), …)` pour
+    fabriquer un bouton. Sans cette distinction, le mode faisait taire le libellé : le bouton
+    « tout » du criblage était invisible au contrôle, et c'est exactement celui qui a été signalé
+    en français dans une interface anglaise.
+    """
+    dans_comparaison = set()
+    for nd in ast.walk(arbre):
+        if isinstance(nd, ast.Compare):
+            for sous in ast.walk(nd):
+                dans_comparaison.add(id(sous))
+    vus = set()
+    for nd in ast.walk(arbre):
+        if isinstance(nd, (ast.Tuple, ast.List)) and id(nd) not in dans_comparaison:
+            for el in nd.elts:
+                if isinstance(el, ast.Constant) and isinstance(el.value, str):
+                    vus.add(el.value)
+                elif isinstance(el, (ast.Tuple, ast.List)):
+                    for e2 in el.elts:
+                        if isinstance(e2, ast.Constant) and isinstance(e2.value, str):
+                            vus.add(e2.value)
+    return vus
+
+
+def _mots_compares(arbre):
+    """Chaînes que ce module COMPARE quelque part : des noms d'état, pas des libellés.
+
+    `self._drag == "tourner"`, `if mode in ("glisser", "basculer")` : ces mots sont français, mais
+    ils ne s'affichent jamais — ils nomment un état interne. Un libellé, lui, ne se compare pas.
+    C'est le seul critère qui les sépare sans écarter du même coup « tout » et « rien », qui sont
+    de vrais libellés de bouton, en minuscules et sans accent eux aussi.
+    """
+    vus = set()
+    for nd in ast.walk(arbre):
+        if isinstance(nd, ast.Compare):
+            for c in [nd.left] + list(nd.comparators):
+                for sous in ast.walk(c):
+                    if isinstance(sous, ast.Constant) and isinstance(sous.value, str):
+                        vus.add(sous.value)
+    return vus
 
 
 def _code_et_non_mot(s, fichier):
@@ -344,7 +490,8 @@ def litteraux_perdus():
             arbre = ast.parse(f.read_text(encoding="utf-8"))
         except SyntaxError:
             continue
-        docs = _docstrings(arbre) | _textes_a_jumeau(arbre)
+        docs = (_docstrings(arbre) | _textes_a_jumeau(arbre)
+                | (_mots_compares_partout() - _mots_ranges_pour_affichage(arbre)))
         for nd, ou in _toutes_les_chaines(arbre, docs):
             s = nd.value
             if s in docs or len(s.strip()) < 2:
@@ -402,7 +549,90 @@ for f in sorted(RACINE.rglob("*.py")):
                     continue
                 trouves.append((f.relative_to(RACINE.parent), n.lineno + decalage, nom, s))
 
+def textes_peints():
+    """Textes français DESSINÉS sans passer par une traduction.
+
+    SIXIÈME FAMILLE. Le traducteur d'interface parcourt les widgets et remplace leur propriété de
+    texte. Un texte peint n'est la propriété de personne : il est dessiné à chaque rafraîchissement
+    par la méthode de peinture, et aucun balayage ne le verra jamais. Sa traduction pouvait donc
+    exister dans les tables, écrite et vérifiée, sans que rien ne l'applique — et c'est le pire des
+    cas, puisque le contrôle, lui, se déclarait satisfait.
+
+    La règle est donc sur la FORME de l'appel : le littéral doit être enrobé d'un `_tr(...)`.
+    """
+    perdus = []
+    for f in sorted(RACINE.rglob("*.py")):
+        if "traduction" in f.name or f.resolve() == pathlib.Path(__file__).resolve():
+            continue
+        try:
+            arbre = ast.parse(f.read_text(encoding="utf-8"))
+        except SyntaxError:
+            continue
+        for nd in ast.walk(arbre):
+            if not (isinstance(nd, ast.Call) and getattr(nd.func, "attr", "") == "drawText"):
+                continue
+            # LES LITTÉRAUX DÉJÀ ENROBÉS, où qu'ils soient dans l'expression.
+            #
+            # Un texte peint s'écrit souvent `_tr("… %d …") % n` : l'argument n'est alors pas
+            # l'appel de traduction mais une opération qui le contient. Ne regarder que la forme
+            # de l'argument faisait signaler treize textes parfaitement traduits — et un contrôle
+            # qui crie au loup sur ce qui est juste ne sera plus lu.
+            enrobes = set()
+            for sous in ast.walk(nd):
+                if isinstance(sous, ast.Call) and getattr(sous.func, "id", "") in ("_tr", "tr_texte"):
+                    for arg in sous.args:
+                        for c in ast.walk(arg):
+                            if isinstance(c, ast.Constant):
+                                enrobes.add(id(c))
+            for a in nd.args:
+                for c in ast.walk(a):
+                    if id(c) in enrobes:
+                        continue
+                    if not (isinstance(c, ast.Constant) and isinstance(c.value, str)):
+                        continue
+                    s = c.value
+                    if len(s.strip()) < 4 or not (ACCENT.search(s) or FR_SUR.search(s)):
+                        continue
+                    if _est_de_l_anglais(s) or _nom_propre(s):
+                        continue
+                    perdus.append((f.relative_to(RACINE.parent), nd.lineno, "texte peint", s))
+    return perdus
+
+
+def _tous_les_gabarits():
+    """Parcourt `lilian/ui` et applique la règle des gabarits non enrobés (9ᵉ famille)."""
+    perdus = []
+    for f in sorted((RACINE / "ui").rglob("*.py")):
+        if "traduction" in f.name or _jumeau_anglais(f):
+            continue
+        try:
+            arbre = ast.parse(f.read_text(encoding="utf-8"))
+        except SyntaxError:
+            continue
+        for _c, ligne, s in gabarits_non_enrobes(f, arbre):
+            perdus.append((f.relative_to(RACINE.parent), ligne, "gabarit non enrobé", s))
+    return perdus
+
+
+def _toutes_les_fstrings():
+    """Parcourt le paquet et applique la règle des f-strings (8ᵉ famille)."""
+    perdus = []
+    for f in sorted(RACINE.rglob("*.py")):
+        if "traduction" in f.name or f.name == "changelog.py" or _jumeau_anglais(f):
+            continue
+        try:
+            arbre = ast.parse(f.read_text(encoding="utf-8"))
+        except SyntaxError:
+            continue
+        for _chemin, ligne, s in fstrings_francaises(f, arbre):
+            perdus.append((f.relative_to(RACINE.parent), ligne, "f-string", s))
+    return perdus
+
+
 trouves.extend(litteraux_perdus())
+trouves.extend(textes_peints())
+trouves.extend(_toutes_les_fstrings())
+trouves.extend(_tous_les_gabarits())
 trouves.sort(key=lambda x: (str(x[0]), x[1]))
 
 for c, l, nom, s in trouves:

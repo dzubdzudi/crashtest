@@ -1414,7 +1414,15 @@ class ScanPlaysLikeAVideo(unittest.TestCase):
         self.assertIsNotNone(pan.scan_plot.curf, "le point d'énergie ne suit pas")
         self.assertTrue(v.dynamic_bonds, "les liaisons ne s'adaptent pas pendant l'animation")
         pan._scan_stop_play()
-        self.assertFalse(v.dynamic_bonds)
+        # LES LIAISONS RESTENT ADAPTÉES APRÈS L'ARRÊT.
+        #
+        # Ce test exigeait l'inverse. C'était un contresens : arrêter l'animation, c'est s'arrêter
+        # SUR une image du scan pour la regarder de près, et c'est précisément le moment où ses
+        # bâtons doivent lui correspondre. Les remettre à ceux du départ redonnait une molécule
+        # dont les liaisons ne décrivent plus rien — la géométrie finale tenue par les liaisons
+        # initiales.
+        self.assertTrue(v.dynamic_bonds,
+                        "les liaisons redeviennent celles du début alors qu'on regarde la fin")
         self.assertIsNone(pan.scan_plot.curf)
 
     def test_refine_button_exists(self):
