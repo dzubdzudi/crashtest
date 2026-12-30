@@ -33,6 +33,11 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog,
 from lilian.dock import qtaimmm as Q
 from lilian.ui import journal as J
 
+def tr_erreur(e) -> str:
+    """Traduit le texte d'une exception avant de le montrer (voir traduction.py)."""
+    from lilian.traduction import tr_erreur as _f
+    return _f(e)
+
 def _tr_journal(s) -> str:
     """Traduit une LIGNE DE JOURNAL avant de l'afficher.
 
@@ -771,7 +776,7 @@ class QtaimMmWindow(QMainWindow):
                     if m is not None and len(m.atoms):
                         self.molecules.append({"name": name, "smiles": smi, "mol": m, "confs": []})
             except Exception as e:
-                QMessageBox.warning(self, "CSV", "Lecture impossible : %s" % e)
+                QMessageBox.warning(self, "CSV", _tr("Lecture impossible : %s") % tr_erreur(e))
         elif self.get_mol is not None:
             m = self.get_mol()
             if m is not None and len(m.atoms):
@@ -956,9 +961,9 @@ class QtaimMmWindow(QMainWindow):
             heavy = sum(1 for _k, g in items for a in g if a["el"] != "H")
             if n == 1:
                 (key, g) = items[0]
-                label = "%s  %s%s  (%d atomes)" % (resn, key[1], key[2], heavy)
+                label = _tr("%s  %s%s  (%d atomes)") % (resn, key[1], key[2], heavy)
             else:
-                label = "%s  ×%d  (%d atomes au total)" % (resn, n, heavy)
+                label = _tr("%s  ×%d  (%d atomes au total)") % (resn, n, heavy)
             atoms = [a for _k, g in items for a in g]
             self.components.append({"key": resn, "resn": resn, "atoms": atoms,
                                     "keys": [k for k, _g in items]})
@@ -1147,7 +1152,7 @@ class QtaimMmWindow(QMainWindow):
         try:
             n = self._write_box_glb(path)
         except Exception as e:
-            QMessageBox.warning(self, "Export", "Échec : %s" % e)
+            QMessageBox.warning(self, "Export", _tr("Échec : %s") % tr_erreur(e))
             return
         QMessageBox.information(self, "Export", _tr("%d atomes et la boîte enregistrés.") % n)
 
@@ -1249,9 +1254,9 @@ class QtaimMmWindow(QMainWindow):
                     for r in inf2.get("residues", []):
                         union.add(r if isinstance(r, str) else "%s|%s|%s" % tuple(r))
             extra = sorted(union)
-            note_mode = ("<br><b>Région comparative</b> : union sur %d molécule(s) et leurs "
+            note_mode = (_tr("<br><b>Région comparative</b> : union sur %d molécule(s) et leurs "
                          "conformères — %d résidu(s) imposés. Les poses du docking s'y ajouteront, "
-                         "donc le compte final peut encore monter." % (len(self.molecules), len(extra)))
+                         "donc le compte final peut encore monter.") % (len(self.molecules), len(extra)))
         info = Q.qm_region(rec, xyz, float(self.sp_radius.value()),
                            self.chk_side.isChecked(), extra)
         self._qm_teste = True
@@ -1264,7 +1269,7 @@ class QtaimMmWindow(QMainWindow):
             # La formule de la chaîne latérale est écrite à côté : c'est elle qui dit ce que le résidu
             # APPORTE à la densité. « SER 10 » ne se juge pas, « SER 10 — CH2–OH » si.
             sc = Q.side_chain(key[0])
-            self.list_in.addItem("%s %s%s — %d atome(s)%s"
+            self.list_in.addItem(_tr("%s %s%s — %d atome(s)%s")
                                  % (key[0], key[1], key[2], n, ("   %s" % sc) if sc else ""))
         # Résidus juste en dehors : entre le rayon et le rayon + 3 Å.
         near = self._residues_within(xyz, float(self.sp_radius.value()) + 3.0, rec)
@@ -1275,7 +1280,7 @@ class QtaimMmWindow(QMainWindow):
                 continue
             tag = "%s|%s|%s" % key
             sc = Q.side_chain(key[0])
-            it = QListWidgetItem("%s %s%s — à %.1f Å%s"
+            it = QListWidgetItem(_tr("%s %s%s — à %.1f Å%s")
                                  % (key[0], key[1], key[2], dmin, ("   %s" % sc) if sc else ""))
             it.setFlags(it.flags() | Qt.ItemIsUserCheckable)
             it.setCheckState(Qt.Checked if tag in forced else Qt.Unchecked)
@@ -1418,9 +1423,9 @@ class QtaimMmWindow(QMainWindow):
         b = QMessageBox(self)
         b.setWindowTitle("Code de calcul")
         b.setTextFormat(Qt.PlainText)
-        b.setText("Ce code contient TOUT ce qui change le résultat de la campagne : les deux "
+        b.setText(_tr("Ce code contient TOUT ce qui change le résultat de la campagne : les deux "
                   "graines, la boîte, le pH, les composants conservés, la région QM et les réglages "
-                  "de chaque figure.\n\nIl est déjà copié dans le presse-papiers.\n\n" + c)
+                  "de chaque figure.\n\nIl est déjà copié dans le presse-papiers.\n\n") + c)
         b.setDetailedText(c)
         b.exec()
 
@@ -1516,7 +1521,7 @@ class QtaimMmWindow(QMainWindow):
             xyz = xyz - xyz.mean(axis=0) + np.asarray(self.center(), float)
             info = Q.qm_region(self.receptor_atoms(), xyz, s.qm_radius, s.whole_sidechains,
                                s.qm_components)
-            info_region = " Région figée : %d atomes de protéine, %d liaison(s) rebouchée(s)." % (
+            info_region = _tr(" Région figée : %d atomes de protéine, %d liaison(s) rebouchée(s).") % (
                 info["n_atoms"], info["cut_bonds"])
         if QMessageBox.question(
                 self, "Lancer l'analyse QTAIM",
@@ -1554,7 +1559,7 @@ class QtaimMmWindow(QMainWindow):
                     code_campagne + "\n", encoding="utf-8")
             except OSError:
                 pass                 # un dossier non inscriptible ne doit pas empêcher la campagne
-        self.lbl_state.setText("Code de calcul : " + code_campagne)
+        self.lbl_state.setText(_tr("Code de calcul : ") + code_campagne)
         self.launched.emit(payload)
         if self.runner is not None:
             self.runner(payload)
@@ -1649,7 +1654,7 @@ class QtaimMmWindow(QMainWindow):
                     # campagne se terminait sans rien retenir. Ce qui compte est que ce soit la même
                     # molécule ; l'ordre propre à la pose voyage avec elle, ci-dessous, et c'est lui
                     # qui sera associé aux coordonnées.
-                    self._dock_log("pose %d ignorée : %s au lieu de %s"
+                    self._dock_log(_tr("pose %d ignorée : %s au lieu de %s")
                                    % (i + 1, _formula(els), _formula(want)))
                     continue
                 out.append({"xyz": np.asarray(crd, float), "els": list(els),
@@ -1672,7 +1677,7 @@ class QtaimMmWindow(QMainWindow):
             self.overlay = None
         if not res.get("ok"):
             QMessageBox.warning(self, "Campagne",
-                                "L'exécution s'est arrêtée :\n\n%s" % str(res.get("error", ""))[-1200:])
+                                _tr("L'exécution s'est arrêtée :\n\n%s") % str(res.get("error", ""))[-1200:])
             return
         n = len(res.get("rows", []))
         where = str(Path(res.get("csv", "")).parent)
@@ -1680,33 +1685,33 @@ class QtaimMmWindow(QMainWindow):
         if not n and echecs:
             QMessageBox.warning(
                 self, "Campagne",
-                "Aucune pose : le docking a échoué sur %d conformère(s).\n\n%s\n\nLe journal complet "
-                "est dans l'écran de chargement." % (len(echecs), "\n".join(echecs[:4])))
+                _tr("Aucune pose : le docking a échoué sur %d conformère(s).\n\n%s\n\nLe journal complet "
+                "est dans l'écran de chargement.") % (len(echecs), "\n".join(echecs[:4])))
             self.lbl_state.setText(_tr("Docking en échec : %s") % echecs[0][:160])
             return
         if phase == "dock":
             self.docked = True
-            msg = "Docking terminé : %d pose(s) retenue(s) après élagage." % n
+            msg = _tr("Docking terminé : %d pose(s) retenue(s) après élagage.") % n
             self.lbl_dock.setText(_tr("%s Tableau et fichiers dans %s. Choisis les poses à analyser.")
                                   % (msg, where))
             # L'onglet 4 est celui où l'on CHOISIT ce qu'on analyse ; sauter directement au 5 faisait
             # passer par-dessus cette décision.
             self.tabs.setCurrentIndex(3)
         else:
-            msg = "Analyse terminée : %d pose(s) analysée(s)." % n
+            msg = _tr("Analyse terminée : %d pose(s) analysée(s).") % n
             # Les images s'ouvrent DANS le logiciel : le dossier reste disponible, il n'est plus
             # obligatoire. S'il en manque, la galerie dit pourquoi au lieu de laisser un vide.
             self.gallery.charger(res.get("rows") or [], res.get("failed_figures") or [])
             n_fig = sum(len(r.get("figures") or {}) for r in (res.get("rows") or []))
             rates = res.get("failed_figures") or []
             if n_fig:
-                msg += " %d figure(s) : onglet « 6 · Figures »." % n_fig
+                msg += _tr(" %d figure(s) : onglet « 6 · Figures ».") % n_fig
                 self.tabs.setCurrentIndex(5)
             if rates:
-                msg += " %d figure(s) n'ont pas pu être produites (%s)." % (
+                msg += _tr(" %d figure(s) n'ont pas pu être produites (%s).") % (
                     len(rates), "; ".join("%s : %s" % (a, str(b)[:80]) for a, b in rates[:2]))
         if res.get("stopped"):
-            msg = "Arrêté — " + msg
+            msg = _tr("Arrêté — ") + msg
         self._enregistrer_resultat(res, phase, where, n)
         QMessageBox.information(self, "Campagne", _tr("%s\n\nRésultats dans :\n%s") % (msg, where))
         self.lbl_state.setText("%s — %s" % (msg, where))
@@ -1735,7 +1740,7 @@ class QtaimMmWindow(QMainWindow):
             self.on_result("dock_qtaimmm", titre, params, resume, self.code_repro(), where)
         except Exception as e:                      # l'enregistrement ne doit jamais perdre un calcul
             self.lbl_state.setText(_tr("%s — résultat non inscrit au projet (%s)")
-                                   % (self.lbl_state.text(), e))
+                                   % (self.lbl_state.text(), tr_erreur(e)))
 
     def resizeEvent(self, ev):
         super().resizeEvent(ev)
@@ -2377,7 +2382,7 @@ class Gallery(QWidget):
             self.list_figs.setCurrentRow(0)
         else:
             raison = "; ".join("%s : %s" % (n, e) for n, e in self.manques[:3])
-            self.view.setText("Aucune figure pour cette pose." + ("\n" + raison if raison else ""))
+            self.view.setText(_tr("Aucune figure pour cette pose.") + ("\n" + raison if raison else ""))
 
     def _montrer(self):
         it = self.list_figs.currentItem()
@@ -2396,7 +2401,7 @@ class Gallery(QWidget):
         self._courant = nouveau
         pm = QPixmap(self._courant)
         if pm.isNull():
-            self.view.setText("Image illisible : %s" % self._courant)
+            self.view.setText(_tr("Image illisible : %s") % self._courant)
             return
         # ZOOM. Une figure rendue à 600 points par pouce fait plusieurs milliers de pixels de côté ;
         # réduite à la taille du panneau, elle devient un timbre-poste où l'on ne lit plus les
@@ -2515,7 +2520,7 @@ class Gallery(QWidget):
             md = parse_molden(job["molden"])
         except Exception as e:
             self.pile.setCurrentWidget(self.zone_img)
-            self.view.setText("Fonction d'onde illisible : %s" % e)
+            self.view.setText(_tr("Fonction d'onde illisible : %s") % tr_erreur(e))
             return
         self.panneau_cartes = PageCartes(self.hote_cartes)
         self.panneau_cartes.cp_designe.connect(self._cp_designe_depuis_carte)
@@ -2608,7 +2613,7 @@ class Gallery(QWidget):
         try:
             refaire_figure(d, cle, opts=opts)
         except Exception as e:
-            QMessageBox.warning(self, "Figure", "La figure n'a pas pu être refaite :\n%s" % e)
+            QMessageBox.warning(self, "Figure", _tr("La figure n'a pas pu être refaite :\n%s") % tr_erreur(e))
             return
         finally:
             QApplication.restoreOverrideCursor()

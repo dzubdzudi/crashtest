@@ -5,6 +5,11 @@ from PySide6.QtWidgets import (QDialog, QHBoxLayout, QLabel, QLineEdit, QMessage
 from lilian.chem.molecule import Molecule
 from lilian.chem.xyzio import parse_xyz_souple
 from lilian.repro import code as repro
+
+def tr_erreur(e) -> str:
+    """Traduit le texte d'une exception avant de le montrer (voir traduction.py)."""
+    from lilian.traduction import tr_erreur as _f
+    return _f(e)
 def _tr(s):
     """Traduit un MODÈLE de texte avant que ses valeurs n'y entrent.
 
@@ -95,7 +100,7 @@ class ReproDialog(QDialog):
         except ValueError as e:
             self.mat.hide()
             self.b_copier.hide()
-            self.out.setText(_tr("Code illisible : %s") % e)
+            self.out.setText(_tr("Code illisible : %s") % tr_erreur(e))
             return
         self.mat.setPlainText(texte)
         self.mat.show()

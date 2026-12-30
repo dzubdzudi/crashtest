@@ -36,6 +36,11 @@ from lilian.screen import pipeline as P
 from lilian.ui.blueprint import BlueprintCanvas
 from lilian.ui import journal as J
 
+def tr_erreur(e) -> str:
+    """Traduit le texte d'une exception avant de le montrer (voir traduction.py)."""
+    from lilian.traduction import tr_erreur as _f
+    return _f(e)
+
 def _tr_journal(s) -> str:
     """Traduit une LIGNE DE JOURNAL avant de l'afficher (voir `calc_panel._tr_journal`)."""
     from lilian.traduction import tr_riche
@@ -148,7 +153,7 @@ class CsvViewer(QDialog):
         try:
             txt = Path(path).read_text(encoding="utf-8-sig", errors="replace").splitlines()
         except OSError as e:
-            self.info.setText("illisible : %s" % e)
+            self.info.setText(_tr("illisible : %s") % tr_erreur(e))
             return
         rows = [r for r in _csv.reader(txt, delimiter=";")]
         comment = ""
@@ -184,7 +189,7 @@ class CsvViewer(QDialog):
                 self.table.setItem(r, c, it)
         self.table.resizeColumnsToContents()
         self.info.setText((comment + " — " if comment else "")
-                          + "%d ligne(s) affichée(s)%s" % (len(body), " (tronqué)" if len(rows) - 1 > limit else ""))
+                          + _tr("%d ligne(s) affichée(s)%s" )% (len(body), " (tronqué)" if len(rows) - 1 > limit else ""))
 
 
 class ScreenThread(QThread):
@@ -697,7 +702,7 @@ class ScreeningWindow(QMainWindow):
             f3.addWidget(note)
             for name, sma, where, _demo in B.SMARTS_EXAMPLES:
                 b = QPushButton("%s   —   %s" % (name, sma))
-                b.setToolTip("se rencontre dans : " + where)
+                b.setToolTip(_tr("se rencontre dans : ") + where)
                 b.setStyleSheet("QPushButton{text-align:left;}")
                 b.clicked.connect(lambda _=False, s=sma: self._set_smarts(blk, s))
                 f3.addWidget(b)
@@ -715,14 +720,14 @@ class ScreeningWindow(QMainWindow):
             bar.setSpacing(4)
             bar.addWidget(QLabel("colonne « calculer » :"))
             for txt, col, val in (("tout", 0, True), ("rien", 0, False)):
-                b = QPushButton(txt)
+                b = QPushButton(_tr(txt))
                 b.setMaximumWidth(64)
                 b.clicked.connect(lambda _=False, c=col, v=val, rr=rows: self._set_column(rr, c, v))
                 bar.addWidget(b)
             bar.addSpacing(10)
             bar.addWidget(QLabel("colonne « filtrer » :"))
             for txt, col, val in (("tout", 1, True), ("rien", 1, False)):
-                b = QPushButton(txt)
+                b = QPushButton(_tr(txt))
                 b.setMaximumWidth(64)
                 b.clicked.connect(lambda _=False, c=col, v=val, rr=rows: self._set_column(rr, c, v))
                 bar.addWidget(b)
@@ -802,7 +807,7 @@ class ScreeningWindow(QMainWindow):
             res = PL.run_chain(sous_chaine, dossier, log=lignes_journal.append, resume=False)
         except Exception as exc:
             QApplication.restoreOverrideCursor()
-            self._dire_au_comptage(_tr("Le comptage n'a pas abouti : %s") % exc)
+            self._dire_au_comptage(_tr("Le comptage n'a pas abouti : %s") % tr_erreur(exc))
             return
         finally:
             QApplication.restoreOverrideCursor()
@@ -941,7 +946,7 @@ class ScreeningWindow(QMainWindow):
                            "retrait</b> et les valeurs calculées à cette étape."))
         for f in files:
             b = QPushButton(f.name)
-            b.clicked.connect(lambda _=False, p=f: CsvViewer(self, p, "Molécules retirées — " + p.name).exec())
+            b.clicked.connect(lambda _=False, p=f: CsvViewer(self, p, _tr("Molécules retirées — ") + p.name).exec())
             v.addWidget(b)
         v.addStretch(1)
         c = QPushButton("Fermer")
@@ -999,7 +1004,7 @@ class ScreeningWindow(QMainWindow):
                 # quand le classement est placé AVANT le docking. On la garde sélectionnable, mais dite
                 # pour ce qu'elle est : sinon le tri ne trouve aucune valeur et ne classe rien, en
                 # silence.
-                w.insertItem(0, "%s  (non produite en amont)" % cur)
+                w.insertItem(0, _tr("%s  (non produite en amont)") % cur)
                 w.setItemData(0, str(cur))
             w.setCurrentIndex(0 if (cur and str(cur) not in cols)
                               else max(0, w.findText(str(cur)) if cur else len(cols) - 1))
@@ -1273,4 +1278,4 @@ class ScreeningWindow(QMainWindow):
             w.writerow(cols)
             for row in rows:
                 w.writerow([row.get(c, "") for c in cols])
-        self.lbl.setText("Tableau exporté : " + f)
+        self.lbl.setText(_tr("Tableau exporté : " )+ f)

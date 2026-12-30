@@ -25,6 +25,11 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDou
 from lilian.md import run as mdrun
 from lilian.ui.md_steps import DONE, RUNNING, STALE, TODO, StepBar
 
+def tr_erreur(e) -> str:
+    """Traduit le texte d'une exception avant de le montrer (voir traduction.py)."""
+    from lilian.traduction import tr_erreur as _f
+    return _f(e)
+
 def _tr_journal(s) -> str:
     """Traduit une LIGNE DE JOURNAL avant de l'afficher (voir `dock_panel._tr_journal`).
 
@@ -619,7 +624,7 @@ class MdWindow(QDialog):
                     txt += _tr(" • aucun ligand reconnu dans le fichier")
             self.summary.setText(txt)
         except Exception as e:
-            self.summary.setText(_tr("Lecture impossible : %s") % e)
+            self.summary.setText(_tr("Lecture impossible : %s") % tr_erreur(e))
         self._refresh_buttons()
 
     def _fill_ligand_choice(self, atoms, chosen):
@@ -648,7 +653,7 @@ class MdWindow(QDialog):
         try:
             mol = _mol_from_atoms(self.detected_ligand["atoms"])
         except Exception as e:
-            QMessageBox.warning(self, "Ligand", "Reconstruction impossible : %s" % e)
+            QMessageBox.warning(self, "Ligand", _tr("Reconstruction impossible : %s") % tr_erreur(e))
             return
         if mol is None:
             QMessageBox.warning(self, "Ligand", "La chimie du ligand n'a pas pu être reconstruite à "
@@ -671,7 +676,7 @@ class MdWindow(QDialog):
             essais = manager.probe_modules(["openmm", "pdbfixer", "openff.toolkit",
                                             "openmmforcefields.generators", "lxml.etree"], force=True)
             for nom, err in essais.items():
-                lines.append("%-20s %s" % ("import " + nom, "ok" if not err else "ÉCHEC : " + err[:70]))
+                lines.append("%-20s %s" % ("import " + nom, "ok" if not err else _tr("ÉCHEC : ") + err[:70]))
         except Exception as e:
             lines.append("essais d'import impossibles : %s" % e)
         self.on_log("\n--- environnement ---\n" + "\n".join(lines))
@@ -680,7 +685,7 @@ class MdWindow(QDialog):
             manquants.append(_tr("lxml (nécessaire au ligand)"))
         if manquants:
             QMessageBox.warning(self, "Environnement",
-                                "Il manque : %s.\n\nReconstruis les moteurs depuis « Info → Moteurs »." % ", ".join(manquants))
+                                _tr("Il manque : %s.\n\nReconstruis les moteurs depuis « Info → Moteurs ».") % ", ".join(manquants))
         else:
             QMessageBox.information(self, "Environnement",
                                     "Tout ce qu'il faut pour la dynamique est présent.\nDétail dans le "
@@ -884,14 +889,14 @@ class MdWindow(QDialog):
             dossier.mkdir(parents=True, exist_ok=True)
             p = dossier / "ligand_detecte.sdf"
             rb.save_sdf(m, p)
-            self.on_log("ligand détecté écrit en %s : %s (%d atomes, %d liaisons dont %d multiples)"
+            self.on_log(_tr("ligand détecté écrit en %s : %s (%d atomes, %d liaisons dont %d multiples)")
                         % (p.name, rb.smiles(m) or "?", len(m.atoms), len(m.bonds),
                            sum(1 for b in m.bonds if b.order > 1)))
             return str(p)
         except Exception as e:
-            self.on_log("ligand détecté : impossible de l'écrire en .sdf (%s) — le champ de force "
+            self.on_log(_tr("ligand détecté : impossible de l'écrire en .sdf (%s) — le champ de force "
                         "devra le deviner, ce qui finit souvent en « Particle position is NaN ». "
-                        "Donne un .sdf de référence pour lever le doute." % e)
+                        "Donne un .sdf de référence pour lever le doute.") % tr_erreur(e))
             return ""
 
     def _params(self, stage: str) -> tuple:
@@ -1134,7 +1139,7 @@ class MdWindow(QDialog):
             Path(chemin).write_text(self.console.toPlainText(), encoding="utf-8")
             self.state.setText(_tr("journal enregistré : %s") % chemin)
         except Exception as e:
-            self.state.setText(_tr("journal non enregistré : %s") % e)
+            self.state.setText(_tr("journal non enregistré : %s") % tr_erreur(e))
 
     def on_log(self, line: str):
         # TOUT passe par ici, y compris les échecs : c'est cette méthode qui ramène la vue sur la
@@ -1180,7 +1185,9 @@ class MdWindow(QDialog):
             self.state.setText(_tr("Échec de « %s » : %s")
                                % (next(l for k, l, _d in self.stages if k == stage),
                                   mdrun.explain(str(res["error"]))[:300]))
-            self.on_log("ÉCHEC : %s" % res["error"])
+            # Le texte de l'erreur vient du sous-processus, donc en français : il passe par
+            # le traducteur de journal, comme les lignes qui le précèdent.
+            self.on_log(_tr("ÉCHEC : %s") % _tr_journal(res["error"]))
         else:
             if stage not in self.done_stages:
                 self.done_stages.append(stage)
@@ -1196,7 +1203,7 @@ class MdWindow(QDialog):
             # production si personne ne l'a écrit noir sur blanc.
             bilan = _summary(stage, res)
             self.state.setText(_tr("%s terminée en %s.%s") % (label, _hms(dt), "  " + bilan if bilan else ""))
-            self.on_log("=== %s terminée en %s ===" % (label, _hms(dt)))
+            self.on_log(_tr("=== %s terminée en %s ===") % (label, _hms(dt)))
             if bilan:
                 self.on_log(bilan)
             self.progress.setValue(1000)
@@ -1362,15 +1369,15 @@ def _summary(stage: str, res: Dict) -> str:
     if stage == "minimize":
         a, b = r.get("energy_before_min"), r.get("energy_after_min")
         if a is not None and b is not None:
-            return "Énergie %.0f → %.0f kJ/mol (elle doit chuter franchement)." % (a, b)
+            return _tr("Énergie %.0f → %.0f kJ/mol (elle doit chuter franchement).") % (a, b)
     if stage == "prep":
         n = r.get("n_atoms") or r.get("atoms")
-        return "Système construit%s." % (" : %s atomes" % n if n else "")
+        return _tr("Système construit%s.") % (_tr(" : %s atomes") % n if n else "")
     if stage == "mmgbsa":
         g = r.get("mmgbsa") or {}
         if g:
-            return ("ΔH ≈ %.1f ± %.1f kcal/mol sur %d images — sans entropie, à ne comparer qu'à d'autres "
-                    "ligands du même protocole." % (g.get("dG_kcal", 0.0),
+            return (_tr("ΔH ≈ %.1f ± %.1f kcal/mol sur %d images — sans entropie, à ne comparer qu'à d'autres "
+                    "ligands du même protocole.") % (g.get("dG_kcal", 0.0),
                                                     g.get("sem_kj", 0.0) / 4.184, g.get("frames", 0)))
         if r.get("mmgbsa_error"):
             return r["mmgbsa_error"]

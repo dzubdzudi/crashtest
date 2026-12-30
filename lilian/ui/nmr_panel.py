@@ -19,10 +19,10 @@ from typing import Dict, List, Optional
 
 from PySide6.QtCore import Qt, QThread, Signal
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import (QApplication, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout, QHBoxLayout,
-                               QLabel, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QScrollArea,
-                               QSpinBox, QSplitter, QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout,
-                               QWidget)
+from PySide6.QtWidgets import (QApplication, QCheckBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout,
+                               QHBoxLayout, QLabel, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton,
+                               QScrollArea, QSpinBox, QSplitter, QTableWidget, QTableWidgetItem, QTabWidget,
+                               QTextBrowser, QVBoxLayout, QWidget)
 
 from lilian.nmr import display, qmnmr
 from lilian.ui.nmr_dialog import StickPlot
@@ -171,13 +171,51 @@ class NmrPanel(QWidget):
         brow.addWidget(self.b_cal)
         brow.addStretch(1)
         pl.addLayout(brow)
-        self.tabs.addTab(page, "Déplacements")
+        # « Déplacements » tout court sert AUSSI à l'outil de déplacement de la vue 3D, et
+        # une table de traduction ne distingue pas deux sens du même mot : l'onglet de RMN
+        # s'affichait « Displacements », qui ne veut rien dire pour un chimiste.
+        self.tabs.addTab(page, "Déplacements chimiques")
         self.spec_host = QWidget()
-        sv = QVBoxLayout(self.spec_host)
+        hote = QVBoxLayout(self.spec_host)
+        hote.setContentsMargins(0, 0, 0, 0)
+        hote.setSpacing(3)
+        reglages = QHBoxLayout()
+        self.chk_multi = QCheckBox("Multiplicité estimée")
+        self.chk_multi.setChecked(True)
+        self.chk_multi.setToolTip(
+            "Règle du n+1 : un proton voisin de n protons équivalents donne n+1 raies, dans les "
+            "proportions du triangle de Pascal. Le CH₃ d'un éthyle, voisin des deux protons du "
+            "CH₂, sort en triplet 1:2:1.\n\n"
+            "L'ÉCARTEMENT N'EST PAS À L'ÉCHELLE : un couplage de 7 Hz à 400 MHz vaut 0,0175 ppm, "
+            "soit moins d'un pixel sur cet axe. La forme du massif est juste, son étalement est "
+            "indicatif. Aucune constante de couplage n'est calculée — un calcul GIAO n'en donne "
+            "pas.")
+        self.chk_integration = QCheckBox("Nombre de H au-dessus de chaque pic")
+        self.chk_integration.setToolTip(
+            "Écrit « 3H », « 2H »… au-dessus de chaque massif, sous une accolade qui embrasse "
+            "toutes ses raies. Les protons magnétiquement équivalents sont comptés ensemble.")
+        self.chk_multi.toggled.connect(self._reglages_du_spectre)
+        self.chk_integration.toggled.connect(self._reglages_du_spectre)
+        reglages.addWidget(self.chk_multi)
+        reglages.addWidget(self.chk_integration)
+        reglages.addStretch(1)
+        hote.addLayout(reglages)
+        corps = QWidget()
+        sv = QVBoxLayout(corps)
         sv.setContentsMargins(0, 0, 0, 0)
+        hote.addWidget(corps, 1)
         self.spec: Optional[QWidget] = None
         self._spec_layout = sv
+        self._traces: List[QWidget] = []
         self.tabs.addTab(self.spec_host, "Spectre")
+        # ---- CE QUI A SERVI AU CALCUL.
+        #
+        # « c'est très opaque » : le panneau donnait un tableau de déplacements et rien sur ce
+        # dont ils sortaient — quelle référence, combien de conformères, lesquels, de combien ils
+        # diffèrent. Un écran qu'on ne peut pas rattacher à une structure ne se vérifie pas.
+        self.infos = QTextBrowser()
+        self.infos.setOpenExternalLinks(False)
+        self.tabs.addTab(self.infos, "Informations générales")
         self.notes = QPlainTextEdit()
         self.notes.setReadOnly(True)
         self.tabs.addTab(self.notes, "Méthode et limites")
@@ -222,7 +260,7 @@ class NmrPanel(QWidget):
         self.bar.setValue(0)
         self.b_run.setEnabled(False)
         self.b_stop.setEnabled(True)
-        n = "1 conformère" if not s.conformers else "jusqu'à %d conformères" % s.n_conf_max
+        n = "1 conformère" if not s.conformers else _tr("jusqu'à %d conformères") % s.n_conf_max
         self.lbl.setText(_tr("Calcul lancé : %s, %s%s.") % (n, qmnmr.pyscfrun.level_slug(s.level_index),
                                                        ", TMS calculé" if s.tms_reference else ""))
         self.thread = NmrThread(m, self.workdir(), s)
@@ -342,7 +380,9 @@ class NmrPanel(QWidget):
                     "%.2f" % p["shift"], ("%.2f" % p["sigma"]) if p.get("sigma") is not None else "",
                     ", ".join(str(j + 1) for j in (p.get("atoms") or [])) or ""]
             if pol:
-                vals[4] = (vals[4] + "  " if vals[4] else "") + "⚠ %s échangeable" % pol
+                # Traduit ICI : la cellule porte un texte composé, que le traducteur d'interface
+                # ne peut pas reconnaître — il ne cherche que des chaînes entières.
+                vals[4] = (vals[4] + "  " if vals[4] else "") + _tr("⚠ %s échangeable") % pol
             for c, v in enumerate(vals):
                 it = QTableWidgetItem(v)
                 if c == 2:
@@ -359,14 +399,29 @@ class NmrPanel(QWidget):
             w = self._spec_layout.takeAt(0).widget()
             if w:
                 w.deleteLater()
+        self._traces = []
+        mol = self.get_mol()
         for nucleus, lo, hi in (("13C", 0.0, 220.0), ("1H", 0.0, 12.0)):
             sub = [p for p in preds if p["nucleus"] == nucleus]
             if not sub:
                 continue
-            cap = QLabel("<b>%s</b>  (%d signaux)" % (nucleus, len(sub)))
+            cap = QLabel(_tr("<b>%s</b>  (%d signaux)") % (nucleus, len(sub)))
             cap.setTextFormat(Qt.RichText)
             self._spec_layout.addWidget(cap)
-            self._spec_layout.addWidget(StickPlot(sub, lo, hi), 1)
+            trace = StickPlot(sub, lo, hi, mol=mol, tous=preds)
+            trace.poser_multiplicite(self.chk_multi.isChecked())
+            trace.poser_integration(self.chk_integration.isChecked())
+            self._traces.append(trace)
+            self._spec_layout.addWidget(trace, 1)
+        if any(p["nucleus"] == "1H" for p in preds):
+            note = QLabel(_tr(
+                "Multiplicité au premier ordre (règle du n+1). L'écartement des raies n'est PAS "
+                "à l'échelle de l'axe : un couplage de 7 Hz à 400 MHz vaut 0,0175 ppm. Aucune "
+                "constante de couplage n'est calculée."))
+            note.setWordWrap(True)
+            note.setStyleSheet("color:#5c6170;font-size:11px;")
+            self._spec_layout.addWidget(note)
+        self._remplir_les_infos(res, preds)
         notes = list(res.get("notes") or [])
         if any(p.get("polar") for p in preds):
             notes.append(
@@ -380,8 +435,8 @@ class NmrPanel(QWidget):
                 "d'un déplacement mesuré dans vos conditions, qui dépendent du solvant, de la concentration "
                 "et de la température."))
         txt = ["Écrans magnétiques GIAO calculés par PySCF.",
-               "Référence : %s." % res.get("reference_how", "—"),
-               "Conformères : %d calculé(s), %d retenu(s) — poids %s."
+               _tr("Référence : %s.") % res.get("reference_how", "—"),
+               _tr("Conformères : %d calculé(s), %d retenu(s) — poids %s.")
                % (res.get("n_conf", 1), res.get("n_kept", 1),
                   ", ".join("%.0f %%" % (100 * x) for x in (res.get("weights") or [1.0]))),
                _tr("Niveau : %s ; milieu : %s.")
@@ -391,6 +446,93 @@ class NmrPanel(QWidget):
             txt.append(_tr("Limites signalées par le calcul :"))
             txt += ["  · " + n for n in notes]
         self.notes.setPlainText("\n".join(txt))
+
+    def _reglages_du_spectre(self):
+        """Les cases agissent sur les tracés DÉJÀ dessinés, sans refaire le calcul."""
+        for trace in getattr(self, "_traces", []):
+            trace.poser_multiplicite(self.chk_multi.isChecked())
+            trace.poser_integration(self.chk_integration.isChecked())
+
+    def _remplir_les_infos(self, res: Dict, preds: List[Dict]):
+        """L'onglet « Informations générales » : de quoi juger un écran plutôt que le croire.
+
+        Quatre choses, dans cet ordre, parce que c'est l'ordre dans lequel on doute : à quoi les
+        déplacements sont-ils référencés, sur quelles structures ont-ils été calculés, combien
+        ces structures pèsent-elles, et à quel point diffèrent-elles.
+        """
+        def ligne(cle, valeur):
+            return "<tr><td style='padding:1px 14px 1px 0;color:#5c6170'>%s</td>" \
+                   "<td style='padding:1px 0'><b>%s</b></td></tr>" % (cle, valeur)
+
+        h = ["<div style='font-family:sans-serif;font-size:12px'>"]
+
+        # ---- référence
+        ref = res.get("reference") or {}
+        h.append("<h3 style='margin:2px 0 4px'>%s</h3><table>" % _tr("Référence"))
+        if ref:
+            h.append(ligne(_tr("Écran du TMS, carbone"), "σ(C) = %.2f ppm" % ref.get("C", float("nan"))))
+            h.append(ligne(_tr("Écran du TMS, hydrogène"), "σ(H) = %.2f ppm" % ref.get("H", float("nan"))))
+            # Cette valeur vient du moteur, donc en français, et elle porte parfois une partie
+            # variable (« TMS : construction impossible (…) ») : `tr_riche` sait traduire ce
+            # qui est fixe sans toucher au reste.
+            h.append(ligne(_tr("Façon d'obtenir la référence"),
+                           _tr_journal(res.get("reference_how", "—"))))
+            h.append(ligne(_tr("Relation employée"), _tr("δ = σ(TMS) − σ(atome)")))
+        else:
+            h.append(ligne(_tr("Référence"), _tr("aucune — les valeurs sont des écrans σ, pas des δ")))
+        h.append("</table>")
+
+        # ---- niveau de calcul
+        h.append("<h3 style='margin:10px 0 4px'>%s</h3><table>" % _tr("Calcul"))
+        h.append(ligne(_tr("Niveau"), res.get("level", "—")))
+        # idem : « C-PCM / chloroforme » est composé par le moteur.
+        h.append(ligne(_tr("Milieu"), _tr_journal(res.get("solvent", "—"))))
+        h.append(ligne(_tr("Température"), "%g K" % float(res.get("temperature") or 298.15)))
+        h.append(ligne(_tr("Signaux"), "%d" % len(preds)))
+        h.append("</table>")
+
+        # ---- conformères
+        confs = res.get("conformeres") or []
+        h.append("<h3 style='margin:10px 0 4px'>%s</h3>" % _tr("Conformères"))
+        if not confs:
+            h.append("<p style='color:#5c6170'>%s</p>" % _tr(
+                "Ce résultat date d'une version qui ne gardait pas le détail des conformères. "
+                "Relance le calcul pour l'obtenir."))
+        else:
+            h.append("<p style='color:#5c6170;margin:2px 0 6px'>%s</p>" % _tr(
+                "L'écart est mesuré sur les atomes lourds, après le meilleur recalage possible "
+                "sur le conformère le plus stable : il décrit une différence de FORME, pas un "
+                "déplacement dans l'espace."))
+            h.append("<table cellspacing='0'><tr>"
+                     "<th align='left' style='padding-right:14px'>%s</th>"
+                     "<th align='right' style='padding-right:14px'>%s</th>"
+                     "<th align='right' style='padding-right:14px'>%s</th>"
+                     "<th align='right' style='padding-right:14px'>%s</th>"
+                     "<th align='left'>%s</th></tr>"
+                     % (_tr("Conformère"), _tr("E relative (kJ/mol)"), _tr("Poids"),
+                        _tr("Écart au plus stable (Å)"), _tr("État")))
+            for c in confs:
+                ecart = c.get("rmsd_au_plus_stable")
+                ecart_txt = "—" if ecart is None or ecart != ecart else "%.3f" % ecart
+                etat = _tr("retenu") if c.get("retenu") else _tr("écarté (poids sous le seuil)")
+                if c.get("plus_stable"):
+                    etat = _tr("le plus stable")
+                h.append("<tr><td style='padding-right:14px'>%d</td>"
+                         "<td align='right' style='padding-right:14px'>%+.2f</td>"
+                         "<td align='right' style='padding-right:14px'>%.1f %%</td>"
+                         "<td align='right' style='padding-right:14px'>%s</td>"
+                         "<td>%s</td></tr>"
+                         % (c["index"] + 1, c.get("energie_relative_kj", float("nan")),
+                            100.0 * float(c.get("poids") or 0.0), ecart_txt, etat))
+            h.append("</table>")
+            h.append("<p style='color:#5c6170;margin:6px 0 0'>%s</p>" % (
+                _tr("Seuil de rejet : poids sous %g %%. Les écrans affichés sont la moyenne "
+                    "pondérée des conformères retenus.") % float(res.get("boltzmann_cut") or 1.0)))
+            h.append("<p style='color:#5c6170;margin:4px 0 0'>%s</p>" % _tr(
+                "Les structures sont écrites dans « geometries/ » du dossier du calcul, un "
+                "fichier .xyz par conformère — onglet Files."))
+        h.append("</div>")
+        self.infos.setHtml("".join(h))
 
     def _table_text(self, sep: str = "\t") -> str:
         heads = [self.table.horizontalHeaderItem(c).text() for c in range(self.table.columnCount())]
@@ -439,7 +581,7 @@ class NmrPanel(QWidget):
         pick = QSpinBox()
         pick.setRange(1, len(preds))
         rows = QLabel("")
-        rows.setText("<br>".join("%d : %s%d (%s) — calculé %.2f ppm"
+        rows.setText("<br>".join(_tr("%d : %s%d (%s) — calculé %.2f ppm")
                                  % (i + 1, "H", p["atom"] + 1, p["polar"], p["shift"])
                                  for i, p in enumerate(preds)))
         rows.setTextFormat(Qt.RichText)

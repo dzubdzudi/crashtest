@@ -22,6 +22,11 @@ from lilian.ui.gizmo import COLORS as GCOL, NAMES as GNAMES, Gizmo
 from lilian.ui.icons import icon
 from lilian.ui.ptable import PeriodicTable
 
+def tr_erreur(e) -> str:
+    """Traduit le texte d'une exception avant de le montrer (voir traduction.py)."""
+    from lilian.traduction import tr_erreur as _f
+    return _f(e)
+
 def _tr_cause(s: str) -> str:
     """Traduit la cause d'un échec de rendu, qui arrive préfixée du nom de son exception.
 
@@ -90,6 +95,9 @@ class View3D(QWidget):
         # liaison qu'on étire reste sinon dessinée comme un bâton de 3 Å. Hors de ce cas, l'attribut reste à
         # False et le dessin des liaisons est exactement celui d'avant, à l'octet près.
         self.dynamic_bonds = False
+        #: Image de référence d'un chemin : celle à laquelle on compare les longueurs pour savoir
+        #: si une liaison a VRAIMENT changé, ou si elle est simplement celle qu'elle a toujours été.
+        self._anim_ref = None
         # ---- niveau de détail pendant la manipulation -------------------------------------------------
         # Les lobes d'orbitales sont rastérisés en logiciel : à la résolution de rendu définitive, une image
         # coûte environ 190 ms, donc cinq images par seconde — on ne peut pas tourner la molécule. Pendant
@@ -427,7 +435,7 @@ class View3D(QWidget):
         if not names:
             self.charge_menu.addAction("(lance d'abord un calcul quantique)").setEnabled(False)
         for n in names:
-            act = self.charge_menu.addAction(f"Afficher : {n}")
+            act = self.charge_menu.addAction(_tr("Afficher : %s") % n)
             act.setCheckable(True)
             act.setChecked(self.show_charge == n)
             act.triggered.connect(lambda _=False, nn=n: self.set_show_charge(nn))
@@ -531,7 +539,7 @@ class View3D(QWidget):
             why = gl_lobes.selftest()
             if why:
                 import sys as _sys
-                print("Lilian : surfaces rendues par le processeur (%s)" % why[:140], file=_sys.stderr)
+                print(_tr("Lilian : surfaces rendues par le processeur (%s)") % why[:140], file=_sys.stderr)
                 return None
         # LA GÉOMÉTRIE RESTE DANS LE REPÈRE DE LA MOLÉCULE, et c'est la carte qui la transforme.
         #
@@ -599,7 +607,7 @@ class View3D(QWidget):
             # un repli qui ne change rien à ce qu'il voit. L'état exact est lisible dans le menu de la vue.
             self._gpu_warned = True
             import sys as _sys
-            print("Lilian : surfaces rendues par le processeur (%s)" % gl_lobes.LAST_ERROR[:120],
+            print(_tr("Lilian : surfaces rendues par le processeur (%s)") % gl_lobes.LAST_ERROR[:120],
                   file=_sys.stderr)
         return img
 
@@ -668,6 +676,41 @@ class View3D(QWidget):
             B[3, 3] = 1.0
         return B @ A, z0, z1
 
+    def _occulteurs_ecran(self, w, h, echelle):
+        """Les boules des atomes, EN COORDONNÉES D'ÉCRAN, pour le rastériseur du processeur.
+
+        Le chemin de la carte graphique reçoit les centres dans le repère de la molécule et leur
+        applique lui-même la matrice ; celui du processeur travaille sur des sommets déjà projetés,
+        et veut donc des occulteurs déjà projetés eux aussi — à la même échelle que les surfaces,
+        qui sont agrandies ou réduites selon le budget de pixels.
+
+        Rend (N, 5) : x, y, rayon en pixels, profondeur du centre, rayon dans le repère de la
+        molécule — ce dernier sert à reconstruire la demi-sphère avant.
+        """
+        try:
+            m = self.mol
+            if m is None or not m.atoms:
+                return None
+            xyz = np.asarray(m.coords(), float)
+            S, Z, K = self.cam.project(xyz, w / 2.0, h / 2.0)
+            rmod = np.array([self._ball_r(a.el, a) for a in m.atoms], float)
+            rpx = rmod * float(self.cam.zoom) * K
+            garde = np.array([self._vis(i) for i in range(len(m.atoms))], bool) \
+                & np.isfinite(Z) & (rmod > 1e-6)
+            if not garde.any():
+                return None
+            out = np.zeros((int(garde.sum()), 5), np.float64)
+            out[:, 0] = S[garde, 0] * echelle
+            out[:, 1] = S[garde, 1] * echelle
+            out[:, 2] = np.maximum(rpx[garde] * echelle, 1.0)
+            out[:, 3] = Z[garde]
+            out[:, 4] = rmod[garde]
+            return out
+        except Exception:
+            # Une occultation manquante donne une image moins juste ; une exception ici donnerait
+            # une vue vide. On préfère l'image.
+            return None
+
     def _atom_occluders(self, w, h, z0, z1):
         """Atomes vus comme de simples disques, pour la PROFONDEUR seulement : (x, y, z, rayon).
 
@@ -726,27 +769,76 @@ class View3D(QWidget):
         from lilian.chem import elements as E
         els = [a.el for a in m.atoms]
         cut = np.array([E.cov(e) for e in els], dtype=float)
+        ref = self._anim_ref if (self._anim_ref is not None
+                                 and len(self._anim_ref) == len(xyz)) else None
         out = []
         have = set()
         for b in m.bonds:
             d = float(np.linalg.norm(xyz[b.a] - xyz[b.b]))
             if d <= (cut[b.a] + cut[b.b]) * 1.35:
-                out.append(b)
+                out.append(Bond(b.a, b.b, self._ordre_vu(b, d, cut, ref, xyz)))
                 have.add((min(b.a, b.b), max(b.a, b.b)))
         n = len(els)
         for i in range(n):
             for j in range(i + 1, n):
                 if (i, j) in have:
                     continue
-                if float(np.linalg.norm(xyz[i] - xyz[j])) <= (cut[i] + cut[j]) * 1.15:
-                    out.append(Bond(i, j, 1))
+                d = float(np.linalg.norm(xyz[i] - xyz[j]))
+                if d <= (cut[i] + cut[j]) * 1.15:
+                    out.append(Bond(i, j, self._ordre_par_longueur(d, cut[i] + cut[j])))
         return out
+
+    #: Rapports de longueur qui séparent les ordres de liaison.
+    #
+    # Pour les couples qu'on rencontre dans une réaction organique, le rapport entre la longueur
+    # d'une liaison et la somme des rayons covalents est remarquablement constant : C–C 1,54 Å,
+    # C=C 1,34 Å (0,87), C≡C 1,20 Å (0,78) ; C–N 1,47, C=N 1,28 (0,87), C≡N 1,16 (0,79) ; C–O
+    # 1,43, C=O 1,23 (0,86). On coupe aux milieux de ces paliers.
+    RAPPORT_TRIPLE = 0.83
+    RAPPORT_DOUBLE = 0.93
+    #: En deçà de cet écart (en ångströms) avec l'image de départ, la liaison n'a PAS bougé.
+    BOUGE_ASSEZ = 0.12
+
+    @classmethod
+    def _ordre_par_longueur(cls, d, somme_rayons):
+        """Ordre déduit de la seule longueur."""
+        r = d / somme_rayons if somme_rayons > 0 else 1.0
+        if r <= cls.RAPPORT_TRIPLE:
+            return 3
+        return 2 if r <= cls.RAPPORT_DOUBLE else 1
+
+    def _ordre_vu(self, b, d, cut, ref, xyz):
+        """L'ordre à dessiner pour une liaison existante.
+
+        ON NE CHANGE QUE CE QUI A CHANGÉ. Déduire l'ordre de la seule longueur, pour toutes les
+        liaisons, redessinerait un benzène en simples et doubles alternées dès la première image —
+        un changement que la chimie ne demande pas et que le lecteur mettrait au compte du calcul.
+        Une liaison dont la longueur n'a pas bougé depuis l'image de départ garde donc l'ordre
+        qu'on lui connaît ; seules celles qui s'allongent ou se raccourcissent vraiment sont
+        relues, et c'est exactement là qu'est l'intérêt : voir une double devenir simple pendant
+        qu'une simple devient double, de l'autre côté du site réactif.
+        """
+        if ref is None:
+            return b.order
+        d0 = float(np.linalg.norm(ref[b.a] - ref[b.b]))
+        if abs(d - d0) < self.BOUGE_ASSEZ:
+            return b.order
+        return self._ordre_par_longueur(d, cut[b.a] + cut[b.b])
 
     def show_frame(self, coords):
         self._anim = [np.asarray(coords, float)]
         self._anim_i = 0
         self._anim_timer.stop()
         self.update()
+
+    def poser_reference(self, coords) -> None:
+        """Fixe l'image à laquelle comparer les longueurs de liaison.
+
+        Sans elle, « cette liaison a-t-elle changé ? » n'a pas de sens : on ne peut que lire la
+        longueur du moment, et il faut alors décider de l'ordre de TOUTES les liaisons à chaque
+        image — y compris celles qui n'ont rien fait.
+        """
+        self._anim_ref = None if coords is None else np.asarray(coords, float)
 
     def adopter_image_affichee(self) -> bool:
         """Écrit dans la molécule les coordonnées de l'image affichée, puis quitte le défilement.
@@ -881,7 +973,7 @@ class View3D(QWidget):
         try:
             sc.write(path)
         except Exception as e:
-            QMessageBox.warning(self, "Surfaces 3D", "Écriture impossible : %s" % e)
+            QMessageBox.warning(self, "Surfaces 3D", _tr("Écriture impossible : %s" )% tr_erreur(e))
             return
         QMessageBox.information(self, "Surfaces 3D",
                                 _tr("%d triangles écrits dans :\n%s") % (n, path))
@@ -1228,7 +1320,7 @@ class View3D(QWidget):
         m = self.mol
         if m is not None:
             m.auto_h = bool(on)
-        self.status("Complétion automatique des H : %s." % ("activée" if on else "désactivée")) \
+        self.status(_tr("Complétion automatique des H : %s." )% ("activée" if on else "désactivée")) \
             if hasattr(self, "status") else None
 
     def add_hydrogens(self):
@@ -1362,7 +1454,9 @@ class View3D(QWidget):
             p.drawText(QRectF(13, 59, 34, 34), Qt.AlignCenter, self.element)
         if self.show_stereo:
             self._draw_stereo(p, w, h)
-        info = f"{m.formula()}  ·  {len(m.atoms)} atomes" if m.atoms else ""
+        # Une f-string n'est PAS une chaîne constante : le traducteur ne la voit pas et le
+        # contrôle non plus. « 6 atomes » restait donc en français sous une vue anglaise.
+        info = (_tr("%s  ·  %d atomes") % (m.formula(), len(m.atoms))) if m.atoms else ""
         if self.shaping:
             info += "  ·  shaping actif"
         p.drawText(10, h - 10, info)
@@ -1383,7 +1477,22 @@ class View3D(QWidget):
         self._draw_gizmo(p, w, h)
 
     def _measure_text(self) -> str:
-        ids = self.measure_ids
+        """Ce que la règle affiche — LES DEUX SÉRIES, et pas seulement la bleue.
+
+        Le choix des atomes d'un scan à deux couples se fait avec cette même règle, et laisse la
+        série ROUGE active. Tout ce qu'on mesurait ensuite partait donc dans une série dont le
+        texte n'était jamais écrit : on cliquait deux atomes, les repères s'allumaient à l'écran,
+        et aucune distance n'apparaissait. On concluait, raisonnablement, que la règle ne marchait
+        pas — alors qu'elle mesurait, en silence.
+        """
+        bleu = self._texte_d_une_serie(self.measure_ids)
+        rouge = self._texte_d_une_serie(getattr(self, "measure_ids2", []))
+        if bleu and rouge:
+            return bleu + "   ·   " + rouge
+        return bleu or rouge
+
+    def _texte_d_une_serie(self, ids) -> str:
+        ids = list(ids or [])
         if self.tool != "measure" or len(ids) < 2 or max(ids) >= len(self.mol.atoms):
             return ""
         # On mesure sur les coordonnées RÉELLEMENT AFFICHÉES, pas sur celles enregistrées dans la molécule.
@@ -1539,10 +1648,20 @@ class View3D(QWidget):
         # que le déplacement de la caméra (survol d'un atome, info-bulle, retour de la fenêtre au premier
         # plan). Tant que la caméra, la taille et les surfaces n'ont pas changé, on réaffiche l'image déjà
         # calculée au lieu de tout refaire.
+        # LES POSITIONS DES ATOMES ENTRENT DANS LA CLÉ depuis qu'ils occultent les surfaces.
+        #
+        # Sans elles, l'image gardée en mémoire resterait valable alors que les boules qui la
+        # découpent ont bougé : pendant un scan, l'orbitale serait découpée par la molécule de
+        # l'image précédente. Une somme des coordonnées suffit à le détecter, et coûte bien moins
+        # que le rendu qu'elle évite.
+        try:
+            empreinte = float(np.asarray(self.mol.coords(), float).sum()) if self.mol.atoms else 0.0
+        except Exception:
+            empreinte = 0.0
         key = (tuple(np.round(self.cam.matrix().ravel(), 6)), round(self.cam.zoom, 4),
                tuple(np.round(self.cam.pan, 4)), tuple(np.round(self.cam.center, 4)),
                w, h, id(self.meshes), len(self.meshes), self._interacting, self.mesh_opacity,
-               id(getattr(self, "meshes_fast", None)))
+               id(getattr(self, "meshes_fast", None)), round(empreinte, 5), self.style)
         if self._lobe_cache is not None and self._lobe_cache[0] == key:
             p.drawImage(0, 0, self._lobe_cache[1])
             return
@@ -1637,7 +1756,7 @@ class View3D(QWidget):
         if abs(ss - 1.0) > 1e-6:
             for m in prep:
                 m["screen"] = m["screen"] * np.float32(ss)
-        buf = raster.rasterize(prep, rw, rh)
+        buf = raster.rasterize(prep, rw, rh, occulteurs=self._occulteurs_ecran(w, h, ss))
         if buf is None:
             return
         self._mesh_buf = np.ascontiguousarray(buf)         # référence gardée : QImage ne copie pas les octets

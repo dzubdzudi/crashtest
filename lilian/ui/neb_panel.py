@@ -25,6 +25,11 @@ from PySide6.QtWidgets import (QComboBox, QDoubleSpinBox, QFileDialog, QFormLayo
 
 from lilian.chem.molecule import Molecule
 
+def tr_erreur(e) -> str:
+    """Traduit le texte d'une exception avant de le montrer (voir traduction.py)."""
+    from lilian.traduction import tr_erreur as _f
+    return _f(e)
+
 
 def _tr(s: str) -> str:
     """Traduit un texte peint ou posé ici. Correspondance EXACTE : un texte inconnu traverse intact."""
@@ -176,7 +181,7 @@ class _Vue(QGroupBox):
             from lilian.chem import rdkit_bridge as rb
             m = rb.read_molecule(Path(chemin))
         except Exception as e:
-            self.etat.setText(_tr("Lecture impossible : %s") % e)
+            self.etat.setText(_tr("Lecture impossible : %s") % tr_erreur(e))
             return
         self.poser(m, chemin.rsplit("/", 1)[-1].rsplit("\\", 1)[-1])
 

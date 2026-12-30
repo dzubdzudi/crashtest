@@ -43,10 +43,55 @@ def shade(normals_cam: np.ndarray) -> np.ndarray:
     return (AMBIENT + DIFFUSE * np.clip(lam, 0.0, 1.0)).astype(np.float32)
 
 
-def rasterize(meshes: Sequence[Dict], w: int, h: int) -> Optional[np.ndarray]:
+def carte_d_occultation(occulteurs, w: int, h: int) -> Optional[np.ndarray]:
+    """Profondeur de la surface des boules, pixel par pixel. Plus grand = plus près.
+
+    POURQUOI ELLE MANQUAIT. Les surfaces sont rastérisées dans une image à part, puis posées sur la
+    molécule déjà peinte : les deux ne partagent aucune profondeur, et un lobe se dessinait donc
+    par-dessus un atome situé DEVANT lui. Le chemin de la carte graphique recevait les atomes comme
+    occulteurs depuis longtemps ; le chemin du processeur, lui, ne les a jamais reçus — et c'est
+    celui qu'emploie toute machine sans carte dédiée. Un commentaire affirmait pourtant qu'il
+    partageait « un seul tampon de profondeur ». C'était faux, et cette phrase a sans doute
+    découragé d'aller y voir.
+
+    `occulteurs` : (N, 5) — x écran, y écran, rayon en pixels, profondeur du CENTRE, rayon dans le
+    repère de la molécule. On reconstruit la demi-sphère avant, car un disque plat posé à la
+    profondeur du centre laisse passer tout ce qui traverse la moitié avant de la boule : l'atome
+    paraît alors transparent au lieu d'être opaque.
+    """
+    if occulteurs is None or len(occulteurs) == 0 or w <= 0 or h <= 0:
+        return None
+    occ = np.asarray(occulteurs, dtype=np.float64)
+    zmax = np.full((h, w), -np.inf, dtype=np.float64)
+    for sx, sy, rpx, zc, rmod in occ:
+        if not np.isfinite(zc) or rpx < 0.5:
+            continue
+        x0, x1 = int(np.floor(sx - rpx)), int(np.ceil(sx + rpx))
+        y0, y1 = int(np.floor(sy - rpx)), int(np.ceil(sy + rpx))
+        x0, y0 = max(0, x0), max(0, y0)
+        x1, y1 = min(w - 1, x1), min(h - 1, y1)
+        if x1 < x0 or y1 < y0:
+            continue
+        xs = np.arange(x0, x1 + 1, dtype=np.float64) - sx
+        ys = np.arange(y0, y1 + 1, dtype=np.float64) - sy
+        d2 = (ys[:, None] ** 2 + xs[None, :] ** 2) / (rpx * rpx)
+        dedans = d2 <= 1.0
+        if not dedans.any():
+            continue
+        zz = zc + rmod * np.sqrt(np.maximum(0.0, 1.0 - d2))
+        bloc = zmax[y0:y1 + 1, x0:x1 + 1]
+        np.maximum(bloc, np.where(dedans, zz, -np.inf), out=bloc)
+    return zmax if np.isfinite(zmax).any() else None
+
+
+def rasterize(meshes: Sequence[Dict], w: int, h: int, occulteurs=None) -> Optional[np.ndarray]:
     """Peint les surfaces dans une image RGBA (h, w, 4) uint8. `None` s'il n'y a rien à dessiner.
 
     Chaque maille est un dictionnaire : `screen` (T,3,2), `depth` (T,3), `shade` (T,3), `color` (3,), `alpha`.
+
+    `occulteurs` donne les boules des atomes : tout fragment de surface situé DERRIÈRE l'une
+    d'elles est jeté, de sorte qu'un atome placé devant un lobe le cache, comme il le ferait de
+    n'importe quel objet.
     """
     if w <= 0 or h <= 0:
         return None
@@ -92,6 +137,18 @@ def rasterize(meshes: Sequence[Dict], w: int, h: int) -> Optional[np.ndarray]:
     z = np.concatenate(z_all)
     rgb = np.concatenate(rgb_all)
     av = np.concatenate(a_all)
+    # ---- LES ATOMES CACHENT CE QU'ILS ONT DERRIÈRE EUX.
+    carte = carte_d_occultation(occulteurs, w, h)
+    if carte is not None and len(idx):
+        plat = carte.reshape(-1)
+        devant = plat[idx]
+        # `+ 1e-6` : une surface qui AFFLEURE la boule — un lobe tangent — ne doit pas clignoter
+        # selon l'arrondi. On ne jette que ce qui est franchement derrière.
+        garde = ~(np.isfinite(devant) & (z < devant - 1e-6))
+        if not garde.all():
+            idx, z, rgb, av = idx[garde], z[garde], rgb[garde], av[garde]
+        if len(idx) == 0:
+            return None
     # Tampon de profondeur : pour chaque pixel on garde le fragment le plus proche. Le tri lexicographique sur
     # deux tableaux séparés revenait à deux passes de tri ; on fabrique ici une CLÉ ENTIÈRE UNIQUE qui range
     # d'abord par pixel, puis par profondeur décroissante, et une seule passe suffit. La profondeur est

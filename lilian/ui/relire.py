@@ -24,6 +24,11 @@ from typing import Dict, Optional, Tuple
 
 import numpy as np
 
+def tr_erreur(e) -> str:
+    """Traduit le texte d'une exception avant de le montrer (voir traduction.py)."""
+    from lilian.traduction import tr_erreur as _f
+    return _f(e)
+
 def _tr(s):
     """Traduit un MODÈLE de message, avant que les chemins et les nombres n'y entrent.
 
@@ -121,6 +126,7 @@ def lire_resultat(record: Dict, projet=None) -> Tuple[Optional[Dict], str]:
         if res is not None:
             charger_grilles(res, base)
             rebatir_objets(res)
+            recoller_les_chemins(res, base)
             res.setdefault("dir", str(base))
             return res, ""
         return None, (_tr("le dossier existe mais ne contient pas de fichier de résultat :")
@@ -128,9 +134,12 @@ def lire_resultat(record: Dict, projet=None) -> Tuple[Optional[Dict], str]:
     try:
         res = json.loads(f.read_text(encoding="utf-8"))
     except Exception as e:
-        return None, _tr("fichier de résultat illisible : %s") % e
+        return None, _tr("fichier de résultat illisible : %s") % tr_erreur(e)
     charger_grilles(res, base)
     rebatir_objets(res)
+    # Les chemins écrits dans le fichier sont ceux de la machine qui a calculé : on les ramène sur
+    # le dossier d'où l'on relit, sans quoi la protéine, les poses et les figures sont introuvables.
+    recoller_les_chemins(res, base)
     res.setdefault("dir", str(base))
     return res, ""
 
@@ -145,7 +154,7 @@ def _ce_qu_il_y_a(base: Path) -> str:
     try:
         noms = sorted(p.name for p in base.iterdir() if p.is_file())
     except Exception as e:
-        return _tr("contenu du dossier illisible : %s") % e
+        return _tr("contenu du dossier illisible : %s") % tr_erreur(e)
     if not noms:
         return _tr("Le dossier est vide : le calcul s'est arrêté avant d'écrire quoi que ce "
                    "soit.")
@@ -201,6 +210,82 @@ def reconstruire(base: Path) -> Optional[Dict]:
     elif "FAILED TO CONVERGE" in texte.upper() or "NOT CONVERGED" in texte.upper():
         res["converged"] = False
     return res
+
+
+#: Extensions des fichiers qu'un résultat désigne par son chemin et qu'on doit savoir retrouver.
+EXTENSIONS_DE_FICHIER = {
+    ".pdb", ".pdbqt", ".sdf", ".mol", ".mol2", ".xyz", ".cube", ".molden", ".log", ".out",
+    ".json", ".csv", ".png", ".html", ".dcd", ".npy", ".npz", ".txt", ".chk", ".fchk", ".wfn",
+}
+
+
+def recoller_les_chemins(res: Dict, base) -> int:
+    """Ramène sur `base` les chemins d'un résultat relu. Rend le nombre de chemins recollés.
+
+    POURQUOI C'EST NÉCESSAIRE. `result.json` garde des chemins ABSOLUS : « C:/Users/…/dock_17/
+    receptor_fixed.pdb ». Ils sont justes sur la machine et dans le dossier où le calcul a tourné,
+    et faux partout ailleurs — un projet envoyé à quelqu'un d'autre, un `.lilian` dont les
+    fichiers sont ré-extraits dans un dossier temporaire, un dossier de travail déplacé.
+
+    Le résultat se rouvrait quand même, puisque `result.json` lui-même est retrouvé par le projet
+    et que les scores et les poses y sont écrits. Mais tout ce qui demandait un FICHIER échouait
+    en silence : la protéine ne se chargeait pas dans la vue 3D, et l'analyse des interactions,
+    qui relit le récepteur et le fichier de poses, ne rendait rien. On voyait la liste des poses
+    avec leurs scores, et plus une seule interaction — un résultat qui a l'air complet et ne
+    l'est pas.
+
+    On ne touche à un chemin que s'il ne mène nulle part ET qu'un fichier du même nom existe sous
+    `base` : un chemin encore valable est laissé tel quel, et un fichier réellement absent le
+    reste — il ne s'agit pas de faire croire qu'on l'a retrouvé.
+    """
+    base = Path(base)
+    if not base.is_dir():
+        return 0
+    # Un index par nom de fichier, construit une seule fois : un dossier de docking contient
+    # facilement quelques milliers de fichiers, et un résultat porte des dizaines de chemins.
+    index = {}
+    for f in base.rglob("*"):
+        if f.is_file():
+            index.setdefault(f.name, f)
+
+    recolles = [0]
+
+    def peut_etre_un_chemin(v):
+        if not isinstance(v, str) or len(v) < 5 or "\n" in v:
+            return False
+        return Path(v).suffix.lower() in EXTENSIONS_DE_FICHIER
+
+    def refaire(v):
+        if not peut_etre_un_chemin(v):
+            return v
+        try:
+            if Path(v).exists():
+                return v
+        except OSError:
+            pass
+        # Le nom seul suffit : les fichiers d'un résultat sont dans son propre dossier.
+        trouve = index.get(Path(v.replace("\\", "/")).name)
+        if trouve is None:
+            return v
+        recolles[0] += 1
+        return str(trouve)
+
+    def descendre(n):
+        if isinstance(n, dict):
+            for k, v in list(n.items()):
+                if isinstance(v, (dict, list)):
+                    descendre(v)
+                else:
+                    n[k] = refaire(v)
+        elif isinstance(n, list):
+            for i, v in enumerate(n):
+                if isinstance(v, (dict, list)):
+                    descendre(v)
+                else:
+                    n[i] = refaire(v)
+
+    descendre(res)
+    return recolles[0]
 
 
 def rebatir_objets(res: Dict) -> None:
@@ -283,8 +368,8 @@ def rejouer(panneau, record: Dict, avant=None) -> str:
         panneau._finished(res)
     except Exception as e:
         import traceback
-        return "le résultat a été relu mais n'a pas pu être affiché :\n%s\n\n%s" % (
-            e, traceback.format_exc()[-800:])
+        return _tr("le résultat a été relu mais n'a pas pu être affiché :\n%s\n\n%s") % (
+            tr_erreur(e), traceback.format_exc()[-800:])
     return ""
 
 

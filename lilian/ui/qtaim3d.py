@@ -32,6 +32,11 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QDialog, QHBoxLayou
 from lilian.chem.molecule import Atom, Bond, Molecule
 from lilian.dock.qtaimmm_figs import CP_COLORS, GREEN_EL
 
+def tr_erreur(e) -> str:
+    """Traduit le texte d'une exception avant de le montrer (voir traduction.py)."""
+    from lilian.traduction import tr_erreur as _f
+    return _f(e)
+
 def _tr(s: str) -> str:
     """Traduit une chaîne de FORMAT avant que `%` ne la remplisse : le texte
     rempli est différent à chaque appel et ne peut pas figurer au dictionnaire."""
@@ -671,7 +676,7 @@ class Graphe3D(QWidget):
         if d is not None:
             cp = d["cp"]
             self.etat.setText(
-                "Point critique n° %d — %s · %s · ρ = %.4f · ∇²ρ = %+.4f · E ≈ %.2f kcal/mol"
+                _tr("Point critique n° %d — %s · %s · ρ = %.4f · ∇²ρ = %+.4f · E ≈ %.2f kcal/mol")
                 % (n + 1, cp.kind, " · ".join(nom_atome(self.job["cluster"], i)
                                               for i in d["atomes"]),
                    cp.rho, cp.lap, 0.5 * float(cp.v_pot) * HARTREE_KCAL))
@@ -785,7 +790,7 @@ class Graphe3D(QWidget):
             m = molecule_du_graphe(self.job, self._montre(), caches=self.caches,
                                    actif=(self.cp_actif if self.cp_actif >= 0 else None))
         except Exception as e:
-            self.etat.setText("Reconstruction impossible : %s" % e)
+            self.etat.setText(_tr("Reconstruction impossible : %s") % tr_erreur(e))
             return
         # LA VUE NE DOIT PAS BOUGER quand on coche une case. `set_molecule` recadre, ce qui est juste
         # quand la molécule change — mais ici elle ne change pas, on ne fait qu'en montrer une part
@@ -816,9 +821,9 @@ class Graphe3D(QWidget):
         site_h, cap = hydrogenes_du_site(self.job["cluster"])
         mot = ""
         if site_h == 0:
-            mot = ("  Le site ne porte aucun hydrogène : les structures cristallographiques n'en "
+            mot = (_tr("  Le site ne porte aucun hydrogène : les structures cristallographiques n'en "
                    "contiennent presque jamais, les rayons X ne les voyant pas. Les %d seuls présents "
-                   "ferment les liaisons coupées au bord de la région QM." % cap)
+                   "ferment les liaisons coupées au bord de la région QM.") % cap)
         self.etat.setText(_tr("%d objets affichés, %d traits.%s\nTourne avec le bouton gauche, zoome à la "
                           "molette.") % (len(m.atoms), len(m.bonds), mot))
 
@@ -837,7 +842,7 @@ class Graphe3D(QWidget):
             self.etat.setText("cartes refaites : %s" % ", ".join(sorted(faites)) if faites
                               else _tr("aucune carte produite"))
         except Exception as e:
-            QMessageBox.warning(self, "Cartes", "Les cartes n'ont pas pu être refaites :\n%s" % e)
+            QMessageBox.warning(self, "Cartes", _tr("Les cartes n'ont pas pu être refaites :\n%s") % tr_erreur(e))
         self.b_cartes.setEnabled(True)
 
     def _figer_angle(self):
@@ -855,7 +860,7 @@ class Graphe3D(QWidget):
                                     opts=self.job.get("opts"))
         except Exception as e:
             chemin = None
-            QMessageBox.warning(self, "Figure", "La figure n'a pas pu être refaite :\n%s" % e)
+            QMessageBox.warning(self, "Figure", _tr("La figure n'a pas pu être refaite :\n%s") % tr_erreur(e))
         self.b_angle.setEnabled(True)
         if chemin:
             self.etat.setText(_tr("Figure refaite sous cet angle :\n%s") % chemin)
@@ -884,7 +889,7 @@ def refaire_cartes(dossier, plan) -> Dict[str, str]:
     d = Path(dossier)
     job = charger_job(d)
     if job is None:
-        raise RuntimeError("aucun travail de figures dans %s" % d)
+        raise RuntimeError(_tr("aucun travail de figures dans %s") % d)
     job = dict(job)
     job["dir"] = str(d)
     job["want"] = ["densite", "laplacien"]
@@ -900,7 +905,7 @@ def refaire_cartes(dossier, plan) -> Dict[str, str]:
     if sortie and sortie.get("echecs"):
         raise RuntimeError(str(sortie["echecs"][0][1])[:300])
     from lilian.md.run import exit_reason
-    raise RuntimeError("le processus des figures s'est arrêté (code %s).%s"
+    raise RuntimeError(_tr("le processus des figures s'est arrêté (code %s).%s")
                        % (code, exit_reason(code) or ""))
 
 
@@ -930,7 +935,7 @@ def refaire_figure(dossier, cle: str, opts: Optional[dict] = None, plan=None) ->
     d = Path(dossier)
     job = charger_job(d)
     if job is None:
-        raise RuntimeError("aucun travail de figures dans %s" % d)
+        raise RuntimeError(_tr("aucun travail de figures dans %s") % d)
     job = dict(job)
     job["dir"] = str(d)
     job["want"] = [cle]
@@ -954,7 +959,7 @@ def refaire_figure(dossier, cle: str, opts: Optional[dict] = None, plan=None) ->
     if sortie and sortie.get("echecs"):
         raise RuntimeError(str(sortie["echecs"][0][1])[:300])
     from lilian.md.run import exit_reason
-    raise RuntimeError("le processus des figures s'est arrêté (code %s).%s"
+    raise RuntimeError(_tr("le processus des figures s'est arrêté (code %s).%s")
                        % (code, exit_reason(code) or ""))
 
 
@@ -983,7 +988,7 @@ def refaire_graphe(dossier, plan=None, opts=None) -> Optional[str]:
     d = Path(dossier)
     job = charger_job(d)
     if job is None:
-        raise RuntimeError("aucun travail de figures dans %s" % d)
+        raise RuntimeError(_tr("aucun travail de figures dans %s") % d)
     job = dict(job)
     job["dir"] = str(d)
     job["want"] = ["graphe"]
@@ -1001,5 +1006,5 @@ def refaire_graphe(dossier, plan=None, opts=None) -> Optional[str]:
     if sortie and sortie.get("echecs"):
         raise RuntimeError(str(sortie["echecs"][0][1])[:300])
     from lilian.md.run import exit_reason
-    raise RuntimeError("le processus des figures s'est arrêté (code %s).%s"
+    raise RuntimeError(_tr("le processus des figures s'est arrêté (code %s).%s")
                        % (code, exit_reason(code) or ""))

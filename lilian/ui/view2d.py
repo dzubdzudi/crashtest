@@ -30,6 +30,11 @@ RING_TOOLS = [("r3", "ring3", "Cyclopropane"), ("r4", "ring4", "Cyclobutane"), (
               ("benz", "benz", "Benzène")]
 from lilian.ui.theme import BAR_CSS
 
+def tr_erreur(e) -> str:
+    """Traduit le texte d'une exception avant de le montrer (voir traduction.py)."""
+    from lilian.traduction import tr_erreur as _f
+    return _f(e)
+
 def _tr(s: str) -> str:
     """Traduit un texte PEINT. Le parcours des widgets ne voit pas `drawText` :
     ce texte n'est le texte d'aucun widget, il est tracé à chaque repeinture."""
@@ -337,7 +342,7 @@ class View2D(QWidget):
         b = QToolButton()
         b.setText(sym)
         b.setCheckable(True)
-        b.setToolTip("Dessiner avec " + sym)
+        b.setToolTip(_tr("Dessiner avec ") + sym)
         b.clicked.connect(lambda _=False, s=sym: self.choose_element(s))
         layout.addWidget(b)
         self.el_buttons[sym] = b
@@ -558,7 +563,7 @@ class View2D(QWidget):
                         _tr("M %.2f   ·   HBD %d   ·   HBA %d   ·   liaisons rotatives %d") %
                         (d["MW"], d["HBD"], d["HBA"], d["rotb"]))
             except Exception as e:
-                info["props"] = _tr("RDKit indisponible ou structure invalide : ") + str(e)[:80]
+                info["props"] = _tr("RDKit indisponible ou structure invalide : ") + tr_erreur(str(e))[:80]
         self._info = info
         self.update()
 
@@ -617,7 +622,7 @@ class View2D(QWidget):
             smi = ""
         if smi:
             QGuiApplication.clipboard().setText(smi)
-        self.say("%d atome(s) copié(s) — Ctrl+V pour coller, puis clic pour poser." % len(order))
+        self.say(_tr("%d atome(s) copié(s) — Ctrl+V pour coller, puis clic pour poser.") % len(order))
         return True
 
     def start_paste(self):
@@ -663,7 +668,7 @@ class View2D(QWidget):
             m.add_bond(base + b["a"], base + b["b"], int(b.get("order", 1)))
         self.selected = set(range(base, len(m.atoms)))
         m.changed("topo")
-        self.say("Fragment collé (%d atomes)." % len(frag["atoms"]))
+        self.say(_tr("Fragment collé (%d atomes).") % len(frag["atoms"]))
 
     def _append_smiles(self, smiles: str, label: str) -> bool:
         """Ajoute une molécule au dessin, décalée pour ne rien recouvrir (le placement est fait par append_molecule)."""
@@ -717,9 +722,16 @@ class View2D(QWidget):
             self.mol.no_h = False
             self.mol.changed("topo")
             self.fit_view()
-        msg = "Ajouté : " + ", ".join(added) if added else "Rien n'a pu être ajouté."
+        # LE MESSAGE EST TRADUIT COMME UN TOUT, et non assemblé à partir de morceaux.
+        #
+        # « Ajouté : » avait bien sa traduction dans les tables — et ne servait à rien : le
+        # traducteur d'interface ne reconnaît que des chaînes ENTIÈRES, or celle qui s'affichait
+        # était « Ajouté : glycine, alanine », qui ne figure évidemment nulle part. Un fragment
+        # traduit noyé dans une chaîne assemblée reste en français, table ou pas.
+        msg = (_tr("Ajouté : %s") % ", ".join(added)) if added \
+            else _tr("Rien n'a pu être ajouté.")
         if failed:
-            msg += " — échec : " + ", ".join(failed)
+            msg += _tr(" — échec : %s") % ", ".join(failed)
         self.say(msg)
 
     def _add_air(self):
@@ -744,7 +756,7 @@ class View2D(QWidget):
         self.mol.no_h = False
         self.mol.changed("topo")
         self.fit_view()
-        msg = "Air : %d molécule(s) ajoutée(s) — %s" % (len(added), ", ".join(added))
+        msg = _tr("Air : %d molécule(s) ajoutée(s) — %s") % (len(added), ", ".join(added))
         self.say(msg + (_tr(" ; échec : ") + ", ".join(failed) if failed else ""))
 
     def _reflow(self, spans, per_row: int = 5, gap: float = 2.2):

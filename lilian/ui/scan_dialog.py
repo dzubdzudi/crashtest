@@ -208,12 +208,12 @@ class ScanDialog(QDialog):
             why = "%d optimisations sous contrainte." % n
         elif mode == "grid":
             n = n1 * n2
-            why = ("%d × %d = <b>%d</b> optimisations sous contrainte. Le coût d'une grille est le PRODUIT "
-                   "des deux séries : doubler la finesse d'un axe double le temps total." % (n1, n2, n))
+            why = (_tr("%d × %d = <b>%d</b> optimisations sous contrainte. Le coût d'une grille est le PRODUIT "
+                   "des deux séries : doubler la finesse d'un axe double le temps total." )% (n1, n2, n))
         else:
             n = n1 + n2
-            why = ("%d + %d = <b>%d</b> optimisations sous contrainte — la SOMME des deux séries, et non "
-                   "leur produit." % (n1, n2, n))
+            why = (_tr("%d + %d = <b>%d</b> optimisations sous contrainte — la SOMME des deux séries, et non "
+                   "leur produit.") % (n1, n2, n))
         warn = ""
         if n > 150:
             warn = ("<br><span style='color:#C0392B'>Au-delà d'une centaine d'images, prévoyez un niveau "

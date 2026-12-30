@@ -78,13 +78,44 @@ class SessionRow(QWidget):
         h.setSpacing(2)
         self.label = QLabel(name)
         h.addWidget(self.label, 1)
-        for txt, tip, fn in (("✎", "Renommer la session", on_rename), ("🗑", "Supprimer la session", on_delete)):
+        self.on_delete = on_delete
+        # PLUS DE CORBEILLE SUR LA LIGNE.
+        #
+        # Elle était à trois pixels du crayon, sur une ligne qu'on clique pour changer de session :
+        # un doigt qui ripe, et c'est une session entière — avec tous ses résultats — qui part.
+        # Une action qu'on ne peut pas défaire ne se met pas sous le pouce de quelqu'un qui visait
+        # autre chose. Elle reste au clic droit, où il faut l'avoir voulue, et elle demande
+        # confirmation.
+        for txt, tip, fn in (("✎", "Renommer la session", on_rename),):
             b = QToolButton()
             b.setText(txt)
             b.setToolTip(tip)
             b.setAutoRaise(True)
             b.clicked.connect(lambda _=False, f=fn: f())
             h.addWidget(b)
+
+    def contextMenuEvent(self, e):
+        """Le clic droit garde la suppression, sous confirmation."""
+        from PySide6.QtWidgets import QMenu
+        m = QMenu(self)
+        m.addAction("Renommer la session", lambda: None)
+        m.addSeparator()
+        m.addAction("Supprimer la session…", self._demander_la_suppression)
+        m.exec(e.globalPos())
+
+    def _demander_la_suppression(self):
+        """Une session supprimée emporte ses résultats : on le dit avant, pas après."""
+        b = QMessageBox(self)
+        b.setIcon(QMessageBox.Warning)
+        b.setWindowTitle("Supprimer la session")
+        b.setText(_tr("Supprimer la session « %s » ?") % self.label.text())
+        b.setInformativeText("Tous les résultats qu'elle contient seront perdus. "
+                             "Cette action ne peut pas être annulée.")
+        oui = b.addButton("Supprimer", QMessageBox.DestructiveRole)
+        b.addButton(QMessageBox.Cancel)
+        b.exec()
+        if b.clickedButton() is oui:
+            self.on_delete()
 
 
 class ProjectPanel(QWidget):

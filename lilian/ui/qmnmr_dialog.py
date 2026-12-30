@@ -134,7 +134,7 @@ class NmrSettingsWidget(QWidget):
         except Exception:
             hit = None
         self._cache_label.setText(
-            "Référence TMS déjà en cache pour ce niveau et ce milieu : "
+            _tr("Référence TMS déjà en cache pour ce niveau et ce milieu : ")
             + (_tr("<b>oui</b> (σC %.2f ppm, σH %.2f ppm, calculée le %s)")
                % (hit["C"], hit["H"], hit.get("date", "?")) if hit
                else _tr("<b>non</b> — elle sera calculée une seule fois, puis réutilisée")))

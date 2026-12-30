@@ -24,6 +24,10 @@ hidden = rd_hidden + [
     'psutil',
     'lilian.md.run', 'lilian.md.worker_src', 'lilian.screen.blocks', 'lilian.screen.pipeline',
     'lilian.dock.interactions', 'lilian.nmr.qmnmr', 'lilian.qm.pyscfrun', 'lilian.qm.spin',
+    # Chargé à l'intérieur du dessin du spectre, pas en tête de fichier : l'analyse de
+    # PyInstaller ne le suit pas toujours, et son absence ôterait la multiplicité sans
+    # rien casser d'autre — le genre de manque qu'on ne voit qu'à l'usage.
+    'lilian.nmr.multiplicite',
     'lilian.ui.screening_window', 'lilian.ui.md_panel', 'lilian.ui.interactions_view',
     'lilian.ui.qmnmr_dialog', 'lilian.ui.blueprint', 'lilian.changelog', 'lilian.dock.smina_score',
     'lilian.nmr.display',

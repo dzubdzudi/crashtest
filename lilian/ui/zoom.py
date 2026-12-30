@@ -43,7 +43,32 @@ def brut(evenement) -> float:
     return float(d)
 
 
+def est_un_pincement(evenement) -> bool:
+    """Ce geste est-il un PINCEMENT, et non un défilement à deux doigts ?
+
+    Sur un pavé tactile Windows, les deux arrivent par le même chemin — un événement de molette —
+    et c'est la touche Ctrl, ajoutée par le système, qui distingue le pincement. (Une souris avec
+    Ctrl enfoncé produit le même signal, et c'est très bien : Ctrl+molette veut dire « zoom »
+    partout, dans le même sens.)
+    """
+    try:
+        from PySide6.QtCore import Qt
+        return bool(evenement.modifiers() & Qt.ControlModifier)
+    except Exception:
+        return False
+
+
 def delta_zoom(evenement) -> float:
-    """Le déplacement ramené à la convention unique : POSITIF = AGRANDIR."""
+    """Le déplacement ramené à la convention unique : POSITIF = AGRANDIR.
+
+    LE PINCEMENT N'EST JAMAIS INVERSÉ. Le réglage d'inversion porte sur le DÉFILEMENT à deux
+    doigts, dont le sens est affaire de goût : certains attendent que deux doigts vers le haut
+    agrandissent, d'autres l'inverse. Le pincement, lui, n'a pas deux conventions — écarter les
+    doigts agrandit, partout, dans tous les logiciels, et personne n'attend autre chose. Les faire
+    passer par le même réglage revenait à promettre à l'utilisateur de choisir le sens de son
+    défilement et à lui retourner son pincement par la même occasion.
+    """
     d = brut(evenement)
+    if est_un_pincement(evenement):
+        return d
     return -d if inverse() else d

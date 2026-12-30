@@ -143,7 +143,12 @@ class Ambiance:
             return False
         if self.effet is None:
             self.effet = QSoundEffect(self.parent)
-            self.effet.setLoopCount(QSoundEffect.Infinite)
+            # `QSoundEffect.Infinite` est un MEMBRE D'ÉNUMÉRATION, et `setLoopCount` veut un
+            # entier : lui passer l'énumération lève une TypeError au premier clic. Le nom se lit
+            # pourtant comme une constante entière, ce qui est exactement le genre de piège qu'on
+            # ne voit qu'à l'exécution — et que mes essais ne voyaient pas, puisqu'ils
+            # éprouvaient tout ce qui entoure cette ligne sans jamais l'exécuter.
+            self.effet.setLoopCount(int(QSoundEffect.Infinite.value))
         self.effet.setSource(QUrl.fromLocalFile(str(chemin)))
         return True
 
