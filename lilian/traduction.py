@@ -312,6 +312,18 @@ def tr_texte(s: Optional[str]) -> Optional[str]:
     return s
 
 
+def tr_erreur(e) -> str:
+    """Traduit le texte d'une EXCEPTION avant de le montrer.
+
+    Les messages levés par les moteurs sont écrits en français — « aucun ligand co-cristallisé
+    trouvé pour le redocking » — et traversaient l'interface intacts : le gabarit qui les accueille
+    était traduit, leur contenu non, et la phrase finissait à moitié dans chaque langue. On emploie
+    `tr_riche` parce qu'un message d'erreur porte presque toujours une partie variable (un chemin,
+    un code de retour) qui lui interdit de figurer en entier dans un dictionnaire.
+    """
+    return tr_riche(str(e)) or str(e)
+
+
 def tr_riche(s: Optional[str]) -> Optional[str]:
     """Comme `tr`, mais traduit aussi les morceaux connus d'un texte composé.
 
@@ -1160,8 +1172,8 @@ FR_EN.update({
         "aspect ratio), Delete removes it.",
     "Pose une image derrière le dessin : on décalque une figure d'article ou "
     "une photo de cahier, puis on la retire.":
-        "Places an image behind the drawing: trace over a paper figure or a photo of your notebook, "
-        "then remove it.",
+        "Places an image behind the drawing: you trace over a figure from a paper or a photo "
+        "of a notebook page, then remove it.",
     "Ce fichier n'a pas pu être lu comme une image PNG ou JPEG.":
         "This file could not be read as a PNG or JPEG image.",
     "L'éditeur 2D n'est pas ouvert.": "The 2D editor is not open.",
@@ -1360,8 +1372,7 @@ FR_EN.update({
     # Le panneau des moteurs a quitté le menu DFT pour l'onglet Info : les renvois suivent.
     "smina est absent de cette installation (Info → Moteurs pour le détail).":
         "smina is missing from this installation (Info → Engines for details).",
-    "smina est absent de cette installation — voir Info → Moteurs":
-        "smina is missing from this installation — see Info → Engines",
+    "smina est absent de cette installation — voir Info → Moteurs": "smina is missing from this installation — see Info → Engines",
     "Info → Moteurs pour le détail.": "Info → Engines for details.",
     "Info → Moteurs → Vérifier pour le détail ;": "Info → Engines → Check for details;",
     "Info → Moteurs → Vérifier donne le détail complet.":

@@ -43,6 +43,11 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog
 from lilian.chem import elements
 from lilian.dock import qtaimmm_figs as G
 
+def tr_erreur(e) -> str:
+    """Traduit le texte d'une exception avant de le montrer (voir traduction.py)."""
+    from lilian.traduction import tr_erreur as _f
+    return _f(e)
+
 def _tr(s: str) -> str:
     """Traduit un texte PEINT. Le parcours des widgets ne voit pas `drawText` :
     ce texte n'est le texte d'aucun widget, il est tracé à chaque repeinture."""
@@ -1401,7 +1406,7 @@ class PageCartes(QWidget):
                % (lect["u"], lect["v"], lect["rho"], lect["lap"], lect["s"]))
         if "atome" in lect:
             k, el, d = lect["atome"]
-            txt += "   |   atome le plus proche : %d%s à %.2f Å" % (k + 1, el, d)
+            txt += _tr("   |   atome le plus proche : %d%s à %.2f Å") % (k + 1, el, d)
         self.lab_lect.setText(txt)
 
     # ------------------------------------------------------------------ sorties
@@ -1415,7 +1420,7 @@ class PageCartes(QWidget):
         try:
             chemin = self.rendre_figure(dest, scale=600.0 / 96.0)
         except Exception as e:
-            QMessageBox.warning(self, "Export", "La carte n'a pas pu être écrite :\n%s" % e)
+            QMessageBox.warning(self, "Export", _tr("La carte n'a pas pu être écrite :\n%s") % tr_erreur(e))
             return
         QMessageBox.information(self, "Export", _tr("Carte écrite :\n%s") % chemin)
 
@@ -1448,7 +1453,7 @@ class PageCartes(QWidget):
         try:
             chemin = self.rendre_figure(str(self.dossier / nom), scale=2.0)
         except Exception as e:
-            QMessageBox.warning(self, "Figure", "La figure n'a pas pu être refaite :\n%s" % e)
+            QMessageBox.warning(self, "Figure", _tr("La figure n'a pas pu être refaite :\n%s") % tr_erreur(e))
             return
         QMessageBox.information(self, "Figure",
                                 _tr("Figure remplacée :\n%s\n\nElle reste avec la pose.") % chemin)

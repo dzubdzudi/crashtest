@@ -25,6 +25,17 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QBrush, QColor, QFont, QLinearGradient, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QWidget
 
+def _tr(s: str) -> str:
+    """Traduit un texte PEINT, que le traducteur d'interface ne peut pas atteindre.
+
+    Il parcourt les widgets et remplace leur propriété de texte ; un texte dessiné n'est la
+    propriété de personne. Sans cet appel, sa traduction existe dans les tables et n'est jamais
+    appliquée.
+    """
+    from lilian.traduction import tr_texte
+    return tr_texte(s) or s
+
+
 # couleurs d'éléments de la version Android (CPK)
 # Arc-en-ciel N-terminal (bleu) -> C-terminal (rouge), comme les rendus de la PDB, mais en teintes POSÉES :
 # la version précédente montait à 0,72 de saturation et 0,95 de valeur, ce qui donne des couleurs criardes sur
@@ -189,7 +200,10 @@ class CartoonView(QWidget):
         n_res = sum(len(v) for v in self.chains.values())
         helix = sum(1 for c in self.ss for k in self.ss[c] if k == HELIX)
         strand = sum(1 for c in self.ss for k in self.ss[c] if k == STRAND)
-        self.note = ("%d chaîne(s), %d résidus — environ %d%% d'hélice et %d%% de brin (estimation géométrique)"
+        # Traduit ICI, et pas dessiné brut : ce texte est PEINT dans la vue, et un texte peint ne
+        # traverse aucun traducteur — sa traduction pouvait exister sans jamais être appliquée.
+        self.note = (_tr("%d chaîne(s), %d résidus — environ %d%% d'hélice et %d%% de brin "
+                         "(estimation géométrique)")
                      % (len(self.chains), n_res, round(100 * helix / max(1, n_res)),
                         round(100 * strand / max(1, n_res))))
         self._build_ribbon()
@@ -346,7 +360,7 @@ class CartoonView(QWidget):
             f.setPixelSize(12)
             p.setFont(f)
             p.drawText(self.rect(), Qt.AlignCenter,
-                       self.note or "Aucune protéine chargée.\nLance un docking : la cible s'affiche ici.")
+                       self.note or _tr("Aucune protéine chargée.\nLance un docking : la cible s'affiche ici."))
             return
         # ---- ruban : une polyligne par palier de couleur, et non un trait par segment.
         # La protéine est dessinée d'abord, en teintes posées ; le ligand passe ensuite, par-dessus tout, avec
@@ -418,7 +432,7 @@ class CartoonView(QWidget):
         p.drawText(QRectF(6, self.height() - 17, self.width() - 12, 14), Qt.AlignLeft, self.note)
         p.setPen(QColor(120, 128, 142))
         p.drawText(QRectF(6, 3, self.width() - 12, 14), Qt.AlignRight,
-                   "glisser : tourner · molette : zoom")
+                   _tr("glisser : tourner · molette : zoom"))
 
     # ------------------------------------------------------------ souris
     def mousePressEvent(self, e):

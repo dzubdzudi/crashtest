@@ -76,7 +76,7 @@ class PanneauMoteurs(QWidget):
         self.status.setWordWrap(True)
         v.addWidget(self.status)
         if manager.is_bundled():
-            info = QLabel("Tous les moteurs sont <b>inclus dans Lilian</b> (dossier <code>" + str(manager.env_dir()) +
+            info = QLabel(_tr("Tous les moteurs sont <b>inclus dans Lilian</b> (dossier <code>") + str(manager.env_dir()) +
                           "</code>) : <b>rien à télécharger, rien à installer, aucun bouton à cliquer</b>. "
                           "Tout fonctionne hors ligne.")
         else:
@@ -173,7 +173,7 @@ class PanneauMoteurs(QWidget):
         try:
             self.log.appendPlainText(manager.diagnostic())
         except Exception as e:
-            self.log.appendPlainText(_tr("diagnostic impossible : %s") % e)
+            self.log.appendPlainText(_tr("diagnostic impossible : %s") % tr_erreur(e))
         try:
             manquants = [manager.MODULE_DE_CLE[k] for k, _l, _w, _li in COMPONENTS
                          if k in manager.MODULE_DE_CLE and not manager.status().get(k, False)]
@@ -189,7 +189,7 @@ class PanneauMoteurs(QWidget):
                 if any(e == "" for e in essais.values()):
                     self._refresh()
         except Exception as e:
-            self.log.appendPlainText(_tr("vérification par import impossible : %s") % e)
+            self.log.appendPlainText(_tr("vérification par import impossible : %s") % tr_erreur(e))
         self.log.appendPlainText("")
         self.log.verticalScrollBar().setValue(0)
 

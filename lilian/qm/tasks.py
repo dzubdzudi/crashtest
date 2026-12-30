@@ -198,6 +198,41 @@ def xtb_freq(ctx: Ctx, s: xtb.XtbSettings) -> Dict:
     return res
 
 
+def xtb_esp_freq(ctx: Ctx, s: xtb.XtbSettings, n_pot: int = 64) -> Dict:
+    """Optimisation, fréquences ET carte ESP — les trois, parce que les trois ont été demandés.
+
+    POURQUOI CETTE TÂCHE EXISTE. Les mots-clés cochés sont ramenés à UNE tâche de moteur, et la
+    règle qui faisait cette réduction examinait « esp » avant « freq » : cocher optimisation,
+    fréquences et ESP donnait donc `esp_opt`, et les fréquences étaient abandonnées EN SILENCE. On
+    lançait un hessien, on attendait, et il n'y avait pas de spectre — sans le moindre message pour
+    dire qu'on ne l'avait jamais calculé. Un calcul qui ne fait pas ce qu'on lui a demandé doit au
+    minimum le dire ; ici il peut faire mieux, et le faire.
+
+    L'ordre est celui qui coûte le moins : `--ohess` optimise et calcule le hessien en une seule
+    exécution, puis la carte ESP se construit sur la géométrie finale, SANS la réoptimiser — elle
+    l'est déjà, et la refaire serait payer deux fois la même chose.
+    """
+    f = xtb_freq(ctx, s)
+    if f.get("error"):
+        return f
+    ctx2 = Ctx(ctx.elements, f.get("coords", ctx.coords), ctx.bonds, ctx.workdir, ctx.log,
+               ctx.progress, ctx.cancel, ctx.holder)
+    e = xtb_esp(ctx2, s, preopt=False, n_pot=n_pot)
+    if e.get("error"):
+        # La carte a échoué, les fréquences sont bonnes : on rend ce qui a été obtenu, en le disant.
+        f["esp_error"] = e["error"]
+        f.setdefault("notes", []).append(
+            "La carte ESP n'a pas pu être construite ; les fréquences, elles, sont valides : %s"
+            % e["error"])
+        return f
+    # Le résultat porte LES DEUX : l'affichage se règle sur les clés présentes, pas sur un nom de
+    # tâche, si bien qu'un résultat composé remplit l'onglet ESP et l'onglet infrarouge.
+    e.update({k: v for k, v in f.items() if k in ("vibs", "n_imag", "thermo", "zpe", "gibbs")})
+    e["kind"] = "esp"
+    e["aussi"] = "freq"
+    return e
+
+
 def xtb_orbitals(ctx: Ctx, s: xtb.XtbSettings, preopt: bool = True) -> Dict:
     if preopt:
         ctx.progress(-1, "Optimisation préalable…")
@@ -578,7 +613,8 @@ def xtb_scan(ctx: Ctx, s: xtb.XtbSettings, i: int, j: int, d1: float, n_img: int
     if freq:
         nim = []
         for k, fr in enumerate(frames):
-            ctx.progress(k / len(frames), f"Fréquences de l'image {k + 1}/{len(frames)}…")
+            ctx.progress(k / len(frames),
+                         _tr("Fréquences de l'image %d/%d…") % (k + 1, len(frames)))
             sub = ctx.workdir / f"freq_{k:03d}"
             rr = xtb.run(sub, xtb.base_args(s, ctx.elements) + ["--hess"],
                          xtb.to_xyz([a[0] for a in fr], [a[1:] for a in fr]), {}, s.cores, lambda x: None, ctx.cancel, ctx.holder)

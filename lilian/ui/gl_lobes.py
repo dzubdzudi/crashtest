@@ -21,6 +21,11 @@ from typing import List, Optional
 
 import numpy as np
 
+def tr_erreur(e) -> str:
+    """Traduit le texte d'une exception avant de le montrer (voir traduction.py)."""
+    from lilian.traduction import tr_erreur as _f
+    return _f(e)
+
 def _tr(s):
     """Traduit un MODÈLE de message avant que ses valeurs n'y entrent.
 
@@ -219,7 +224,7 @@ def _set(prog, name: str, value):
     try:
         prog.setUniformValue(name.encode("ascii"), value)
     except TypeError as e:
-        raise TypeError("uniforme « %s » refusé (type passé : %s) : %s"
+        raise TypeError(_tr("uniforme « %s » refusé (type passé : %s) : %s")
                         % (name, type(value).__name__, str(e).splitlines()[0]))
 
 
@@ -266,7 +271,7 @@ def report() -> str:
             else:
                 lines.append(_tr("État : contexte créé mais impossible à activer."))
     except Exception as e:
-        lines.append("Diagnostic impossible : %s: %s" % (type(e).__name__, e))
+        lines.append(_tr("Diagnostic impossible : %s: %s") % (type(e).__name__, tr_erreur(e)))
     if LAST_ERROR and len(lines) > 1 and lines[0].startswith("État : rendu par la CARTE"):
         lines.append(_tr("Dernier incident signalé : ") + LAST_ERROR)
     return "\n".join(lines)
@@ -288,9 +293,9 @@ def selftest() -> str:
     try:
         painted = sum(1 for y in range(64) for x in range(64) if img.pixelColor(x, y).alpha() > 0)
     except Exception as e:
-        return "image illisible : %s" % e
+        return _tr("image illisible : %s") % tr_erreur(e)
     if painted < 100:
-        disable("la carte graphique renvoie une image vide (%d pixels peints)" % painted)
+        disable(_tr("la carte graphique renvoie une image vide (%d pixels peints)") % painted)
         return LAST_ERROR
     return ""
 

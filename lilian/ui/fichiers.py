@@ -24,6 +24,11 @@ from typing import Dict, List, Optional, Tuple
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QFileDialog, QHBoxLayout, QHeaderView, QLabel, QMessageBox,
                                QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
+
+def tr_erreur(e) -> str:
+    """Traduit le texte d'une exception avant de le montrer (voir traduction.py)."""
+    from lilian.traduction import tr_erreur as _f
+    return _f(e)
 def _tr(s):
     """Traduit un MODÈLE de texte avant que ses valeurs n'y entrent.
 
@@ -230,13 +235,13 @@ def ecrire_resume(dossier, record: Dict, res: Optional[Dict] = None, projet=None
     res = res if res is not None else (relire.lire_resultat(record, projet)[0] or {})
     p = relire.parametres(record)
     lignes = [
-        "RÉSUMÉ DU CALCUL — Lilian %s" % __version__,
+        _tr("RÉSUMÉ DU CALCUL — Lilian %s") % __version__,
         "=" * 64,
         "",
         "Nom           : %s" % (record.get("title") or "—"),
         "Type          : %s" % (record.get("kind") or "—"),
         "Date          : %s" % (record.get("created") or record.get("date") or "—"),
-        "Dossier       : %s" % d,
+        _tr("Dossier       : %s") % d,
         "",
         "CODE DE REPRODUCTIBILITÉ",
         "-" * 64,
@@ -378,7 +383,7 @@ class PanneauFichiers(QWidget):
         try:
             shutil.copy2(f, dest)
         except Exception as e:
-            QMessageBox.warning(self, "Files", "Le fichier n'a pas pu être copié :\n%s" % e)
+            QMessageBox.warning(self, "Files", _tr("Le fichier n'a pas pu être copié :\n%s") % tr_erreur(e))
 
     def _enregistrer_tout(self):
         if self.dossier is None:
@@ -393,7 +398,7 @@ class PanneauFichiers(QWidget):
                 for f in lister(self.dossier):
                     z.write(f, f.relative_to(self.dossier).as_posix())
         except Exception as e:
-            QMessageBox.warning(self, "Files", "L'archive n'a pas pu être écrite :\n%s" % e)
+            QMessageBox.warning(self, "Files", _tr("L'archive n'a pas pu être écrite :\n%s") % tr_erreur(e))
             return
         QMessageBox.information(self, "Files", _tr("Archive écrite :\n%s") % dest)
 
@@ -433,7 +438,7 @@ def ouvrir_fenetre(parent, dossier, record=None, res=None, titre: str = "Files")
     try:
         panneau.poser(d, record or {}, res)
     except Exception as e:
-        QMessageBox.warning(parent, titre, "Les fichiers n'ont pas pu être listés :\n%s" % e)
+        QMessageBox.warning(parent, titre, _tr("Les fichiers n'ont pas pu être listés :\n%s") % tr_erreur(e))
         return None
     fen.show()
     fen.raise_()

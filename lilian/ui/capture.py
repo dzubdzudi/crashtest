@@ -21,6 +21,11 @@ from PySide6.QtGui import (QColor, QGuiApplication, QImage, QKeySequence, QPaint
                            QShortcut)
 from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox, QWidget
 
+def tr_erreur(e) -> str:
+    """Traduit le texte d'une exception avant de le montrer (voir traduction.py)."""
+    from lilian.traduction import tr_erreur as _f
+    return _f(e)
+
 def _tr(s: str) -> str:
     """Traduit un texte PEINT. Le parcours des widgets ne voit pas `drawText` :
     ce texte n'est le texte d'aucun widget, il est tracé à chaque repeinture."""
@@ -144,7 +149,7 @@ class Captureur(QObject):
         try:
             img = rendre(self.fenetre, rect, ECHELLE_600)
         except Exception as e:
-            QMessageBox.warning(self.fenetre, "Capture", "La capture a échoué :\n%s" % e)
+            QMessageBox.warning(self.fenetre, "Capture", _tr("La capture a échoué :\n%s") % tr_erreur(e))
             return
         QGuiApplication.clipboard().setImage(img)
         dest, _f = QFileDialog.getSaveFileName(self.fenetre, "Capture 600 dpi", "capture.png",
@@ -154,13 +159,13 @@ class Captureur(QObject):
                 dest += ".png"
             img.save(dest)
             self.fenetre.statusBar().showMessage(
-                "Capture écrite (%d × %d, 600 dpi) et copiée : %s" % (img.width(), img.height(),
+                _tr("Capture écrite (%d × %d, 600 dpi) et copiée : %s") % (img.width(), img.height(),
                                                                       dest), 8000) \
                 if hasattr(self.fenetre, "statusBar") else None
         else:
             if hasattr(self.fenetre, "statusBar"):
                 self.fenetre.statusBar().showMessage(
-                    "Capture copiée dans le presse-papiers (%d × %d, 600 dpi)."
+                    _tr("Capture copiée dans le presse-papiers (%d × %d, 600 dpi).")
                     % (img.width(), img.height()), 8000)
 
 

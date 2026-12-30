@@ -51,10 +51,11 @@ def read_csv(path, limit: int = 0, skip_invalid: bool = True, deduplicate: bool 
     """Lit le CSV. Exige « ID » puis « SMILES » ; signale clairement un en-tête inattendu."""
     path = Path(path)
     if not path.exists():
-        raise FileNotFoundError(f"fichier introuvable : {path}")
+        raise FileNotFoundError(_tr("fichier introuvable : %s") % path)
     sep, cols = sniff_csv(path)
     if len(cols) < 2:
-        raise ValueError(f"il faut au moins deux colonnes (ID puis SMILES) ; en-tête lu : {cols}")
+        raise ValueError(_tr("il faut au moins deux colonnes (ID puis SMILES) ; en-tête lu : %s")
+                         % (cols,))
     if cols[0].upper() != "ID" or cols[1].upper() not in ("SMILES", "SMILE"):
         raise ValueError(_tr("la première colonne doit s'appeler « ID » et la deuxième "
                              "« SMILES » ; ici : « %s » et « %s »") % (cols[0], cols[1]))
@@ -80,7 +81,7 @@ def read_csv(path, limit: int = 0, skip_invalid: bool = True, deduplicate: bool 
                 stats["illisibles"] += 1
                 row["_out"] = "SMILES illisible"
                 if not skip_invalid:
-                    raise ValueError(f"SMILES illisible pour {ident} : {smi}")
+                    raise ValueError(_tr("SMILES illisible pour %s : %s") % (ident, smi))
                 rows.append(row)
                 continue
             can = Chem.MolToSmiles(m)
@@ -211,7 +212,7 @@ def run_substructure(row: Row, block: Dict) -> Tuple[Dict, Optional[str]]:
         return {}, None
     q = Chem.MolFromSmarts(smarts)
     if q is None:
-        raise ValueError(f"SMARTS illisible : {smarts}")
+        raise ValueError(_tr("SMARTS illisible : %s") % smarts)
     m = Chem.MolFromSmiles(str(row.get("canonical") or row["SMILES"]))
     if m is None:
         raise ValueError("SMILES illisible")
@@ -300,8 +301,8 @@ def run_xtb(row: Row, block: Dict, workdir: Path, log: Log, cancel: Cancel) -> T
         if d.shape != coords.shape:
             break
         coords = coords + 0.35 * d
-        log(f"{row['ID']} : {n_imag} fréquence(s) imaginaire(s) à l'essai {attempts}, "
-            f"on suit le mode {v.freq:.0f} cm⁻¹")
+        log(_tr("%s : %d fréquence(s) imaginaire(s) à l'essai %d, on suit le mode %.0f cm⁻¹")
+            % (row["ID"], n_imag, attempts, v.freq))
     if best.get("n_imag", 0) > 0 and p.get("drop_imaginary"):
         return best, _tr("fréquence imaginaire persistante après %d essai(s)") % attempts
     return best, None
@@ -560,7 +561,8 @@ def run_block(rows: List[Row], block: Dict, workdir: Path, log: Log, progress: P
                 r["_out"] = _tr("classement : hors des %s meilleures sur %s") % (keep, col)
                 stats["ecartees"] += 1
         stats["sans_valeur"] = len(todo) - len(vals)
-        log(f"classement sur « {col} » : {len(vals)} molécule(s) notées, {stats['ecartees']} écartée(s)")
+        log(_tr("classement sur « %s » : %d molécule(s) notées, %d écartée(s)")
+            % (col, len(vals), stats["ecartees"]))
         stats["sorties"] = len(alive(rows))
         return stats
 
@@ -635,7 +637,7 @@ def run_block(rows: List[Row], block: Dict, workdir: Path, log: Log, progress: P
                 row.update({k: v for k, v in vals.items() if v is not None})
                 reason = reason or _apply_filters(row, block, d.label)
             else:
-                raise ValueError(f"bloc non exécutable : {block['kind']}")
+                raise ValueError(_tr("bloc non exécutable : %s") % block["kind"])
             if reason:
                 row["_out"] = reason
                 stats["ecartees"] += 1

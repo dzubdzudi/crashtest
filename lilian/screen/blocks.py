@@ -131,7 +131,7 @@ def _sa_score(smiles: str) -> Dict[str, float]:
             sys.path.append(path)
         import sascorer
     except Exception as e:
-        raise RuntimeError(f"score d'accessibilité synthétique indisponible : {e}")
+        raise RuntimeError(_tr("score d'accessibilité synthétique indisponible : %s") % e)
     m = Chem.MolFromSmiles(smiles)
     if m is None:
         raise ValueError("SMILES illisible")

@@ -165,30 +165,24 @@ MOTEURS = {
         'saddle point reached in %d steps and %d gradients',
     'chemin de %d images':
         'path of %d images',
-    'ESP GFN2 : de %.1f à %.1f kcal/mol sur la grille':
-        'GFN2 ESP: from %.1f to %.1f kcal/mol over the grid',
+    'ESP GFN2 : de %.1f à %.1f kcal/mol sur la grille': "GFN2 ESP: from %.1f to %.1f kcal/mol over the grid",
     "Rappel : GFN2 est semi-empirique. La carte situe correctement les régions riches et pauvres en électrons ; ses valeurs absolues ne valent pas celles d'une DFT.":
         'Reminder: GFN2 is semi-empirical. The map places the electron-rich and electron-poor regions correctly; its absolute values do not match those of a DFT calculation.',
     "Rappel : un col GFN2 donne la TOPOLOGIE du chemin — quel col relie quels minima — pas une barrière de référence. Refais le point en DFT avant d'annoncer une énergie d'activation.":
         'Reminder: a GFN2 saddle point gives the TOPOLOGY of the path - which saddle links which minima - not a reference barrier. Redo the point in DFT before quoting an activation energy.',
     "Rappel : la bande donne un col APPROCHÉ. Passe-le en OptTS pour le resserrer, puis en fréquences pour vérifier qu'il n'a qu'une seule fréquence imaginaire.":
         'Reminder: the band gives an APPROXIMATE saddle point. Refine it with OptTS, then run frequencies to check that it has exactly one imaginary frequency.',
-    "départ demandé %.3f Å ; la molécule est à %.3f Å : elle est d'abord amenée au départ":
-        'requested start %.3f A; the molecule is at %.3f A: it is first brought to the start',
-    'optimisation initiale terminée ; distance %.3f Å (imposée : %.3f Å)':
-        'initial optimisation done; distance %.3f A (constrained to %.3f A)',
+    "départ demandé %.3f Å ; la molécule est à %.3f Å : elle est d'abord amenée au départ": "start requested at %.3f Å; the molecule is at %.3f Å: it is first brought to the start",
+    'optimisation initiale terminée ; distance %.3f Å (imposée : %.3f Å)': "initial optimisation finished; distance %.3f Å (imposed: %.3f Å)",
     'optimisation initiale sans résultat exploitable : scan lancé sur la géométrie telle quelle':
         'initial optimisation gave nothing usable: the scan starts from the geometry as it is',
-    "départ demandé %.3f Å ; la molécule est à %.3f Å : la première image l'y amène":
-        'requested start %.3f A; the molecule is at %.3f A: the first image brings it there',
-    "recherche d'état de transition : %d atomes, hessienne « %s », au plus %d pas":
-        'transition-state search: %d atoms, Hessian « %s », at most %d steps',
+    "départ demandé %.3f Å ; la molécule est à %.3f Å : la première image l'y amène": "start requested at %.3f Å; the molecule is at %.3f Å: the first frame brings it there",
+    "recherche d'état de transition : %d atomes, hessienne « %s », au plus %d pas": "transition-state search: %d atoms, “%s” Hessian, at most %d steps",
     "la hessienne de départ coûte %d gradients ; c'est ce que GFN2 rend abordable":
         'the initial Hessian costs %d gradients; that is what GFN2 makes affordable',
     'IRC %s : la hessienne de départ coûte %d gradients':
         'IRC %s: the initial Hessian costs %d gradients',
-    'NEB : %d images, %d cycles au plus — chaque cycle coûte %d gradients':
-        'NEB: %d images, at most %d cycles - each cycle costs %d gradients',
+    'NEB : %d images, %d cycles au plus — chaque cycle coûte %d gradients': "NEB: %d images, at most %d cycles — each cycle costs %d gradients",
 
     'SCF non convergée : reprise avec %s':
         'SCF did not converge: retrying with %s',

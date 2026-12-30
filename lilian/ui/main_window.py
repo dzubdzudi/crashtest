@@ -27,6 +27,11 @@ from lilian.ui.repro_dialog import ReproDialog
 from lilian.ui.view2d import View2D
 from lilian.ui.view3d import View3D
 
+def tr_erreur(e) -> str:
+    """Traduit le texte d'une exception avant de le montrer (voir traduction.py)."""
+    from lilian.traduction import tr_erreur as _f
+    return _f(e)
+
 def _tr(s: str) -> str:
     """Traduit une chaîne de FORMAT avant que `%` ne la remplisse : le texte
     rempli est différent à chaque appel et ne peut pas figurer au dictionnaire."""
@@ -210,7 +215,7 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(
                 self, "Rouvrir le résultat",
                 _tr("Ce calcul n'a pas pu être rouvert : %s\n\nSes fichiers sont intacts dans "
-                    "%s — rien n'est perdu.") % (e, record.get("folder", "")))
+                    "%s — rien n'est perdu.") % (tr_erreur(e), record.get("folder", "")))
             return
         if why:
             # Le titre passe par le mécanisme d'enrobage ; le corps, lui, est formaté ici, donc
@@ -228,7 +233,7 @@ class MainWindow(QMainWindow):
         n = fen.gallery.charger_dossier(record.get("folder") or "")
         if n:
             fen.tabs.setCurrentIndex(5)
-            fen.lbl_state.setText("Campagne rouverte : %d pose(s) relues sur le disque." % n)
+            fen.lbl_state.setText(_tr("Campagne rouverte : %d pose(s) relues sur le disque.") % n)
         else:
             QMessageBox.information(
                 self, "Rouvrir le résultat",
@@ -710,7 +715,7 @@ class MainWindow(QMainWindow):
             return False
         self.dirty = False
         self._update_title()
-        self.statusBar().showMessage("Projet enregistré : %s" % self.project.path, 6000)
+        self.statusBar().showMessage(_tr("Projet enregistré : %s" )% self.project.path, 6000)
         return True
 
     def save_project_as(self) -> bool:
@@ -737,7 +742,7 @@ class MainWindow(QMainWindow):
             self.scratch = False
             self.dirty = False
             self._update_title()
-            self.statusBar().showMessage("Projet enregistré : %s" % f, 6000)
+            self.statusBar().showMessage(_tr("Projet enregistré : %s" )% f, 6000)
             return True
         except Exception as e:
             QMessageBox.warning(self, APP_NAME, f"Enregistrement impossible : {e}")
@@ -796,8 +801,8 @@ class MainWindow(QMainWindow):
             try:
                 f = Path(base) / "calculs-non-references.txt"
                 with f.open("a", encoding="utf-8") as fh:
-                    fh.write("# %s — projet quitté sans enregistrer ; ces dossiers restent sur le "
-                             "disque\n" % datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
+                    fh.write(_tr("# %s — projet quitté sans enregistrer ; ces dossiers restent sur le "
+                             "disque\n") % datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
                     for r in restes:
                         fh.write("%s\n" % r)
                 return
@@ -851,7 +856,7 @@ class MainWindow(QMainWindow):
                     mol_id = d.get("current_mol")
                 except Exception as e:
                     self.statusBar().showMessage(
-                        _tr("Le dessin enregistré n'a pas pu être relu : %s") % e, 8000)
+                        _tr("Le dessin enregistré n'a pas pu être relu : %s") % tr_erreur(e), 8000)
                     mol, mol_id, images = Molecule(), None, []
             else:
                 try:
@@ -1101,7 +1106,8 @@ class MainWindow(QMainWindow):
             except Exception:
                 pass
         self._save_session_state()
-        self.view3d.say(f"{p.name} ouvert dans la session « {self._session_name(self.session_id)} ».", 6000)
+        self.view3d.say(_tr("%s ouvert dans la session « %s ».")
+                        % (p.name, self._session_name(self.session_id)), 6000)
 
     def import_molecule(self):
         if not self.project:

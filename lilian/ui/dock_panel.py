@@ -21,6 +21,11 @@ from lilian.ui import panes
 from lilian.ui.cartoon import CartoonView
 from lilian.ui.interactions_view import InteractionsView
 
+def tr_erreur(e) -> str:
+    """Traduit le texte d'une exception avant de le montrer (voir traduction.py)."""
+    from lilian.traduction import tr_erreur as _f
+    return _f(e)
+
 def _tr_journal(s) -> str:
     """Traduit une LIGNE DE JOURNAL avant de l'afficher.
 
@@ -567,7 +572,7 @@ class DockPanel(QWidget):
         try:
             n = write_complex_pdb(t["receptor"], t["poses_sdf"], row["i"], out)
         except Exception as e:
-            QMessageBox.warning(self, "Enregistrer", "Écriture impossible : %s" % str(e)[:200])
+            QMessageBox.warning(self, "Enregistrer", _tr("Écriture impossible : %s" )% tr_erreur(str(e))[:200])
             return
         self.lbl.setText(_tr("Complexe écrit : %s (%d atomes de ligand).") % (Path(out).name, n))
 
@@ -575,7 +580,13 @@ class DockPanel(QWidget):
         """Charge la cible dans la vue en ruban et y place la pose choisie."""
         try:
             if getattr(self, "_cartoon_pdb", None) != t.get("receptor"):
-                if self.cartoon.load_pdb(t["receptor"]):
+                # UN RÉCEPTEUR INTROUVABLE DOIT SE DIRE. Rouvrir une campagne dont les fichiers
+                # ont été déplacés donnait une vue en ruban vide et aucune interaction, pendant
+                # que le tableau des poses, lui, s'affichait complet : tout avait l'air en ordre.
+                if not Path(str(t.get("receptor") or "")).exists():
+                    self.log.appendPlainText(
+                        _tr("protéine introuvable : %s") % (t.get("receptor") or "—"))
+                elif self.cartoon.load_pdb(t["receptor"]):
                     self._cartoon_pdb = t.get("receptor")
             if t.get("poses_sdf") and index is not None:
                 from rdkit import Chem
@@ -588,7 +599,7 @@ class DockPanel(QWidget):
                     bonds = [(b.GetBeginAtomIdx(), b.GetEndAtomIdx()) for b in mol.GetBonds()]
                     self.cartoon.set_ligand(xyz, els, bonds)
         except Exception as e:
-            self.log.appendPlainText("vue en ruban : %s" % e)
+            self.log.appendPlainText(_tr("vue en ruban : %s") % tr_erreur(e))
 
     def _save_csv(self):
         """Tableau des poses en CSV : scores, RMSD, contacts métal, résumé des interactions."""
@@ -643,15 +654,15 @@ class DockPanel(QWidget):
                 for j in range(i + 1, n):
                     M[i, j] = M[j, i] = float(np.sqrt(((P[i] - P[j]) ** 2).sum(axis=1).mean()))
         except Exception as e:
-            self.lbl.setText("RMSD impossible : " + str(e)[:140])
+            self.lbl.setText(_tr("RMSD impossible : ") + tr_erreur(str(e))[:140])
             return
         dlg = QDialog(self)
         dlg.setWindowTitle("RMSD entre poses (Å, atomes lourds)")
         dlg.resize(90 + 70 * n, 150 + 26 * n)
         v = QVBoxLayout(dlg)
         groups = int((M[0, 1:] > 2.0).sum()) if n > 1 else 0
-        v.addWidget(QLabel("Un RMSD inférieur à <b>2 Å</b> par rapport à la meilleure pose signifie le même mode de "
-                           "liaison. Ici, %d pose(s) sur %d s'en écartent : %s"
+        v.addWidget(QLabel(_tr("Un RMSD inférieur à <b>2 Å</b> par rapport à la meilleure pose signifie le même mode de "
+                           "liaison. Ici, %d pose(s) sur %d s'en écartent : %s")
                            % (groups, n - 1,
                               "le moteur hésite entre plusieurs modes." if groups else
                               "toutes les poses décrivent le même mode de liaison.")))
@@ -683,7 +694,7 @@ class DockPanel(QWidget):
         try:
             box.setPlainText(methods.generate(recs))
         except Exception as e:
-            box.setPlainText(_tr("Paragraphe indisponible : %s") % e)
+            box.setPlainText(_tr("Paragraphe indisponible : %s") % tr_erreur(e))
         box.setReadOnly(True)
         v.addWidget(box, 1)
         b = QPushButton("Copier")
@@ -821,8 +832,8 @@ class DockPanel(QWidget):
                 self.log.appendPlainText(_tr("  géométrie 3D par %s%s")
                                          % (how, "" if en is None else " (MMFF %.1f kcal/mol)" % en))
             except Exception as e:
-                QMessageBox.warning(self, "Dock", "La molécule est encore plate et la géométrie 3D a échoué "
-                                                  "(%s). Relaxe-la dans l'éditeur avant de docker." % e)
+                QMessageBox.warning(self, "Dock", _tr("La molécule est encore plate et la géométrie 3D a échoué "
+                                                  "(%s). Relaxe-la dans l'éditeur avant de docker." )% tr_erreur(e))
                 return None
         p = workdir / "ligand_input.sdf"
         rb.save_sdf(m, p)
@@ -874,7 +885,7 @@ class DockPanel(QWidget):
         xh = repro.xyz_hash([a.el for a in m.atoms], m.coords()) if (m.atoms and self.mode.currentData() != "redock") else ""
         self._job_cache = {"job": job, "code": self.code(job, xh), "workdir": workdir, "xyz": xh}
         self.log.clear()
-        self.log.appendPlainText("Code de calcul : " + self._job_cache["code"] + "\n")
+        self.log.appendPlainText(_tr("Code de calcul : ") + self._job_cache["code"] + "\n")
         self.table.setRowCount(0)
         self.b_run.setEnabled(False); self.b_stop.setEnabled(True); self.bar.show()
         self.lbl.setText("Docking en cours… (la graine est notée dans le code ci-dessus)")
@@ -904,7 +915,7 @@ class DockPanel(QWidget):
         """
         try:
             opts = dict(self.options())
-            xyz = "(empreinte ajoutée au lancement)"
+            xyz = _tr("(empreinte ajoutée au lancement)")
             res = self.result or {}
             done = [x for x in res.get("targets", []) if x.get("ok")]
             if done:
@@ -952,7 +963,7 @@ class DockPanel(QWidget):
                 self.lbl.setText(_tr("Modèle 3D enregistré : %s (%d triangles). Il s'ouvre directement dans "
                                  "PowerPoint, Word ou l'explorateur Windows.") % (Path(out).name, n))
         except Exception as e:
-            QMessageBox.warning(self, "Enregistrer", "Écriture impossible : %s" % str(e)[:200])
+            QMessageBox.warning(self, "Enregistrer", _tr("Écriture impossible : %s" )% tr_erreur(str(e))[:200])
 
     def _show_superposition(self):
         """Pose calculée et ligand co-cristallisé, superposés, avec la légende À CÔTÉ de l'image."""
@@ -979,10 +990,10 @@ class DockPanel(QWidget):
         v.addWidget(view, 1)
         p = row.get("p", {})
         leg = QLabel(
-            "<span style='color:#5DADE2'>■</span> <b>ligand co-cristallisé</b> (pose expérimentale)   "
+            _tr("<span style='color:#5DADE2'>■</span> <b>ligand co-cristallisé</b> (pose expérimentale)   "
             "&nbsp;&nbsp; <span style='color:#EC7063'>■</span> <b>pose calculée</b> n° %s<br>"
             "Écart quadratique : <b>%s</b> sur les atomes lourds, <b>%s</b> hydrogènes compris. "
-            "Glisser avec la souris pour tourner." %
+            "Glisser avec la souris pour tourner.") %
             (row.get("pose"),
              ("%.2f Å" % p["rmsd_heavy"]) if p.get("rmsd_heavy") is not None else "—",
              ("%.2f Å" % p["rmsd_h"]) if p.get("rmsd_h") is not None else "—"))
@@ -1129,7 +1140,7 @@ class DockPanel(QWidget):
             # depuis une réouverture elle vaudrait zéro seconde.
             self.t0 = _t.time() - float(res.get("elapsed_s") or 0.0)
             self.log.clear()
-            self.log.appendPlainText("Résultat rouvert depuis %s" % self._last_dir)
+            self.log.appendPlainText(_tr("Résultat rouvert depuis %s" )% self._last_dir)
 
         return relire.rejouer(self, record, avant)
 
@@ -1198,6 +1209,17 @@ class DockPanel(QWidget):
                 it = QTableWidgetItem(tx)
                 if c == 5 and p.get("rmsd_heavy") is not None:
                     it.setForeground(Qt.darkGreen if p["rmsd_heavy"] < 2.0 else Qt.red)
+                if c == 6:
+                    # UN TIRET MUET NE DIT PAS POURQUOI. L'écart avec hydrogènes manque le plus
+                    # souvent parce que le ligand du cristal n'en porte pas — la diffraction ne les
+                    # voit pas —, et parfois parce que les deux molécules ne sont pas protonées de
+                    # la même façon. Ce ne sont pas du tout les mêmes nouvelles, et le lecteur ne
+                    # pouvait pas les distinguer.
+                    note = p.get("rmsd_h_note") or ""
+                    if note:
+                        it.setToolTip(_tr(note))
+                        if p.get("rmsd_h") is None:
+                            it.setText("—  ⓘ")
                 self.table.setItem(r, c, it)
         has_ref = any(p.get("rmsd_heavy") is not None for r in self.rows for p in [r.get("p", {})])
         for c in (5, 6):
@@ -1273,7 +1295,7 @@ class DockPanel(QWidget):
             # résultats vivent dans la vue en ruban de ce panneau, et la case qui permettait de forcer
             # l'affichage dans l'éditeur a été retirée — elle ne produisait rien de visible.
         except Exception as e:
-            self.lbl.setText("Affichage impossible : " + str(e)[:160])
+            self.lbl.setText(_tr("Affichage impossible : ") + tr_erreur(str(e))[:160])
         self._analyse_interactions(t, row)
 
     def _analyse_interactions(self, t: Dict, row: Dict):
@@ -1283,12 +1305,13 @@ class DockPanel(QWidget):
         try:
             from lilian.dock import interactions as I
             res = I.analyse(t["receptor"], t["poses_sdf"], row["i"] or 0)
-            self.inter.set_result(res, f"{t['target']} — pose {row['pose']} (score {row.get('score', '?')})")
+            self.inter.set_result(res, _tr("%s — pose %s (score %s)")
+                                  % (t["target"], row["pose"], row.get("score", "?")))
             self._interactions = res
             r = self.table.selectionModel().selectedRows()[0].row()
             self.table.setItem(r, 8, QTableWidgetItem(I.summary(res)))
         except Exception as e:
-            self.inter.head.setText("Analyse des interactions impossible : " + str(e)[:300])
+            self.inter.head.setText(_tr("Analyse des interactions impossible : ") + tr_erreur(str(e))[:300])
 
     def _save_diagram(self):
         """Diagramme des interactions en image : la vue 3D s'enregistre déjà depuis l'éditeur."""

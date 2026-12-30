@@ -25,6 +25,11 @@ from lilian.ui.pes_views import Pes2D, Pes3D, HARTREE_KJ
 from lilian.ui.scan_dialog import ScanDialog
 from lilian.repro import code as repro
 
+def tr_erreur(e) -> str:
+    """Traduit le texte d'une exception avant de le montrer (voir traduction.py)."""
+    from lilian.traduction import tr_erreur as _f
+    return _f(e)
+
 def _sans_grilles(res: Dict) -> Dict:
     """Le résultat, prêt à être écrit en JSON.
 
@@ -956,7 +961,7 @@ class ScanWidget(QWidget):
         txt = "%.3f Å   •   %+.1f kJ/mol" % (self.d[k], self.e[k])
         im = self.n_imag[k] if k < len(self.n_imag) else None
         if im:
-            txt += "   •   %d fréq. imaginaire%s" % (im, "s" if im > 1 else "")
+            txt += _tr("   •   %d fréq. imaginaire%s") % (im, "s" if im > 1 else "")
         p.setFont(QFont(self.font().family(), 9, QFont.Bold))
         tw = p.fontMetrics().horizontalAdvance(txt) + 14
         bx = min(max(x - tw / 2, 2.0), w - tw - 2.0)
@@ -1090,23 +1095,51 @@ class BoutonEtroit(QPushButton):
         super().resizeEvent(e)
         self._ajuster()
 
+    def _libelle(self):
+        """Le libellé complet, TRADUIT, d'où part le raccourcissement.
+
+        POURQUOI TRADUIRE ICI PLUTÔT QUE DE LAISSER FAIRE LE TRADUCTEUR D'INTERFACE. Celui-ci
+        parcourt les widgets et remplace leur texte en le cherchant dans les tables. Or ce
+        bouton-ci ne porte pas son libellé : il porte sa VERSION RACCOURCIE — « Affiner autour du
+        m… » — qui ne figure évidemment dans aucune table. La recherche échouait donc, et le
+        bouton restait en français dans une interface anglaise alors que sa traduction existait,
+        écrite et vérifiée, à quelques lignes de là.
+
+        C'est une famille de fuite à elle seule : tout widget qui TRANSFORME son texte avant de
+        l'afficher se rend introuvable. Celui-ci traduit donc lui-même, avant de raccourcir, et ne
+        dépend plus du moment où le traducteur passe.
+        """
+        from lilian.traduction import tr_texte
+        return tr_texte(self._plein) or self._plein
+
+    def _aide_traduite(self):
+        from lilian.traduction import tr_texte
+        return (tr_texte(self._aide) or self._aide) if self._aide else ""
+
     def _ajuster(self):
         dispo = self.width() - 16
         if dispo <= 0 or not self._plein:
             return
+        plein, aide = self._libelle(), self._aide_traduite()
         fm = self.fontMetrics()
-        if fm.horizontalAdvance(self._plein) <= dispo:
-            if super().text() != self._plein:
-                super().setText(self._plein)
+        if fm.horizontalAdvance(plein) <= dispo:
+            if super().text() != plein:
+                super().setText(plein)
             # Le libellé tient : l'infobulle reprend celle qu'on lui a donnée, rien de plus.
-            super().setToolTip(self._aide)
+            super().setToolTip(aide)
             return
-        court = fm.elidedText(self._plein, Qt.ElideRight, dispo)
+        court = fm.elidedText(plein, Qt.ElideRight, dispo)
         if super().text() != court:
             super().setText(court)
         # RACCOURCI À L'ÉCRAN, JAMAIS PERDU : le libellé entier passe dans l'infobulle.
-        super().setToolTip((self._plein + ("\n" + self._aide if self._aide else ""))
-                           if self._aide != self._plein else self._plein)
+        super().setToolTip((plein + ("\n" + aide if aide else "")) if aide != plein else plein)
+
+    def changeEvent(self, e):                      # noqa: N802 (API Qt)
+        """Un changement de langue refait le libellé, sans quoi il resterait figé."""
+        from PySide6.QtCore import QEvent
+        super().changeEvent(e)
+        if e.type() in (QEvent.LanguageChange, QEvent.Polish):
+            self._ajuster()
 
 
 class ExtrasDialog(QDialog):
@@ -2064,7 +2097,7 @@ class CalcPanel(QWidget):
             # « Ã¥ngstrÃ¶m », et le fichier a l'air abîmé alors qu'il est juste.
             Path(dest).write_text(self.scan_plot.vers_csv(), encoding="utf-8-sig")
         except Exception as e:
-            QMessageBox.warning(self, "Scan", "Le fichier n'a pas pu être écrit :\n%s" % e)
+            QMessageBox.warning(self, "Scan", _tr("Le fichier n'a pas pu être écrit :\n%s") % tr_erreur(e))
             return
         self.logbox.appendPlainText(_tr("Valeurs du scan écrites : %s") % dest)
 
@@ -2094,7 +2127,7 @@ class CalcPanel(QWidget):
             from lilian.chem import rdkit_bridge as _rb
             m = _rb.read_molecule(Path(chemin))
         except Exception as e:
-            QMessageBox.warning(self, "NEB", _tr("Le produit n'a pas pu être lu :\n%s") % e)
+            QMessageBox.warning(self, "NEB", _tr("Le produit n'a pas pu être lu :\n%s") % tr_erreur(e))
             return None
         if len(m.atoms) != int(n_atomes):
             # Une bande relie DEUX ÉTATS DU MÊME SYSTÈME : un produit qui n'a pas les mêmes atomes
@@ -2129,7 +2162,7 @@ class CalcPanel(QWidget):
         try:
             Path(dest).write_text(self._texte_trajectoire(els, frames), encoding="utf-8")
         except Exception as e:
-            QMessageBox.warning(self, "Scan", _tr("Le fichier n'a pas pu être écrit :\n%s") % e)
+            QMessageBox.warning(self, "Scan", _tr("Le fichier n'a pas pu être écrit :\n%s") % tr_erreur(e))
             return
         self.logbox.appendPlainText(_tr("Trajectoire du scan écrite : %s (%d images)")
                                     % (dest, len(frames)))
@@ -2193,7 +2226,7 @@ class CalcPanel(QWidget):
             self._append_log(_tr(
                 "Ce résultat est bien là, mais une partie n'a pas pu être affichée : %s\n"
                 "Les fichiers du calcul sont intacts dans %s — rien n'est perdu.")
-                % (e, res.get("dir", "")))
+                % (tr_erreur(e), res.get("dir", "")))
             self._append_log(traceback.format_exc())
         # Le modèle se traduit AVANT que le chemin n'y entre : soudé à sa valeur, il ne
         # correspondait plus à rien et la ligne restait française.
@@ -2247,7 +2280,7 @@ class CalcPanel(QWidget):
                     try:
                         rho, pot = np.load(a), np.load(b)
                     except Exception as e:
-                        self.log(_tr("Carte ESP : grilles illisibles (%s)") % e)
+                        self.log(_tr("Carte ESP : grilles illisibles (%s)") % tr_erreur(e))
                         break
                     g["grids"] = {"rho": rho, "pot": pot}
                     return g, rho, pot
@@ -2367,8 +2400,8 @@ class CalcPanel(QWidget):
         ea = g.get("ea")
         extra = ""
         if ip is not None and ea is not None:
-            extra = ("<br>Potentiel d'ionisation %.2f eV, affinité électronique %.2f eV (différences "
-                     "d'énergie entre états, pas le théorème de Koopmans)." % (ip * 27.2114, ea * 27.2114))
+            extra = (_tr("<br>Potentiel d'ionisation %.2f eV, affinité électronique %.2f eV (différences "
+                     "d'énergie entre états, pas le théorème de Koopmans).") % (ip * 27.2114, ea * 27.2114))
         self.fk_info.setText(_tr("Lobes de <b>%s</b> à l'isovaleur %.4f — %d maillage(s), %d triangles.%s")
                              % (self.fk_which.currentText().split("—")[0].strip(), self.fk_iso.value(),
                                 len(meshes), sum(len(m["tris"]) for m in meshes), extra))
@@ -2408,7 +2441,7 @@ class CalcPanel(QWidget):
         try:
             self._qtaim = qtaim.find(md, bonds, rings, log=self.logbox.appendPlainText)
         except Exception as e:
-            self.qtaim_info.setText(_tr("<span style='color:#FF8A80'>Échec : %s</span>") % e)
+            self.qtaim_info.setText(_tr("<span style='color:#FF8A80'>Échec : %s</span>") % tr_erreur(e))
             self.b_qtaim.setEnabled(True)
             return
         self.b_qtaim.setEnabled(True)
@@ -2432,8 +2465,8 @@ class CalcPanel(QWidget):
                 self.cp_table.setItem(row, col, QTableWidgetItem(v))
         self.cp_table.resizeColumnsToContents()
         k = r.get("counts", {})
-        msg = ("<b>%d noyaux, %d liaisons, %d cycles, %d cages.</b> Relation de Poincaré–Hopf : "
-               "%d − %d + %d − %d = <b>%d</b> %s"
+        msg = (_tr("<b>%d noyaux, %d liaisons, %d cycles, %d cages.</b> Relation de Poincaré–Hopf : "
+               "%d − %d + %d − %d = <b>%d</b> %s")
                % (k.get("ncp", 0), k.get("bcp", 0), k.get("rcp", 0), k.get("ccp", 0),
                   k.get("ncp", 0), k.get("bcp", 0), k.get("rcp", 0), k.get("ccp", 0),
                   r.get("poincare", 0),
@@ -2515,7 +2548,7 @@ class CalcPanel(QWidget):
                                 fr(c.ellipticity) if c.ellipticity is not None else "",
                                 fr(c.eig[0]), fr(c.eig[1]), fr(c.eig[2]), qtaim.character(c)])
         except Exception as e:
-            QMessageBox.warning(self, "QTAIM", "Écriture impossible : %s" % e)
+            QMessageBox.warning(self, "QTAIM", _tr("Écriture impossible : %s") % tr_erreur(e))
             return
         QMessageBox.information(self, "QTAIM", _tr("%d points critiques écrits dans :\n%s")
                                 % (len(self._qtaim["cps"]), path))
@@ -2820,7 +2853,7 @@ class CalcPanel(QWidget):
             if eng == "pyscf" and pyscfrun.level_slug(payload) == p["level"]:
                 idx = i
         if idx is None:
-            raise ValueError(f"Niveau « {p['level']} » inconnu pour {p['engine']}")
+            raise ValueError(_tr("Niveau « %s » inconnu pour %s") % (p["level"], p["engine"]))
         self.level = idx
         # La configuration visible doit refléter le code appliqué, sinon l'écran annonce un niveau et le
         # calcul en lance un autre.
@@ -2932,6 +2965,9 @@ class CalcPanel(QWidget):
                 "esp": lambda c: tasks.xtb_esp(c, s, pre,
                                                n_pot=int(getattr(self, "esp_grid", None).value()
                                                          if hasattr(self, "esp_grid") else 64)),
+                "esp_optfreq": lambda c: tasks.xtb_esp_freq(
+                    c, s, n_pot=int(getattr(self, "esp_grid", None).value()
+                                    if hasattr(self, "esp_grid") else 64)),
                 "esp_opt": lambda c: tasks.xtb_esp(c, s, True,
                                                    n_pot=int(getattr(self, "esp_grid", None).value()
                                                              if hasattr(self, "esp_grid") else 64)),
@@ -3551,7 +3587,7 @@ class CalcPanel(QWidget):
             n1 = int(self.scan_legs[0]["n"].value())
             n2 = int(self.scan_legs[1]["n"].value())
             mode_ = getattr(self, "scan_mode", "grid")
-            tail = ("<br>%s : <b>%d</b> images au total. Règle les distances ci-dessous, puis lance."
+            tail = (_tr("<br>%s : <b>%d</b> images au total. Règle les distances ci-dessous, puis lance.")
                     % ("Grille" if mode_ == "grid" else "Deux étapes",
                        n1 * n2 if mode_ == "grid" else n1 + n2))
         self.scan_info.setText(" &nbsp;·&nbsp; ".join(parts) + tail)
@@ -3578,6 +3614,15 @@ class CalcPanel(QWidget):
             return
         self._scan_picking = False
         self._scan_timer.stop()
+        # LA RÈGLE REDEVIENT LIBRE UNE FOIS LES ATOMES DU SCAN CHOISIS.
+        #
+        # Le choix d'un scan à deux couples laissait la série ROUGE active : tout ce qu'on mesurait
+        # ensuite — pendant l'animation du résultat, par exemple, pour suivre une AUTRE distance
+        # que celle qu'on balaye — partait dans cette série-là. On remet la série bleue, qui est
+        # celle d'une mesure ordinaire.
+        vue = self.get_view()
+        if hasattr(vue, "measure_slot"):
+            vue.measure_slot = 0
         i, j = ids
         d1, n_img, freq = self.scan_d.value(), self.scan_n.value(), self.scan_freq.isChecked()
         # Le champ « De » du premier couple est le départ demandé : il part au moteur, qui amène la
@@ -3941,7 +3986,7 @@ class CalcPanel(QWidget):
             neg = sorted(v.freq for v in self.vibs if v.freq < xtb.IMAG_LIMIT)
             lines.append(_tr("%d modes ; vraies fréquences imaginaires (< %d cm⁻¹) : %d%s")
                          % (len(self.vibs), int(xtb.SOFT_LIMIT), n_true,
-                            " ; modes mous (entre %d et %d cm⁻¹) : %d"
+                            _tr(" ; modes mous (entre %d et %d cm⁻¹) : %d")
                             % (int(xtb.SOFT_LIMIT), int(xtb.IMAG_LIMIT), n_soft) if n_soft else ""))
             self.b_follow.setEnabled(bool(n_true))
             if n_true:
@@ -3954,14 +3999,14 @@ class CalcPanel(QWidget):
                 self.tabs.setTabText(self._ir_tab, "IR  ⚠")
             elif n_soft:
                 self.ir_info.setText(
-                    "<b>%d mode(s) mou(s)</b> : %s. Ce ne sont <b>pas</b> de vraies fréquences imaginaires et il "
+                    _tr("<b>%d mode(s) mou(s)</b> : %s. Ce ne sont <b>pas</b> de vraies fréquences imaginaires et il "
                     "n'y a rien à corriger : en dessous de %d cm⁻¹ en valeur absolue, le signe d'une fréquence "
                     "n'est plus significatif. Cela vient d'une coordonnée très plate — pseudo-rotation d'un cycle "
                     "(le cyclopentane en est l'exemple classique), rotation libre d'un méthyle, ou mouvement "
                     "relatif de plusieurs molécules posées côte à côte. « Suivre le mode imaginaire » n'y change "
                     "rien, par construction : la déformation revient à une structure équivalente. Pour les faire "
                     "disparaître il faut une grille et une convergence plus serrées (option <i>tight</i>), ou un "
-                    "niveau de calcul supérieur."
+                    "niveau de calcul supérieur.")
                     % (n_soft, ", ".join("%.1f cm⁻¹" % x for x in neg), int(abs(xtb.SOFT_LIMIT))))
                 self.ir_info.setStyleSheet("color:#3a6fd8;")
                 self.tabs.setTabText(self._ir_tab, "IR  ~")
@@ -3977,7 +4022,7 @@ class CalcPanel(QWidget):
                 self.md = orbitals.parse_molden(res["molden"])
             except Exception as e:
                 self.md = None
-                self.orb_info.setText("Fichier d'orbitales illisible : " + str(e)[:160])
+                self.orb_info.setText(_tr("Fichier d'orbitales illisible : ") + tr_erreur(str(e))[:160])
             if self.md:
                 self._fill_orbitals(m)
                 n_occ = sum(1 for o in self.md.orbs if o.occ > 0)
@@ -4105,6 +4150,14 @@ class CalcPanel(QWidget):
             # quadratiques d'une image à la suivante. Le même mot pour deux choses différentes
             # fait chercher quelle liaison mesure 6,7 Å, et il n'y en a aucune. On dit donc
             # laquelle des deux on affiche.
+            # « UN SEUL GRAPHE » SUIT LE RÉSULTAT AFFICHÉ, ET PLUS SEULEMENT LE MODE CHOISI.
+            #
+            # La case était masquée à la configuration quand le mode n'était pas l'enchaîné, mais
+            # l'écran de RÉSULTAT ne la remettait jamais à jour : en rouvrant un scan 1D après
+            # avoir configuré un 1D1D, elle réapparaissait sur un graphe qui n'a qu'une série,
+            # où elle ne peut rien mettre bout à bout.
+            if hasattr(self, "chk_fusion"):
+                self.chk_fusion.setVisible(len(self.scan_plot._spans()) > 1)
             if res.get("chemin_kind"):
                 modele = _tr("%d images, coordonnée de réaction 0 → %.2f Å (chemin parcouru, "
                              "écart quadratique cumulé) ; barrière ≈ <b>%.1f kJ/mol</b> "
@@ -4569,6 +4622,16 @@ class CalcPanel(QWidget):
         if getattr(v, "_anim", None):
             v.stop_frames()
             self.b_play.setText("▶ Animer")
+        # LES LIAISONS SUIVENT AUSSI QUAND ON DÉPLACE LE CURSEUR À LA MAIN.
+        #
+        # Elles ne le faisaient que pendant l'animation automatique : en poussant le curseur
+        # jusqu'au bout, on voyait la géométrie finale avec les liaisons du DÉBUT du scan — une
+        # molécule dont les bâtons ne correspondent plus à rien, et c'est justement la position du
+        # curseur où l'on regarde le plus attentivement.
+        if hasattr(v, "dynamic_bonds"):
+            v.dynamic_bonds = True
+            if hasattr(v, "poser_reference") and self.scan_frames:
+                v.poser_reference(self.scan_frames[0])
         v.show_frame(self.scan_frames[k])
 
     @staticmethod
@@ -4612,7 +4675,7 @@ class CalcPanel(QWidget):
             has_mp4 = True
         except Exception:
             pass
-        filt = "GIF animé (*.gif)" + (";;Vidéo MP4 (*.mp4)" if has_mp4 else "")
+        filt = _tr("GIF animé (*.gif)") + (";;Vidéo MP4 (*.mp4)" if has_mp4 else "")
         path, chosen = QFileDialog.getSaveFileName(self, _tr("Enregistrer l'animation"), "scan.gif", filt)
         if not path:
             return
@@ -4662,7 +4725,7 @@ class CalcPanel(QWidget):
                 ims[0].save(path, save_all=True, append_images=ims[1:], duration=80, loop=0,
                             optimize=False, disposal=2)
         except Exception as e:
-            QMessageBox.warning(self, "Animation", "L'enregistrement a échoué : %s" % e)
+            QMessageBox.warning(self, "Animation", _tr("L'enregistrement a échoué : %s") % tr_erreur(e))
             return
         finally:
             prog.setRange(0, 1)
@@ -4761,13 +4824,18 @@ class CalcPanel(QWidget):
                     break
         view.stop_frames()
         view.dynamic_bonds = True                 # les liaisons suivent les distances de chaque image
+        if hasattr(view, "poser_reference") and self.scan_frames:
+            view.poser_reference(self.scan_frames[0])
         self.b_play.setText("■ Arrêter l'animation")
         self._play_timer.start(self._pas_animation())
 
     def _scan_stop_play(self):
         self._play_timer.stop()
         v = self.get_view()
-        v.dynamic_bonds = False
+        # On NE repasse PAS en liaisons figées : l'image affichée reste celle du scan, et ses
+        # liaisons doivent continuer de lui correspondre. Les remettre à celles du départ au moment
+        # où l'on arrête l'animation pour regarder de près est exactement le contraire de ce qu'on
+        # veut à cet instant.
         v.stop_frames()
         self.scan_plot.set_cursor(None)
         self.b_play.setText("▶ Animer")

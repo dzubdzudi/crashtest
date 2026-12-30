@@ -17,6 +17,17 @@ from typing import Callable, Dict, List, Optional, Tuple
 
 from lilian.engines import manager
 
+def _tr(s):
+    """Traduit un MODÈLE de texte avant que ses valeurs n'y entrent.
+
+    Formaté d'abord, un message ne correspond plus à aucune entrée du dictionnaire et reste dans
+    sa langue d'origine. C'est ainsi qu'une interface se retrouve à moitié traduite sans que rien
+    ne le signale.
+    """
+    from lilian.traduction import tr_texte
+    return tr_texte(str(s)) if s else s
+
+
 # (nom affiché, méthode libxc/post-HF, base ou None, précision ★ sur 5, dispersion D3(BJ) ajoutée, remarque)
 #
 # Chaque niveau de cette liste a été vérifié en le FAISANT TOURNER : une fonctionnelle que PySCF n'évalue pas n'y
@@ -752,7 +763,7 @@ try:
     res["pyscf_version"] = __import__("pyscf").__version__
 
     want0 = set(job.get("want") or ())
-    if (task in ("opt", "optfreq", "nmr_opt", "esp_opt", "fukui_opt", "optts", "optts_freq")
+    if (task in ("opt", "optfreq", "nmr_opt", "esp_opt", "esp_optfreq", "fukui_opt", "optts", "optts_freq")
             or (want0 & {"opt", "optts"})):
         job["transition"] = (task in ("optts", "optts_freq")) or ("optts" in want0)
         etape("optimisation de la géométrie")
@@ -784,7 +795,7 @@ try:
     def asked(name, tasks):
         return (name in want) or (task in tasks)
 
-    if asked("freq", ("freq", "optfreq", "optts_freq")):
+    if asked("freq", ("freq", "optfreq", "optts_freq", "esp_optfreq")):
         # On dit POURQUOI on les calcule : voir un spectre infrarouge apparaître sans l'avoir demandé
         # fait légitimement douter de ce que le logiciel est en train de faire.
         if want & {"esp", "fukui"} and task in ("optfreq", "optts_freq"):
@@ -1212,7 +1223,7 @@ def run(workdir: Path, job: dict, log: Callable[[str], None], cancel: Optional[C
     try:
         return json.loads(rf.read_text(encoding="utf-8"))
     except Exception as e:
-        return {"ok": False, "error": f"résultat PySCF illisible : {e}"}
+        return {"ok": False, "error": _tr("résultat PySCF illisible : %s") % e}
 
 
 def fragment_of(n: int, bonds: List[Tuple[int, int]], i: int, j: int) -> List[int]:

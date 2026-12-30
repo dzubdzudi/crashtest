@@ -279,4 +279,156 @@ LITTERAUX: Dict[str, str] = {
     "n'y changera rien. C'est l'installation des moteurs qu'il faut reprendre (Info → Moteurs).":
         "  The %s plugin is NOT shipped with this installation of Lilian: no graphics card will "
         "change that. It is the engine installation that must be redone (Info → Engines).",
+
+    # ---- Suppression d'une session
+    "Supprimer la session…": "Delete session…",
+    "Supprimer la session « %s » ?": "Delete session \"%s\"?",
+    "Tous les résultats qu'elle contient seront perdus. Cette action ne peut pas être annulée.":
+        "Every result it contains will be lost. This cannot be undone.",
+    "Renommer la session": "Rename the session",
+    "Ajouté : %s": "Added: %s",
+    " — échec : %s": " — failed: %s",
+    "glisser : tourner · molette : zoom": "drag: rotate · wheel: zoom",
+    "%d chaîne(s), %d résidus — environ %d%% d'hélice et %d%% de brin (estimation géométrique)":
+        "%d chain(s), %d residues — about %d%% helix and %d%% strand (geometric estimate)",
+    "La carte ESP n'a pas pu être construite ; les fréquences, elles, sont valides : %s":
+        "The ESP map could not be built; the frequencies, however, are valid: %s",
+    # ---- Redocking : l'écart avec les hydrogènes
+    "hydrogènes de la référence ajoutés par le calcul (absents du cristal) : cet écart contient "
+    "leur placement":
+        "reference hydrogens added by the software (absent from the crystal): this deviation "
+        "includes their placement",
+    "nombres d'hydrogènes différents (%d contre %d) : protonation non comparable":
+        "different hydrogen counts (%d against %d): protonation not comparable",
+    "écart avec hydrogènes incalculable (%s)": "deviation with hydrogens not computable (%s)",
+    # ---- 8ᵉ famille : textes qui étaient des f-strings
+    "%s  ·  %d atomes": "%s  ·  %d atoms",
+    "%s — pose %s (score %s)": "%s — pose %s (score %s)",
+    "%s ouvert dans la session « %s ».": "%s opened in session \u201c%s\u201d.",
+    "Niveau « %s » inconnu pour %s": "Unknown level \u201c%s\u201d for %s",
+    "Format non géré pour l'édition : %s": "Unsupported format for editing: %s",
+    "Téléchargement de micromamba : %s": "Downloading micromamba: %s",
+    "résultat illisible : %s": "unreadable result: %s",
+    "Format non géré : %s": "Unsupported format: %s",
+    "résultat PySCF illisible : %s": "PySCF result could not be read: %s",
+    "Fréquences de l'image %d/%d…": "Frequencies for frame %d/%d…",
+    "score d'accessibilité synthétique indisponible : %s":
+        "synthetic accessibility score unavailable: %s",
+    "Afficher : %s": "Show: %s",
+    "il faut au moins deux colonnes (ID puis SMILES) ; en-tête lu : %s":
+        "at least two columns are needed (ID then SMILES); header read: %s",
+    "classement sur « %s » : %d molécule(s) notées, %d écartée(s)":
+        "ranked on \u201c%s\u201d: %d molecule(s) scored, %d dropped",
+    "SMILES illisible pour %s : %s": "SMILES could not be read for %s: %s",
+    "bloc non exécutable : %s": "block cannot be run: %s",
+    "%s : %d fréquence(s) imaginaire(s) à l'essai %d, on suit le mode %.0f cm⁻¹":
+        "%s: %d imaginary frequency(ies) at attempt %d, following the %.0f cm⁻¹ mode",
+    "Ligne XYZ invalide : %r": "Invalid XYZ line: %r",
+    "fichier introuvable : %s": "file not found: %s",
+    "ligand illisible": "ligand could not be read",
+    "Projet introuvable : %s": "Project not found: %s",
+    "SMARTS illisible : %s": "SMARTS could not be read: %s",
+    # ---- 9ᵉ famille : gabarits enfin enrobés, qui révèlent des traductions manquantes
+    "; modes mous (entre %d et %d cm⁻¹) : %d": "; soft modes (between %d and %d cm⁻¹): %d",
+    "RMSD impossible : ": "RMSD not possible: ",
+    "Affichage impossible : ": "Cannot display: ",
+    "Diagnostic impossible : %s: %s": "Diagnosis not possible: %s: %s",
+    "Campagne rouverte : %d pose(s) relues sur le disque.":
+        "Campaign reopened: %d pose(s) read back from disk.",
+    "impossible : ": "not possible: ",
+    "%s en cours…": "%s running…",
+    "Reconstruction impossible : %s": "Rebuild not possible: %s",
+    "Fonction d'onde illisible : %s": "Wavefunction could not be read: %s",
+    "%d ligne(s) affichée(s)%s": "%d row(s) shown%s",
+    "illisible : %s": "could not be read: %s",
+    "%s  (non produite en amont)": "%s  (not produced upstream)",
+    # ---- Diagramme d'interactions : libellés rangés dans lilian/dock/interactions.py
+    "Liaison hydrogène": "Hydrogen bond",
+    "Contact π–alkyle": "π–alkyl contact",
+    "Contact hydrophobe": "Hydrophobic contact",
+    "Empilement π–π (parallèle)": "π–π stacking (parallel)",
+    "Empilement π–π (en T)": "π–π stacking (T-shaped)",
+    "Interaction π–cation": "π–cation interaction",
+    "Pont salin": "Salt bridge",
+    "Liaison halogène": "Halogen bond",
+    "Coordination métallique": "Metal coordination",
+    "Contact défavorable": "Unfavourable contact",
+    "van der Waals (bordure de poche)": "van der Waals (pocket rim)",
+    "• %s — %s%s, %.2f Å": "• %s — %s%s, %.2f Å",
+    "(empreinte ajoutée au lancement)": "(fingerprint added at launch)",
+    "protéine introuvable : %s": "protein not found: %s",
+    "vue en ruban : %s": "ribbon view: %s",
+    # ---- RMN
+    "Déplacements chimiques": "Chemical shifts",
+    "Informations générales": "General information",
+    "Multiplicité estimée": "Estimated multiplicity",
+    "Nombre de H au-dessus de chaque pic": "Number of H above each peak",
+    "Référence": "Reference",
+    "Calcul": "Calculation",
+    "Conformères": "Conformers",
+    "Écran du TMS, carbone": "TMS shielding, carbon",
+    "Écran du TMS, hydrogène": "TMS shielding, hydrogen",
+    "Façon d'obtenir la référence": "How the reference was obtained",
+    "Relation employée": "Relation used",
+    "aucune — les valeurs sont des écrans σ, pas des δ":
+        "none — the values are σ shieldings, not δ shifts",
+    "Niveau": "Level",
+    "Milieu": "Medium",
+    "Température": "Temperature",
+    "Signaux": "Signals",
+    "Conformère": "Conformer",
+    "E relative (kJ/mol)": "Relative E (kJ/mol)",
+    "Poids": "Weight",
+    "Écart au plus stable (Å)": "Deviation from the most stable (Å)",
+    "État": "State",
+    "retenu": "kept",
+    "écarté (poids sous le seuil)": "dropped (weight below the threshold)",
+    "le plus stable": "the most stable",
+    "<b>%s</b>  (%d signaux)": "<b>%s</b>  (%d signals)",
+    "L'écart est mesuré sur les atomes lourds, après le meilleur recalage possible sur le "
+    "conformère le plus stable : il décrit une différence de FORME, pas un déplacement dans "
+    "l'espace.":
+        "The deviation is measured on the heavy atoms, after the best possible fit onto the most "
+        "stable conformer: it describes a difference in SHAPE, not a displacement in space.",
+    "Seuil de rejet : poids sous %g %%. Les écrans affichés sont la moyenne pondérée des "
+    "conformères retenus.":
+        "Rejection threshold: weight below %g %%. The shieldings shown are the weighted average "
+        "of the conformers kept.",
+    "Les structures sont écrites dans « geometries/ » du dossier du calcul, un fichier .xyz par "
+    "conformère — onglet Files.":
+        "The structures are written in \u201cgeometries/\u201d inside the calculation folder, one "
+        ".xyz file per conformer — Files tab.",
+    "Ce résultat date d'une version qui ne gardait pas le détail des conformères. Relance le "
+    "calcul pour l'obtenir.":
+        "This result comes from a version that did not keep the conformer detail. Run the "
+        "calculation again to get it.",
+    "Multiplicité au premier ordre (règle du n+1). L'écartement des raies n'est PAS à l'échelle "
+    "de l'axe : un couplage de 7 Hz à 400 MHz vaut 0,0175 ppm. Aucune constante de couplage "
+    "n'est calculée.":
+        "First-order multiplicity (the n+1 rule). The line spacing is NOT to the scale of the "
+        "axis: a 7 Hz coupling at 400 MHz is 0.0175 ppm. No coupling constant is calculated.",
+    "géométries non écrites : %s": "geometries not written: %s",
+    "δ = σ(TMS) − σ(atome)": "δ = σ(TMS) − σ(atom)",
+    "calculé": "computed",
+    "désactivée": "disabled",
+    "RDKit absent": "RDKit not available",
+    "TMS : aucun C ou H trouvé": "TMS: no C or H found",
+    "TMS : construction impossible (%s)": "TMS: cannot be built (%s)",
+    "Règle du n+1 : un proton voisin de n protons équivalents donne n+1 raies, dans les "
+    "proportions du triangle de Pascal. Le CH₃ d'un éthyle, voisin des deux protons du CH₂, sort "
+    "en triplet 1:2:1.\n\nL'ÉCARTEMENT N'EST PAS À L'ÉCHELLE : un couplage de 7 Hz à 400 MHz vaut "
+    "0,0175 ppm, soit moins d'un pixel sur cet axe. La forme du massif est juste, son étalement "
+    "est indicatif. Aucune constante de couplage n'est calculée — un calcul GIAO n'en donne pas.":
+        "The n+1 rule: a proton next to n equivalent protons gives n+1 lines, in the proportions "
+        "of Pascal's triangle. The CH₃ of an ethyl group, next to the two protons of the CH₂, "
+        "comes out as a 1:2:1 triplet.\n\nTHE SPACING IS NOT TO SCALE: a 7 Hz coupling at 400 MHz "
+        "is 0.0175 ppm, less than one pixel on this axis. The shape of the multiplet is right, "
+        "its spread is indicative. No coupling constant is calculated — a GIAO calculation does "
+        "not give one.",
+    "Écrit « 3H », « 2H »… au-dessus de chaque massif, sous une accolade qui embrasse toutes ses "
+    "raies. Les protons magnétiquement équivalents sont comptés ensemble.":
+        "Writes \u201c3H\u201d, \u201c2H\u201d… above each multiplet, under a brace that spans all "
+        "its lines. Magnetically equivalent protons are counted together.",
+    "un nombre de voisins ne peut pas être négatif : %r":
+        "a number of neighbours cannot be negative: %r",
 }

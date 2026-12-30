@@ -29,8 +29,7 @@ QTAIMMM: Dict[str, str] = {
         'Shows image %d, the highest point of the path.',
     "Chemin obtenu : la fenêtre se referme pour afficher le graphe et l'animation.":
         'Path obtained: this window is closing to show the plot and the animation.',
-    'Appliquer cette image':
-        'Apply this image',
+    'Appliquer cette image': "Apply this frame",
     'Affiner autour du maximum':
         'Refine around the maximum',
     "Enregistrer l'animation…":
@@ -148,8 +147,7 @@ QTAIMMM: Dict[str, str] = {
         'Full CSV',
     'CSV entier — toutes les molécules':
         'Full CSV — every molecule',
-    "Toutes les molécules, retirées comprises ; les propriétés manquent là où le calcul n'a pas été fait":
-        'Every molecule, dropped ones included; properties are missing where the calculation was not done',
+    "Toutes les molécules, retirées comprises ; les propriétés manquent là où le calcul n'a pas été fait": "Every molecule, dropped ones included; properties are missing where the calculation was not done",
 
     '%d/5\n%d briques':
         '%d/5\n%d bricks',
@@ -210,8 +208,7 @@ QTAIMMM: Dict[str, str] = {
         'Fraction of sp³ carbons',
     'Réfractivité molaire':
         'Molar refractivity',
-    'Centres stéréogènes':
-        'Stereocentres',
+    'Centres stéréogènes': "Stereogenic centres",
     'Violations de Lipinski':
         'Lipinski violations',
     'Violations de Veber':
@@ -312,8 +309,7 @@ QTAIMMM: Dict[str, str] = {
         'Cancel',
     'Étape':
         'Step',
-    'Entrées':
-        'In',
+    'Entrées': "Inputs",
     'Restantes':
         'Left',
     "%d molécule(s) sur %d survivent à l'échantillon — %.1f %%":
@@ -646,8 +642,7 @@ QTAIMMM: Dict[str, str] = {
         'charged %+d',
     "%s : %s %s en porte %s (%d d'ordinaire)":
         '%s: %s %s carries %s (%d usually)',
-    '• … et %d autre(s)':
-        '- … and %d more',
+    '• … et %d autre(s)': "• … and %d more",
     "Ce n'est pas une erreur : c'est peut-être voulu — une forme limite, un intermédiaire, ou des charges qu'il reste à noter. Rien n'est modifié ni interdit.":
         'This is not an error: it may well be deliberate - a resonance form, an intermediate, or charges still to be written in. Nothing is changed and nothing is forbidden.',
     'À savoir : exporté en SMILES, un tel atome peut être relu autrement par un autre logiciel. Un azote neutre à quatre liaisons, par exemple, se relit souvent comme un azote portant un hydrogène.':
@@ -779,8 +774,7 @@ QTAIMMM: Dict[str, str] = {
         "Elastic band: minimum-energy path…",
     "Chemin de réaction intrinsèque (IRC)…":
         "Intrinsic reaction coordinate (IRC)…",
-    "NEB : %d images, %d cycles au plus — chaque cycle coûte %d gradients":
-        "NEB: %d images, %d cycles at most — each cycle costs %d gradients",
+    "NEB : %d images, %d cycles au plus — chaque cycle coûte %d gradients": "NEB: %d images, at most %d cycles — each cycle costs %d gradients",
     "NEB : %d cycle(s) d'optimisation":
         "NEB: %d optimisation cycle(s)",
     "chemin de %d images, sommet à l'image %d":
@@ -981,17 +975,16 @@ QTAIMMM: Dict[str, str] = {
     "Importer une image (PNG, JPEG)…": "Import an image (PNG, JPEG)…",
     "Pose une image derrière le dessin : on décalque une figure "
     "d'article ou une photo de cahier, puis on la retire.":
-        "Places an image behind the drawing: trace over a figure from a paper or a photo of a "
-        "notebook page, then remove it.",
+        "Places an image behind the drawing: you trace over a figure from a paper or a photo "
+        "of a notebook page, then remove it.",
     "RMN quantique (GIAO) — conformères, Boltzmann, TMS…":
         "Quantum NMR (GIAO) — conformers, Boltzmann weighting, TMS…",
     "Scan relaxé — choisir les deux atomes…": "Relaxed scan — pick the two atoms…",
-    "smina est absent de cette installation — voir Info → Moteurs":
-        "smina is not present in this installation — see Info → Engines",
+    "smina est absent de cette installation — voir Info → Moteurs": "smina is missing from this installation — see Info → Engines",
     "Docking puis analyse topologique de la densité sur un modèle réduit "
     "du site : conformères, région QM figée, descripteurs par point "
     "critique.":
-        "Docking followed by topological analysis of the density on a reduced model of the site: "
+        "Docking, then topological analysis of the density on a reduced model of the site: "
         "conformers, frozen QM region, descriptors per critical point.",
     "Interactions de la pose choisie": "Interactions of the selected pose",
     "Panneau MD": "MD panel",
@@ -1562,7 +1555,7 @@ DYNAMIQUE: Dict[str, str] = {
     "Ignorer les premières": "Skip the first",
     "Image enregistrée tous les": "Frame saved every",
     "Images analysées (max)": "Frames analysed (max)",
-    "Images du PDB de visualisation": "Frames of the viewing PDB",
+    "Images du PDB de visualisation": "Frames in the viewing PDB",
     "Pression": "Pressure", "Valeur": "Value", "Vitesse": "Speed",
     "HMR (masse des H = 3 u) — pris en compte à la Préparation":
         "HMR (H mass = 3 u) — applied at the Preparation step",
@@ -1654,8 +1647,8 @@ CRIBLAGE: Dict[str, str] = {
         "The molecules kept, with every property computed",
     "Toutes les molécules, retirées comprises ; les propriétés manquent là où le calcul n'a pas "
     "été fait":
-        "Every molecule, discards included; properties are missing where the calculation was not "
-        "run",
+        "Every molecule, dropped ones included; properties are missing where the calculation "
+        "was not done",
     "Un fichier par étape : les molécules retirées, la raison du retrait et leur ID, pour les "
     "retrouver dans le fichier d'origine":
         "One file per step: the molecules discarded, why they were discarded and their ID, so they "
@@ -2507,14 +2500,12 @@ JOURNAUX: Dict[str, str] = {
     "Le potentiel est sous-estimé d'environ autant.":
         "WARNING: the grid does not capture the whole density; widen the margin or refine the grid. "
         "The potential is underestimated by about as much.",
-    "ESP GFN2 : de %.1f à %.1f kcal/mol sur la grille":
-        "GFN2 ESP: from %.1f to %.1f kcal/mol on the grid",
+    "ESP GFN2 : de %.1f à %.1f kcal/mol sur la grille": "GFN2 ESP: from %.1f to %.1f kcal/mol over the grid",
     "Rappel : GFN2 est semi-empirique. La carte situe correctement les régions riches et pauvres en "
     "électrons ; ses valeurs absolues ne valent pas celles d'un calcul DFT.":
         "Reminder: GFN2 is semi-empirical. The map places the electron-rich and electron-poor "
         "regions correctly; its absolute values are not those of a DFT calculation.",
-    "recherche d'état de transition : %d atomes, hessienne « %s », au plus %d pas":
-        "transition-state search: %d atoms, \u201c%s\u201d Hessian, at most %d steps",
+    "recherche d'état de transition : %d atomes, hessienne « %s », au plus %d pas": "transition-state search: %d atoms, “%s” Hessian, at most %d steps",
     "la hessienne de départ coûte %d gradients ; c'est ce que GFN2 rend abordable":
         "the initial Hessian costs %d gradients; that is what GFN2 makes affordable",
     "IRC %s : la hessienne de départ coûte %d gradients":
@@ -2536,12 +2527,9 @@ JOURNAUX: Dict[str, str] = {
     "hessienne doit être l'une de %s": "hessian must be one of %s",
     "direction doit être forward, backward ou both": "direction must be forward, backward or both",
     # --- scan
-    "départ demandé %.3f Å ; la molécule est à %.3f Å : elle est d'abord amenée au départ":
-        "start requested at %.3f Å; the molecule is at %.3f Å: it is first brought to the start",
-    "départ demandé %.3f Å ; la molécule est à %.3f Å : la première image l'y amène":
-        "start requested at %.3f Å; the molecule is at %.3f Å: the first frame brings it there",
-    "optimisation initiale terminée ; distance %.3f Å (imposée : %.3f Å)":
-        "initial optimisation finished; distance %.3f Å (imposed: %.3f Å)",
+    "départ demandé %.3f Å ; la molécule est à %.3f Å : elle est d'abord amenée au départ": "start requested at %.3f Å; the molecule is at %.3f Å: it is first brought to the start",
+    "départ demandé %.3f Å ; la molécule est à %.3f Å : la première image l'y amène": "start requested at %.3f Å; the molecule is at %.3f Å: the first frame brings it there",
+    "optimisation initiale terminée ; distance %.3f Å (imposée : %.3f Å)": "initial optimisation finished; distance %.3f Å (imposed: %.3f Å)",
     "optimisation initiale sans résultat exploitable : scan lancé sur la géométrie telle quelle":
         "initial optimisation gave nothing usable: the scan starts from the geometry as it is",
     # --- QTAIM
@@ -2879,8 +2867,8 @@ LOT57: Dict[str, str] = {
         "clipboard. Shortcut: the P key.",
     "Pose une image derrière le dessin : on décalque une figure d'article ou une photo de cahier, "
     "puis on la retire.":
-        "Places an image behind the drawing: you trace over a figure from a paper or a photo of a "
-        "notebook, then remove it.",
+        "Places an image behind the drawing: you trace over a figure from a paper or a photo "
+        "of a notebook page, then remove it.",
     "Docking puis analyse topologique de la densité sur un modèle réduit du site : conformères, "
     "région QM figée, descripteurs par point critique.":
         "Docking, then topological analysis of the density on a reduced model of the site: "
@@ -2888,8 +2876,7 @@ LOT57: Dict[str, str] = {
     "Décocher pour garder exactement les atomes posés (HO⁻, radicaux, intermédiaires de "
     "réaction).":
         "Untick to keep exactly the atoms placed (HO⁻, radicals, reaction intermediates).",
-    "smina est absent de cette installation — voir Info → Moteurs":
-        "smina is missing from this installation — see Info → Engines",
+    "smina est absent de cette installation — voir Info → Moteurs": "smina is missing from this installation — see Info → Engines",
     "Vous pourrez ensuite voir": "You will then be able to see",
     "Décocher pour revenir au rendu logiciel. État :": "Untick to return to software rendering. State:",
     "carte graphique utilisée": "graphics card in use",

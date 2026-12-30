@@ -189,11 +189,11 @@ class DiagramWidget(QWidget):
                         if it.residue != name or it.kind in self.hidden_kinds:
                             continue
                         grp = I_group(it.residue, it.rec_atom)
-                        lines.append("• %s — %s%s, %.2f Å"
-                                     % (LABELS.get(it.kind, it.kind), it.rec_atom,
+                        lines.append(_tr("• %s — %s%s, %.2f Å")
+                                     % (_tr(LABELS.get(it.kind, it.kind)), it.rec_atom,
                                         (" (%s)" % grp) if grp else "", it.distance))
                     d = (self.res.get("residue_dist") or {}).get(name)
-                    head = "<b>%s</b>" % name + ("" if d is None else " — à %.2f Å du ligand" % d)
+                    head = "<b>%s</b>" % name + ("" if d is None else _tr(" — à %.2f Å du ligand") % d)
                     body = "<br>".join(lines) if lines else "aucune interaction retenue (résidu de bordure)"
                     QToolTip.showText(e.globalPos(), head + "<br>" + body, self)
                     return True
@@ -571,7 +571,7 @@ class DiagramWidget(QWidget):
                     p.drawLine(QPointF(ex + 18, ey + 7), QPointF(ex + 38, ey + 7))
                 p.setPen(QColor(55, 58, 66))
                 p.drawText(QRectF(ex + 44, ey, self.LEG_COL - 50, 14), Qt.AlignLeft | Qt.AlignVCenter,
-                           LABELS.get(kind, kind))
+                           _tr(LABELS.get(kind, kind)))
 
     def paintEvent(self, _):
         p = QPainter(self)
@@ -605,7 +605,13 @@ class InteractionsView(QWidget):
         row = QHBoxLayout()
         self.boxes: Dict[str, QCheckBox] = {}
         for kind, label in LABELS.items():
-            c = QCheckBox(label)
+            # LES LIBELLÉS VIENNENT D'UN DICTIONNAIRE D'UN AUTRE MODULE.
+            #
+            # Aucune règle ne peut les voir au point où ils sont dessinés : ce n'est pas un texte
+            # littéral, c'est `LABELS.get(kind)`. « Contact hydrophobe » et « Empilement π–π »
+            # restaient donc en français dans la légende du diagramme et sur ces cases, alors que
+            # tout ce qui les entoure était traduit.
+            c = QCheckBox(_tr(label))
             c.setChecked(True)
             c.setStyleSheet(f"color: rgb{COLORS[kind]}; font-weight: bold;")
             c.toggled.connect(lambda on, k=kind: self._toggle(k, on))

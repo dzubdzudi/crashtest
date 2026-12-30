@@ -24,6 +24,11 @@ from PySide6.QtWidgets import (QComboBox, QFileDialog, QHBoxLayout, QLabel, QMes
                                QWidget)
 
 from lilian import i18n
+
+def tr_erreur(e) -> str:
+    """Traduit le texte d'une exception avant de le montrer (voir traduction.py)."""
+    from lilian.traduction import tr_erreur as _f
+    return _f(e)
 def _tr(s):
     """Traduit un MODÈLE de texte avant que ses valeurs n'y entrent.
 
@@ -272,7 +277,7 @@ class FenetreFiches(QWidget):
         try:
             shutil.copy2(self._chemin, dest)
         except Exception as e:
-            QMessageBox.warning(self, "Learning", "Le fichier n'a pas pu être écrit :\n%s" % e)
+            QMessageBox.warning(self, "Learning", _tr("Le fichier n'a pas pu être écrit :\n%s") % tr_erreur(e))
             return
         QMessageBox.information(self, "Learning", _tr("Fiche enregistrée :\n%s") % dest)
 

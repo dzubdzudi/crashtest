@@ -20,6 +20,11 @@ from lilian.engines import manager
 from lilian.md import run as mdrun
 from lilian.repro import code as repro
 
+def tr_erreur(e) -> str:
+    """Traduit le texte d'une exception avant de le montrer (voir traduction.py)."""
+    from lilian.traduction import tr_erreur as _f
+    return _f(e)
+
 def _tr_journal(s) -> str:
     """Traduit une LIGNE DE JOURNAL avant de l'afficher.
 
@@ -653,7 +658,7 @@ class MdPanel(QWidget):
             # joint donc le relevé : où se trouve la bibliothèque d'OpenMM, et quels dossiers ont été cherchés.
             extra = ""
             if any("DLL" in e or "dynamic" in e or "shared" in e for e in bad.values()):
-                extra = "\n\nRelevé des bibliothèques :\n" + manager.dll_report()
+                extra = _tr("\n\nRelevé des bibliothèques :\n") + manager.dll_report()
             QMessageBox.information(self, "MD", _tr("La dynamique moléculaire ne peut pas démarrer : ces modules ne "
                                                 "se chargent pas dans l'environnement des moteurs.\n\n") + detail +
                                     extra + "\n\nInfo → Moteurs → Vérifier donne le détail complet.")
@@ -669,7 +674,7 @@ class MdPanel(QWidget):
         code = repro.encode_md(job["settings"])
         self._cache = {"job": job, "code": code, "workdir": workdir, "settings": s}
         self.logbox.clear()
-        self.logbox.appendPlainText("Code de calcul : " + code + "\n")
+        self.logbox.appendPlainText(_tr("Code de calcul : ") + code + "\n")
         self.tabs.setCurrentIndex(0)
         self.b_run.setEnabled(False)
         self.b_stop.setEnabled(True)
@@ -726,7 +731,7 @@ class MdPanel(QWidget):
         if not getattr(self, "_staged", None):
             return
         self._staged_dir = self._dossier_etapes()
-        self._staged.console.appendPlainText("Dossier de travail : %s" % self._staged_dir)
+        self._staged.console.appendPlainText(_tr("Dossier de travail : %s") % self._staged_dir)
         # LES RÉGLAGES SONT REPRIS AVANT LES ÉTAPES, et non après : une étape n'est « déjà
         # franchie » que par rapport à des réglages donnés. Les marquer d'abord les ferait comparer
         # aux réglages par défaut, c'est-à-dire les déclarer aussitôt périmées.
@@ -737,7 +742,7 @@ class MdPanel(QWidget):
         faites = self._etapes_faites()
         if faites:
             self._staged.console.appendPlainText(
-                "Étapes déjà franchies dans ce dossier : %s" % ", ".join(faites))
+                _tr("Étapes déjà franchies dans ce dossier : %s") % ", ".join(faites))
             self._staged.marquer_faites(faites)
 
     def _etapes_faites(self):
@@ -846,7 +851,7 @@ class MdPanel(QWidget):
             # le dossier au bouton « Parcourir… » n'annonçait pas les étapes déjà franchies qui s'y
             # trouvent, alors que c'est le geste de quelqu'un qui revient sur un calcul en cours.
             self._staged.out.textChanged.connect(lambda _s: self._dossier_change())
-            self._staged.console.appendPlainText("Dossier de travail : %s" % self._staged_dir)
+            self._staged.console.appendPlainText(_tr("Dossier de travail : %s") % self._staged_dir)
             faites = self._etapes_faites()
             if faites:
                 self._staged.console.appendPlainText(
@@ -896,7 +901,7 @@ class MdPanel(QWidget):
         job = mdrun.build_job(settings)
         code = repro.encode_md(job["settings"])
         self._garder_reglages(job["settings"])
-        on_log("Code de calcul : " + code)
+        on_log(_tr("Code de calcul : ") + code)
         self.thread = MdThread(self._staged_dir, job)
         self.thread.log.connect(on_log)
         self.thread.progress.connect(on_progress)
@@ -955,7 +960,7 @@ class MdPanel(QWidget):
         except Exception as e:
             if self._staged is not None:
                 self._staged.console.appendPlainText(
-                    _tr("Rapport final non écrit (%s)") % e)
+                    _tr("Rapport final non écrit (%s)") % tr_erreur(e))
         if montrer:
             try:
                 from lilian.md import rapport_html as RH
@@ -967,7 +972,7 @@ class MdPanel(QWidget):
             except Exception as e:
                 if self._staged is not None:
                     self._staged.console.appendPlainText(
-                        _tr("Fenêtre de rapport indisponible (%s)") % e)
+                        _tr("Fenêtre de rapport indisponible (%s)") % tr_erreur(e))
 
     def _noter_etape(self, res, stage, job, code, workdir):
         """Inscrit une étape réussie dans la liste des résultats."""
@@ -995,7 +1000,7 @@ class MdPanel(QWidget):
         except Exception as e:                      # l'enregistrement ne doit jamais coûter l'étape
             try:
                 self._staged.console.appendPlainText(
-                    _tr("Résultat non inscrit dans le projet : %s") % e)
+                    _tr("Résultat non inscrit dans le projet : %s") % tr_erreur(e))
             except Exception:
                 pass
 
@@ -1079,7 +1084,7 @@ class MdPanel(QWidget):
             self._last_dir = (record or {}).get("folder") or ""
             self.t0 = _t.time() - float(res.get("elapsed_s") or 0.0)
             self.logbox.clear()
-            self.logbox.appendPlainText("Résultat rouvert depuis %s" % self._last_dir)
+            self.logbox.appendPlainText(_tr("Résultat rouvert depuis %s") % self._last_dir)
             journal = relire.dossier_du_resultat(record, relire.projet_de(self))[0]
             if journal is not None and (journal / "journal.txt").exists():
                 try:
@@ -1231,7 +1236,7 @@ class MdPanel(QWidget):
             import datetime
             folder = Path(res.get("dir") or getattr(self, "_last_dir", ".") or ".")
             res.setdefault("generated", datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
-            res.setdefault("system_note", "%s atomes" % res.get("n_atoms", "?"))
+            res.setdefault("system_note", _tr("%s atomes") % res.get("n_atoms", "?"))
             page = folder / "md_report.html"
             if page.exists():
                 # L'analyse a déjà écrit la bonne page. La réécrire avec le résultat de la seule
@@ -1244,7 +1249,7 @@ class MdPanel(QWidget):
             self.b_report.setEnabled(True)
             self.logbox.appendPlainText(_tr("\nRapport écrit : %s") % self._report)
         except Exception as e:
-            self.logbox.appendPlainText(_tr("\nRapport non écrit : %s") % e)
+            self.logbox.appendPlainText(_tr("\nRapport non écrit : %s") % tr_erreur(e))
         rep = res.get("report", {})
         task = res.get("task", "md")
         dt = time.time() - self.t0
@@ -1286,7 +1291,7 @@ class MdPanel(QWidget):
             if rep.get("rg_nm"):
                 rows.append(("Rayon de giration moyen (Å)", f"{sum(rep['rg_nm']) / len(rep['rg_nm']) * 10:.2f}"))
             if rep.get("analysis_error"):
-                rows.append(("Analyse de trajectoire", "impossible : " + str(rep["analysis_error"])[:120]))
+                rows.append(("Analyse de trajectoire", _tr("impossible : ") + str(rep["analysis_error"])[:120]))
         elif task == "smd":
             cols = [(30, 80, 190), (200, 80, 40), (40, 150, 70), (150, 80, 200)]
             for k, r in enumerate(rep.get("smd_runs", [])):

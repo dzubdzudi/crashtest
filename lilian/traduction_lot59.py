@@ -308,8 +308,7 @@ LOT59: Dict[str, str] = {
         'Catalogue',
     'CDCl3 (chloroforme deutéré)':
         'CDCl3 (deuterated chloroform)',
-    'Centres stéréogènes':
-        'Stereogenic centres',
+    'Centres stéréogènes': "Stereogenic centres",
     'Ces blocs ont besoin de composants absents : ':
         'These blocks need missing components: ',
     "Ces numéros d'atomes ne sont pas dans la région QM (elle en compte %d).":
@@ -428,8 +427,7 @@ LOT59: Dict[str, str] = {
         'Cyclohexane',
     'Cœurs par molécule':
         'Cores per molecule',
-    'D2O (eau deutérée)':
-        'D2O (heavy water)',
+    'D2O (eau deutérée)': "D2O (deuterated water)",
     'def2-SVP avec fonctions diffuses.':
         'def2-SVP with diffuse functions.',
     'def2-SVP « minimalement augmentée »':
@@ -642,8 +640,7 @@ LOT59: Dict[str, str] = {
         'It has no file yet: you will have to choose where to put it.<br><br>',
     'Image enregistrée (600 dpi).':
         'Image saved (600 dpi).',
-    'indisponible en semi-empirique':
-        'not available at the semi-empirical level',
+    'indisponible en semi-empirique': "not available with a semi-empirical method",
     "Interactions d'allure liaison H":
         'Interactions that look like H bonds',
     "interrompu par l'utilisateur (Ctrl+C).":
@@ -1266,8 +1263,7 @@ LOT59: Dict[str, str] = {
         '— no setting saved with this result',
     '— bloc %d/%d : %s (difficulté %s/5)':
         '— block %d/%d: %s (difficulty %s/5)',
-    '• … et %d autre(s)':
-        '• … and %d more',
+    '• … et %d autre(s)': "• … and %d more",
     '−G/V < 0,5':
         '−G/V < 0.5: worth watching, it is unusual in a site.',
     "−G/V < 0,5 : à surveiller, c'est inhabituel dans un site.":
