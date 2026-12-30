@@ -1584,8 +1584,8 @@ def density_surface(md, cl: Dict, iface: Sequence[Dict], cps: Sequence, path: st
     p.setPen(QPen(QColor(92, 97, 112)))
     if _o_surf["legende"]:
         p.drawText(QRectF(24, 42, w - 48, 18), Qt.AlignLeft,
-                   _tr("teinte froide : côté site · teinte chaude : côté ligand · la couture marque le "
-                   "contact")
+                   _tr("teinte froide : côté site · teinte chaude : côté ligand · la couture "
+                       "marque le contact")
                    + (_tr(" · pastilles jaunes : points de liaison d'interface (valeur de ρ)")
                       if _o_surf["cps"] else "")
                    + (_tr(" · pastilles vertes : résidus du site") if _o_surf["residus"] else ""))

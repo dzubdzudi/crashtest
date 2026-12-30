@@ -5,6 +5,17 @@ import numpy as np
 
 from lilian.chem.molecule import Atom, Bond, Molecule
 
+def _tr(s):
+    """Traduit un MODÈLE de texte avant que ses valeurs n'y entrent.
+
+    Formaté d'abord, un message ne correspond plus à aucune entrée du dictionnaire et reste dans
+    sa langue d'origine. C'est ainsi qu'une interface se retrouve à moitié traduite sans que rien
+    ne le signale.
+    """
+    from lilian.traduction import tr_texte
+    return tr_texte(str(s)) if s else s
+
+
 try:
     from rdkit import Chem, RDLogger
     from rdkit.Chem import AllChem, rdDepictor, rdForceFieldHelpers
@@ -94,6 +105,32 @@ def layout_2d(m: Molecule, fixed: Optional[Iterable[int]] = None) -> bool:
         for i in (fixed or []):
             if i in mp:
                 cmap[mp[i]] = Point2D(m.atoms[i].u, m.atoms[i].v)
+        # LA CONFIGURATION DES DOUBLES LIAISONS EST FIXÉE AVANT LA MISE À PLAT.
+        #
+        # `Compute2DCoords` efface le conformère et redessine la molécule. Si la configuration
+        # n'est inscrite NULLE PART sur les liaisons — et elle ne l'est pas : elle n'existait
+        # jusque-là que dans les coordonnées qu'on vient d'effacer — le dessinateur place les
+        # substituants comme il place tout le reste, en zigzag, c'est-à-dire TRANS. Une double
+        # liaison cis en 3D se retrouvait donc dessinée trans en 2D, à côté d'une étiquette
+        # « (Z) » calculée, elle, sur la 3D : le dessin contredisait sa propre étiquette.
+        #
+        # On lit donc la configuration dans la 3D et on l'inscrit sur les liaisons avant
+        # d'effacer quoi que ce soit. Le dessinateur la respecte alors.
+        try:
+            # La molécule RDKit est bâtie SANS conformère : il faut lui donner la 3D avant de
+            # pouvoir y lire quoi que ce soit. On la lui donne, on lit, on la lui reprend.
+            c3 = Chem.Conformer(len(heavy))
+            for i in heavy:
+                a = m.atoms[i]
+                c3.SetAtomPosition(mp[i], Point3D(float(a.x), float(a.y), float(a.z)))
+            c3.Set3D(True)
+            mol.RemoveAllConformers()
+            mol.AddConformer(c3, assignId=True)
+            Chem.AssignStereochemistryFrom3D(mol)
+        except Exception:
+            # Molécule plate, ou trop peu d'atomes pour qu'il y ait une 3D : il n'y a rien à
+            # conserver, et le dessin standard reste le bon.
+            pass
         rdDepictor.Compute2DCoords(mol, canonOrient=not cmap, clearConfs=True, coordMap=cmap)
         conf = mol.GetConformer()
         for i in heavy:
@@ -406,7 +443,7 @@ def read_molecule(path) -> Molecule:
     elif ext == ".mol2":
         rd = Chem.MolFromMol2File(str(path), removeHs=False, sanitize=False)
     else:
-        raise ValueError(f"Format non géré pour l'édition : {ext}")
+        raise ValueError(_tr("Format non géré pour l'édition : %s") % ext)
     if rd is None:
         raise ValueError("Fichier illisible")
     try:

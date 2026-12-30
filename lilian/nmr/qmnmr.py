@@ -118,6 +118,98 @@ def save_tms(s: NmrSettings, c: float, h: float):
                  encoding="utf-8")
 
 
+# ---------------------------------------------------------------- détail des conformères
+EH_EN_KJ = 2625.4996394799
+
+
+def rmsd_apres_recalage(A, B) -> float:
+    """Écart quadratique moyen entre deux géométries, APRÈS le meilleur recalage possible.
+
+    Sans recalage, deux copies de la même molécule placées à deux endroits de l'espace donnent
+    un écart énorme : on mesurerait la translation, pas la différence de forme.
+    """
+    import numpy as _np
+    from lilian.chem.geom import kabsch
+    P, Q = _np.asarray(A, float), _np.asarray(B, float)
+    if P.shape != Q.shape or len(P) == 0:
+        return float("nan")
+    R, tr = kabsch(P, Q)
+    aligne = (R @ P.T).T + tr
+    return float(_np.sqrt(((aligne - Q) ** 2).sum(axis=1).mean()))
+
+
+def _detail_des_conformeres(els, runs, poids, temperature):
+    """Un enregistrement par conformère calculé : énergie, poids, écart au plus stable.
+
+    Les conformères ÉCARTÉS y figurent aussi, avec un poids nul. Savoir qu'un conformère a été
+    calculé puis jugé trop haut en énergie fait partie du résultat : sans cette ligne, on ne
+    distingue pas « il n'y en avait qu'un » de « il y en avait cinq et quatre ont été écartés ».
+    """
+    import numpy as _np
+    lourds = [i for i, e in enumerate(els) if e != "H"]
+    energies = [float(r["E"]) for r in runs]
+    e_min = min(energies) if energies else 0.0
+    k_plus_stable = energies.index(e_min) if energies else 0
+    ref_geom = runs[k_plus_stable].get("geom") if runs else None
+
+    def lourds_de(g):
+        if g is None:
+            return None
+        arr = _np.asarray(g, float)
+        if arr.ndim != 2 or arr.shape[0] != len(els):
+            return None
+        return arr[lourds] if lourds else arr
+
+    base = lourds_de(ref_geom)
+    sortie = []
+    for k, r in enumerate(runs):
+        g = lourds_de(r.get("geom"))
+        ecart = float("nan")
+        if base is not None and g is not None:
+            ecart = rmsd_apres_recalage(g, base)
+        sortie.append({
+            "index": k,
+            "energie_hartree": energies[k] if k < len(energies) else float("nan"),
+            "energie_relative_kj": (energies[k] - e_min) * EH_EN_KJ if k < len(energies) else float("nan"),
+            "poids": float(poids[k]) if k < len(poids) else 0.0,
+            "retenu": bool(k < len(poids) and poids[k] > 0),
+            "rmsd_au_plus_stable": ecart,
+            "plus_stable": k == k_plus_stable,
+            "geometrie": r.get("geom"),
+        })
+    return sortie
+
+
+def _ecrire_les_geometries(workdir, els, conformeres, log) -> int:
+    """Écrit un .xyz par conformère, pour que l'onglet Files ait quelque chose à montrer.
+
+    Les géométries existaient en mémoire et disparaissaient avec le processus : l'onglet Files
+    d'un calcul RMN était vide, alors que c'est la première chose qu'on veut revoir pour juger
+    un écran — sur quelle structure a-t-il été calculé ?
+    """
+    from pathlib import Path as _P
+    n = 0
+    try:
+        dossier = _P(workdir) / "geometries"
+        dossier.mkdir(parents=True, exist_ok=True)
+        for c in conformeres:
+            g = c.get("geometrie")
+            if g is None:
+                continue
+            lignes = ["%d" % len(els),
+                      "conformere %d — E = %.8f Eh — %+.2f kJ/mol — poids %.1f %%%s"
+                      % (c["index"] + 1, c["energie_hartree"], c["energie_relative_kj"],
+                         100.0 * c["poids"], "" if c["retenu"] else " (ecarte)")]
+            for e, xyz in zip(els, g):
+                lignes.append("%-3s %14.8f %14.8f %14.8f" % (e, xyz[0], xyz[1], xyz[2]))
+            nom = "conf_%02d%s.xyz" % (c["index"] + 1, "" if c["retenu"] else "_ecarte")
+            (dossier / nom).write_text("\n".join(lignes) + "\n", encoding="utf-8")
+            n += 1
+    except Exception as exc:                       # écrire les géométries ne doit jamais faire
+        log(_tr("géométries non écrites : %s") % exc)   # échouer un calcul qui a abouti
+    return n
+
+
 # ------------------------------------------------------------------ conformères
 def conformers(m, n_max: int = 10, seed: int = 7) -> List[np.ndarray]:
     """Géométries de départ (Å) : ETKDGv3 + MMFF94, élaguées par RMSD. Renvoie au moins la géométrie actuelle."""
@@ -220,7 +312,7 @@ def tms_reference(base: Path, s: NmrSettings, log, cancel=None, holder=None) -> 
     try:
         tms = rb.from_smiles(TMS_SMILES)
     except Exception as e:
-        return None, f"TMS : construction impossible ({e})"
+        return None, _tr("TMS : construction impossible (%s)") % e
     els = [a.el for a in tms.atoms]
     log("Référence TMS : optimisation puis écrans GIAO au même niveau (une seule fois, puis mise en cache)…")
     s2 = NmrSettings(**{**s.__dict__, "charge": 0, "multiplicity": 1})
@@ -335,6 +427,15 @@ def run_nmr(m, workdir: Path, s: NmrSettings, log: Callable[[str], None] = lambd
     for r, x in kept:
         sigma += x * np.asarray(r["sigma"])
 
+    # ---- CE QUI A SERVI AU CALCUL, ÉCRIT NOIR SUR BLANC.
+    #
+    # Le panneau n'affichait qu'une ligne : « 3 conformères calculés, 2 retenus ». On ne savait
+    # pas lesquels, ni de combien ils différaient, ni laquelle des structures avait pesé le plus
+    # — et on ne pouvait pas non plus les regarder, puisque aucune géométrie n'était écrite sur
+    # le disque. Un résultat dont on ne peut pas inspecter les entrées ne se vérifie pas.
+    conformeres = _detail_des_conformeres(els, runs, w, s.temperature)
+    _ecrire_les_geometries(workdir, els, conformeres, log)
+
     ref, how = (None, "désactivée")
     if s.tms_reference:
         progress(0.9, "référence TMS…")
@@ -375,4 +476,6 @@ def run_nmr(m, workdir: Path, s: NmrSettings, log: Callable[[str], None] = lambd
     return {"ok": True, "preds": preds, "reference": ref, "reference_how": how, "weights": [x for _r, x in kept],
             "n_conf": len(runs), "n_kept": len(kept), "notes": notes,
             "level": pyscfrun.level_slug(s.level_index), "solvent": "%s / %s" % (s.pcm_model, _tr(s.solvent)),
-            "temperature": s.temperature, "geometry": kept[0][0].get("geom")}
+            "temperature": s.temperature, "geometry": kept[0][0].get("geom"),
+            "conformeres": conformeres,
+            "boltzmann_cut": s.boltzmann_cut}

@@ -647,14 +647,30 @@ def rmsd_poses(sdf, ref):
             r1 = rdMolAlign.CalcRMS(heavy, ref)
         except Exception:
             r1 = None
-        r2 = None
+        r2, pourquoi = None, ""
         try:
+            # LE LIGAND CRISTALLOGRAPHIQUE N'A PRESQUE JAMAIS D'HYDROGÈNES : la diffraction des
+            # rayons X ne les voit pas. On les ajoute donc par géométrie — et c'est là qu'il faut
+            # être honnête sur ce qu'on mesure.
+            avait_des_h = any(a.GetAtomicNum() == 1 for a in ref.GetAtoms())
             refh = Chem.AddHs(ref, addCoords=True)
-            if mol.GetNumAtoms() == refh.GetNumAtoms():
-                r2 = rdMolAlign.CalcRMS(mol, refh)
-        except Exception:
-            r2 = None
-        out.append({"heavy": None if r1 is None else round(r1, 2), "with_h": None if r2 is None else round(r2, 2)})
+            if mol.GetNumAtoms() != refh.GetNumAtoms():
+                pourquoi = ("nombres d'hydrogènes différents (%d contre %d) : protonation non "
+                            "comparable" % (mol.GetNumAtoms() - heavy.GetNumAtoms(),
+                                            refh.GetNumAtoms() - ref.GetNumAtoms()))
+            elif not avait_des_h:
+                # On le calcule quand même — il est demandé — mais on dit ce qu'il vaut : les
+                # hydrogènes de la référence ont été POSÉS par le logiciel, pas observés. L'écart
+                # mesure donc en partie le placement des H, et non la pose.
+                r2 = round(rdMolAlign.CalcRMS(mol, refh), 2)
+                pourquoi = ("hydrogènes de la référence ajoutés par le calcul (absents du "
+                            "cristal) : cet écart contient leur placement")
+            else:
+                r2 = round(rdMolAlign.CalcRMS(mol, refh), 2)
+        except Exception as exc:
+            r2, pourquoi = None, "écart avec hydrogènes incalculable (%s)" % exc
+        out.append({"heavy": None if r1 is None else round(r1, 2), "with_h": r2,
+                    "with_h_note": pourquoi})
     return out
 
 
@@ -774,6 +790,8 @@ def dock_one(spec, job, k, n, folder):
         if sdf and ref is not None:
             for p, r in zip(poses, rmsd_poses(sdf, ref)):
                 p["rmsd_heavy"], p["rmsd_h"] = r["heavy"], r["with_h"]
+                if r.get("with_h_note"):
+                    p["rmsd_h_note"] = r["with_h_note"]
             from rdkit import Chem
             Chem.MolToMolFile(ref, str(work / "reference.mol"))
         try:

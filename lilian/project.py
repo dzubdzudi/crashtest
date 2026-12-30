@@ -14,6 +14,17 @@ from typing import Dict, List, Optional
 
 from lilian import __version__
 
+def _tr(s):
+    """Traduit un MODÈLE de texte avant que ses valeurs n'y entrent.
+
+    Formaté d'abord, un message ne correspond plus à aucune entrée du dictionnaire et reste dans
+    sa langue d'origine. C'est ainsi qu'une interface se retrouve à moitié traduite sans que rien
+    ne le signale.
+    """
+    from lilian.traduction import tr_texte
+    return tr_texte(str(s)) if s else s
+
+
 PROJECT_FILE = "lilian_project.json"
 MOL_EXT = {".xyz", ".mol", ".sdf", ".pdb", ".mol2", ".cube", ".molden", ".cif"}
 
@@ -80,7 +91,7 @@ class Project:
     def import_file(self, src) -> Path:
         src = Path(src)
         if src.suffix.lower() not in MOL_EXT:
-            raise ValueError(f"Format non géré : {src.suffix}")
+            raise ValueError(_tr("Format non géré : %s") % src.suffix)
         p = self._unique(self.root / "molecules", _safe(src.stem), src.suffix.lower())
         shutil.copy2(src, p)
         return p

@@ -19,6 +19,17 @@ from typing import Callable, Dict, List, Optional, Tuple
 from lilian.engines import manager
 from lilian.md.worker_src import WORKER
 
+def _tr(s):
+    """Traduit un MODÈLE de texte avant que ses valeurs n'y entrent.
+
+    Formaté d'abord, un message ne correspond plus à aucune entrée du dictionnaire et reste dans
+    sa langue d'origine. C'est ainsi qu'une interface se retrouve à moitié traduite sans que rien
+    ne le signale.
+    """
+    from lilian.traduction import tr_texte
+    return tr_texte(str(s)) if s else s
+
+
 # (clé, étiquette, explication affichée sous le choix)
 TASKS = [
     ("md", "Dynamique classique (équilibrage + production)",
@@ -281,7 +292,7 @@ def run(workdir: Path, job: Dict, log: Callable[[str], None], cancel: Optional[C
     try:
         return json.loads(rf.read_text(encoding="utf-8"))
     except Exception as e:
-        return {"ok": False, "error": f"résultat illisible : {e}"}
+        return {"ok": False, "error": _tr("résultat illisible : %s") % e}
 
 
 # Codes de sortie de Windows qui ne correspondent à AUCUNE erreur Python : le processus a été tué par

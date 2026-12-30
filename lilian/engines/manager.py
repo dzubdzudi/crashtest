@@ -441,7 +441,7 @@ def download_mamba(log: Callable[[str], None]) -> Path:
     if dest.exists():
         return dest
     dest.parent.mkdir(parents=True, exist_ok=True)
-    log(f"Téléchargement de micromamba : {MAMBA_URL}")
+    log(_tr("Téléchargement de micromamba : %s") % MAMBA_URL)
     tmp = dest.with_suffix(".part")
     urllib.request.urlretrieve(MAMBA_URL, tmp)
     tmp.replace(dest)

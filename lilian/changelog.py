@@ -321,6 +321,169 @@ INSPIRED: List[Tuple[str, str]] = [
 # ----------------------------------------------------------------------------- journal des versions
 CHANGELOG: List[Release] = [
     Release(
+        "0.79.0", "2026-12-30",
+        "La RMN cesse d'être opaque, un docking rouvert retrouve sa protéine, une double liaison "
+        "cis se dessine cis, et cent cinq phrases traduites nulle part",
+        added=[
+            "<b>Multiplicité des signaux ¹H.</b> Règle du n+1 : un proton voisin de n protons "
+            "équivalents donne n+1 raies, dans les proportions du triangle de Pascal. Le CH₃ "
+            "d'un éthyle sort en triplet 1:2:1, le CH₂ en quadruplet 1:3:3:1, le CH d'un "
+            "isopropyle en septuplet 1:6:15:20:15:6:1. L'hydroxyle reste un singulet : il "
+            "échange trop vite pour coupler — et comme l'échange coupe dans LES DEUX SENS, c'est "
+            "aussi ce qui fait du CH₂ de l'éthanol un quadruplet et non un quintuplet.",
+            "<b>Nombre de protons au-dessus de chaque massif</b>, sous une accolade qui embrasse "
+            "toutes ses raies — et non le chiffre seul, qui laisse croire qu'il compte la raie "
+            "qu'il surmonte. Les protons magnétiquement équivalents sont comptés ensemble.",
+            "<b>Onglet « Informations générales » de la RMN.</b> Les écrans du TMS et la façon "
+            "dont la référence a été obtenue, le niveau et le milieu, puis le détail des "
+            "conformères : énergie relative, poids de Boltzmann, écart de forme au plus stable "
+            "mesuré sur les atomes lourds après recalage. Les conformères ÉCARTÉS y figurent "
+            "aussi, poids nul : sans cette ligne, on ne distingue pas « il n'y en avait qu'un » "
+            "de « il y en avait cinq et quatre ont été écartés ».",
+            "<b>Les géométries de la RMN sont écrites sur le disque</b>, un .xyz par conformère "
+            "dans « geometries/ », retenu ou écarté. Elles existaient en mémoire et "
+            "disparaissaient avec le processus : l'onglet Files d'un calcul RMN était vide, "
+            "alors que la première chose qu'on veut revoir pour juger un écran est la structure "
+            "sur laquelle il a été calculé.",
+            "<b>Le redocking dit pourquoi l'écart avec hydrogènes manque</b> quand il manque.",
+        ],
+        fixed=[
+            "<b>Un docking rouvert depuis un .lilian perdait sa protéine et toutes ses "
+            "interactions.</b> Le fichier de résultat garde des chemins ABSOLUS, justes sur la "
+            "machine qui a calculé et faux partout ailleurs — un projet envoyé à quelqu'un, des "
+            "fichiers ré-extraits, un dossier déplacé. Les scores et les poses s'affichaient "
+            "quand même, puisqu'ils sont dans le fichier ; tout ce qui demandait un FICHIER "
+            "échouait en silence. Les chemins sont maintenant ramenés sur le dossier d'où l'on "
+            "relit, et une protéine réellement introuvable est nommée dans le journal au lieu de "
+            "laisser une vue vide.",
+            "<b>Une double liaison cis se dessinait trans en 2D.</b> La mise à plat efface le "
+            "conformère et redessine la molécule ; la configuration n'était inscrite nulle part "
+            "sur les liaisons — elle n'existait que dans les coordonnées qu'on venait d'effacer "
+            "— alors le dessinateur plaçait les substituants comme il place tout le reste, en "
+            "zigzag. Le dessin contredisait l'étiquette « (Z) » posée juste à côté.",
+            "<b>Cent cinq phrases étaient traduites dans les tables sans que personne n'appelle "
+            "jamais le traducteur (9ᵉ famille).</b> Un gabarit rempli par <code>%</code> avant "
+            "d'être traduit ne correspond plus à aucune entrée : le texte affiché est différent "
+            "à chaque appel. Le piège est que la traduction EXISTAIT — le gabarit, lui, était "
+            "bien dans une table — si bien que le contrôle se déclarait satisfait pendant que la "
+            "phrase s'affichait en français.",
+            "<b>Le texte des exceptions traversait l'interface intact.</b> « aucun ligand "
+            "co-cristallisé trouvé pour le redocking » s'affichait tel quel dans un cadre "
+            "anglais : le gabarit qui l'accueille était traduit, son contenu non, et la phrase "
+            "finissait à moitié dans chaque langue. Les soixante-dix-sept messages levés par le "
+            "paquet ont tous une traduction, et un contrôle le vérifie.",
+            "<b>Les libellés du diagramme d'interactions restaient en français.</b> Ils "
+            "viennent d'un dictionnaire d'un AUTRE module : au point où ils sont dessinés, ce "
+            "n'est pas un texte littéral mais <code>LABELS.get(kind)</code>, et aucune règle ne "
+            "pouvait les voir.",
+            "<b>Dix-sept chaînes avaient deux anglais différents selon la table consultée</b>, "
+            "dont deux qui perdaient le symbole Å et une qui laissait des guillemets français "
+            "dans une phrase anglaise. Un contrôle lit désormais les tables ENSEMBLE.",
+            "<b>L'onglet RMN s'intitulait « Displacements »</b>, qui ne veut rien dire pour un "
+            "chimiste : « Déplacements » sert aussi à l'outil de déplacement de la vue 3D, et "
+            "une table de traduction ne distingue pas deux sens du même mot. L'onglet s'appelle "
+            "maintenant « Déplacements chimiques », donc « Chemical shifts ».",
+        ],
+        limits=[
+            "AUCUNE CONSTANTE DE COUPLAGE N'EST CALCULÉE : un calcul GIAO donne des écrans "
+            "magnétiques, pas des J — les obtenir demande les termes de contact de Fermi et un "
+            "tout autre calcul. L'écartement des raies emploie donc une valeur nominale de 7 Hz "
+            "et n'est pas à l'échelle de l'axe (7 Hz à 400 MHz valent 0,0175 ppm, soit moins "
+            "d'un pixel). La FORME du massif est juste, son étalement est indicatif.",
+            "La multiplicité est du PREMIER ORDRE. Quand deux protons couplés ont des "
+            "déplacements voisins (Δν ≲ 6 J), le massif réel n'est plus un multiplet de Pascal : "
+            "les intensités penchent l'une vers l'autre et des raies apparaissent. Ce cas est "
+            "signalé d'un « ? » plutôt que dessiné faussement.",
+            "Avec plusieurs partenaires inéquivalents, le massif est appelé « multiplet » et "
+            "rien de plus : « doublet de quadruplets » suppose deux J différents, donc huit "
+            "raies, et « quintuplet » suppose qu'ils sont égaux, donc cinq. Sans les valeurs, "
+            "trancher reviendrait à tirer au sort entre deux spectres qui ne se ressemblent pas.",
+        ],
+    ),
+    Release(
+        "0.78.0", "2026-12-29",
+        "Un plantage au démarrage de la musique, des atomes qui laissaient passer les orbitales, "
+        "des fréquences abandonnées en silence, et deux familles de français de plus",
+        added=[
+            "<b>L'ordre des liaisons suit la réaction.</b> Une C=C qui s'allonge vers 1,54 Å se "
+            "redessine simple, une C–N qui se raccourcit vers 1,28 Å se redessine double : c'est "
+            "le cœur chimique d'un chemin réactionnel, et on voyait jusqu'ici les liaisons du "
+            "point de départ du début à la fin. Seules les liaisons qui ont RÉELLEMENT changé de "
+            "longueur sont retouchées — sans quoi un benzène serait redessiné en simples et "
+            "doubles alternées dès la première image, un changement que la chimie ne demande pas.",
+            "<b>Le redocking dit pourquoi l'écart avec hydrogènes manque.</b> Un tiret muet ne "
+            "distingue pas deux situations opposées : le ligand du cristal n'a pas d'hydrogènes — "
+            "la diffraction ne les voit pas, c'est le cas courant — ou les deux molécules ne sont "
+            "pas protonées pareil. Dans le premier cas la valeur est maintenant donnée, avec "
+            "l'avertissement qu'elle contient le placement des hydrogènes POSÉS par le calcul et "
+            "non observés ; dans le second, la raison s'affiche à la place du tiret.",
+        ],
+        fixed=[
+            "<b>La musique plantait à la première mise en marche.</b> Le nombre de tours de "
+            "boucle attendait un entier et recevait un membre d'énumération. Mes essais "
+            "éprouvaient le réglage, le choix du fichier et la synthèse — tout ce qui entoure "
+            "cette ligne — sans jamais l'exécuter ; le contrôle porte désormais sur la "
+            "préparation du son elle-même.",
+            "<b>Les atomes ne cachaient pas les orbitales en rendu logiciel.</b> Le chemin de la "
+            "carte graphique recevait bien les atomes comme occulteurs ; celui du processeur ne "
+            "les a jamais reçus — et c'est celui qu'emploie une machine sans carte dédiée. Un "
+            "commentaire affirmait pourtant le contraire, ce qui a sans doute découragé d'aller "
+            "y voir.",
+            "<b>Optimisation + fréquences + ESP ne lançait pas les fréquences.</b> La règle qui "
+            "ramène les cases cochées à une tâche examinait « ESP » avant « fréquences » : on "
+            "attendait un spectre qui n'était jamais calculé, sans le moindre message. L'ordre "
+            "des tests décidait silencieusement de ce qu'on obtenait.",
+            "<b>Le pincement était inversé.</b> Il passait par le réglage d'inversion du "
+            "défilement, dont le sens est affaire de goût. Écarter les doigts agrandit, partout : "
+            "ce geste ne suit plus aucun réglage.",
+            "<b>La règle ne mesurait rien après un scan à deux couples.</b> Deux défauts "
+            "s'additionnaient : la série active restait la rouge, et l'affichage ne lisait que la "
+            "bleue. Chacun pris seul laissait croire l'autre impossible.",
+            "<b>Deux tables de traduction donnaient deux anglais différents pour dix-sept "
+            "chaînes.</b> Laquelle l'emporte dépendait de l'ordre de consultation, c'est-à-dire "
+            "de rien ; deux d'entre elles perdaient au passage le symbole Å, une autre laissait "
+            "des guillemets français dans une phrase anglaise. Chaque table, prise seule, était "
+            "juste — elles ne sont plus lues séparément.",
+            "<b>Une f-string n'est pas une chaîne (8ᵉ famille).</b> "
+            "<code>f\"{m.formula()} · {len(m.atoms)} atomes\"</code> ne contient, pour "
+            "l'analyseur, que des morceaux : « · » et « atomes ». Aucun n'est un texte entier, "
+            "donc aucun traducteur ne le cherche et aucune règle ne le relevait : la vue 3D "
+            "affichait « 6 atomes » sous une fenêtre anglaise. C'est un APERÇU d'interface qui "
+            "l'a montré, pas le contrôle — lequel se déclarait satisfait. Quinze textes de cette "
+            "forme ont été repris (vue 3D, docking, sessions, criblage, lecture XYZ, journaux de "
+            "PySCF et de la dynamique), et la règle recolle désormais les morceaux avant de "
+            "juger. Elle a fallu l'armer d'une liste de mots français SANS accent — un accent "
+            "trahit le français tout seul, « atomes » non — choisis pour ne pas exister en "
+            "anglais : « image », « pose » et « session » en sont absents, malgré l'envie.",
+            "<b>Un bouton raccourci se rendait introuvable (7ᵉ famille).</b> Il n'affiche pas son "
+            "libellé mais sa version élidée, « Affiner autour du m… », qui ne figure dans aucune "
+            "table : la recherche échouait et il restait en français alors que sa traduction "
+            "existait à quelques lignes de là. Il traduit désormais avant de raccourcir.",
+            "<b>Un libellé qui sert aussi de nom d'état était muet au contrôle.</b> « tout » est "
+            "comparé ailleurs comme mode de carte, ce qui le faisait exclure partout — y compris "
+            "là où c'est le libellé d'un bouton du criblage, précisément celui qui a été signalé. "
+            "Un nom d'état se compare ; il ne se range pas dans une table d'affichage.",
+            "<b>La corbeille de session était sous le pouce.</b> À trois pixels du crayon, sur une "
+            "ligne qu'on clique pour changer de session : un doigt qui ripe effaçait une session "
+            "entière. Elle passe au clic droit, avec confirmation nommant ce qui sera perdu.",
+            "<b>« Un seul graphe » restait proposé sur un graphe à une seule série.</b> La case "
+            "était masquée à la configuration, jamais sur l'écran de résultat.",
+            "<b>Les liaisons se figeaient dès qu'on poussait le curseur à la main</b>, et "
+            "s'arrêter sur une image pour la regarder de près remettait celles du départ.",
+        ],
+        limits=[
+            "La suite comporte désormais un garde-fou de langue (tests/conftest.py) : charger "
+            "l'outil de détection dans le processus passe l'interface en anglais pour comparer "
+            "chaque texte à sa traduction, et un outil n'a aucune raison de la remettre. Un "
+            "contrôle du criblage attendait « Masse molaire » et lisait « Molecular weight » — "
+            "il passait seul et échouait en suite, ce qui fait douter du code plutôt que du "
+            "voisinage.",
+            "La règle qui exige l'enrobage des textes DESSINÉS (6ᵉ famille) ne sait pas lire un "
+            "texte construit dans une variable puis peint : elle vérifie l'appel, pas la "
+            "provenance de la chaîne. Les 28 sites existants ont été repris à la main.",
+        ],
+    ),
+    Release(
         "0.77.0", "2026-12-29",
         "Musique d'ambiance synthétisée par Lilian, et le logiciel dit pourquoi une carte "
         "graphique n'est pas utilisée",

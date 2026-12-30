@@ -1,6 +1,12 @@
 """Lecture/écriture XYZ minimale (sans dépendance)."""
 from typing import List, Tuple
 
+def _tr(s):
+    """Traduit un MODÈLE de texte avant que ses valeurs n'y entrent."""
+    from lilian.traduction import tr_texte
+    return tr_texte(str(s)) if s else s
+
+
 Atom = Tuple[str, float, float, float]
 
 
@@ -19,7 +25,7 @@ def parse_xyz(text: str) -> List[Atom]:
             raise ValueError("Nombre d'atomes incohérent : %d annoncé(s), %d trouvé(s)"
                              % (n, len(atoms)))
         if len(p) < 4:
-            raise ValueError(f"Ligne XYZ invalide : {l!r}")
+            raise ValueError(_tr("Ligne XYZ invalide : %r") % (l,))
         atoms.append((p[0].capitalize(), float(p[1]), float(p[2]), float(p[3])))
     if len(atoms) != n:
         raise ValueError("Nombre d'atomes incohérent")

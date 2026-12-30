@@ -10,6 +10,11 @@ import time
 from pathlib import Path
 from typing import Dict, List, Optional
 
+def _tr(s):
+    """Traduit un MODÈLE de texte avant que ses valeurs n'y entrent."""
+    from lilian.traduction import tr_texte
+    return tr_texte(str(s)) if s else s
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE IF NOT EXISTS sessions(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, pos INTEGER);
@@ -100,7 +105,7 @@ class LilianProject:
     def open(cls, path, copie_de_travail: bool = True) -> "LilianProject":
         path = Path(path)
         if not path.exists():
-            raise FileNotFoundError(f"Projet introuvable : {path}")
+            raise FileNotFoundError(_tr("Projet introuvable : %s") % path)
         travail = None
         a_ouvrir = path
         if copie_de_travail:

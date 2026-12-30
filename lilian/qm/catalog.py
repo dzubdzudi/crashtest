@@ -296,6 +296,14 @@ def resolve_task(selected) -> str:
     if "fukui" in s:
         return "fukui_opt" if geom in ("opt", "optts") else "fukui"
     if "esp" in s:
+        # LES FRÉQUENCES NE SONT PAS ABANDONNÉES PARCE QU'ON A AUSSI DEMANDÉ UNE CARTE.
+        #
+        # Cette règle examinait « esp » avant « freq » : cocher optimisation, fréquences et ESP
+        # donnait `esp_opt`, et le hessien n'était jamais calculé — sans message, sans spectre, et
+        # sans que rien ne distingue ce calcul d'un calcul de fréquences réussi. L'ordre des tests
+        # décidait donc silencieusement de ce qui serait calculé.
+        if "freq" in s and geom == "opt":
+            return "esp_optfreq"
         return "esp_opt" if geom in ("opt", "optts") else "esp"
     if "nmr" in s:
         return "nmr"
@@ -332,6 +340,7 @@ MOTS_CLES_PAR_TACHE = {
     "tddft": {"tddft"},
     "esp": {"esp"},
     "esp_opt": {"esp", "opt"},
+    "esp_optfreq": {"esp", "opt", "freq"},
     "fukui": {"fukui"},
     "fukui_opt": {"fukui", "opt"},
     "neb": {"neb"},
