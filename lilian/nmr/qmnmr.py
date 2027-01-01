@@ -478,4 +478,8 @@ def run_nmr(m, workdir: Path, s: NmrSettings, log: Callable[[str], None] = lambd
             "level": pyscfrun.level_slug(s.level_index), "solvent": "%s / %s" % (s.pcm_model, _tr(s.solvent)),
             "temperature": s.temperature, "geometry": kept[0][0].get("geom"),
             "conformeres": conformeres,
-            "boltzmann_cut": s.boltzmann_cut}
+            "boltzmann_cut": s.boltzmann_cut,
+            # SANS CETTE LIGNE, L'ONGLET FILES EST VIDE. Il se remplit depuis `res["dir"]`, que ce
+            # résultat ne portait pas : le dossier existait, les fichiers aussi, et le panneau
+            # cherchait dans une chaîne vide.
+            "dir": str(workdir)}

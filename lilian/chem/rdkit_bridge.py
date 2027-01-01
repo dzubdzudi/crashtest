@@ -164,7 +164,21 @@ def _apply_dirs(m: Molecule, mol, heavy: List[int]):
 def _heavy_with_3d_chirality(m: Molecule):
     """(mol sans H avec étiquettes de chiralité déduites de la 3D, indices lourds du modèle)."""
     full = to_rdkit(m)
-    Chem.AssignChiralTypesFrom3D(full)
+    # LA CHIRALITÉ N'EST PAS TOUTE LA STÉRÉOCHIMIE.
+    #
+    # `AssignChiralTypesFrom3D` ne regarde que les centres TÉTRAÉDRIQUES : elle ne dit rien d'une
+    # double liaison. La molécule repartait donc vers le dessinateur sans que sa configuration Z/E
+    # soit inscrite nulle part, et le dessinateur la replaçait comme il place tout le reste — en
+    # zigzag, c'est-à-dire trans. La queue d'une molécule cis ressortait dessinée E à côté d'une
+    # étiquette « (Z) » calculée, elle, sur la 3D intacte.
+    #
+    # `AssignStereochemistryFrom3D` fait les deux : les centres et les doubles liaisons.
+    try:
+        Chem.AssignStereochemistryFrom3D(full)
+    except Exception:
+        # Molécule plate ou trop petite pour qu'il y ait une 3D : au pire on retombe sur l'ancien
+        # comportement, qui traitait déjà la chiralité.
+        Chem.AssignChiralTypesFrom3D(full)
     heavy = [i for i, a in enumerate(m.atoms) if a.el != "H"]
     mh = Chem.RemoveHs(full, sanitize=False)
     if mh.GetNumAtoms() != len(heavy):

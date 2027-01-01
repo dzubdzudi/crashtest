@@ -321,6 +321,172 @@ INSPIRED: List[Tuple[str, str]] = [
 # ----------------------------------------------------------------------------- journal des versions
 CHANGELOG: List[Release] = [
     Release(
+        "0.82.0", "2027-01-01",
+        "Le Lacrimosa chanté, et le chat : vingt-deux robes, trois styles, et des manuls",
+        added=[
+            "<b>Le Lacrimosa est maintenant la LIGNE DE CHANT du chœur</b>, et non plus la seule "
+            "introduction d'orchestre. Le chœur entre à la troisième mesure, après les deux "
+            "mesures de cordes, comme dans la partition ; « judicandus homo reus » monte par "
+            "demi-tons — mi♭, mi, fa, fa♯, sol, sol♯ — jusqu'à l'unique la aigu, en croissant "
+            "jusqu'au forte ; l'unique do♯ grave tombe sur le dernier « requiem » ; l'Amen ferme "
+            "sur une tierce picarde, de sol mineur à ré majeur. Le tempo est celui qui est écrit, "
+            "Larghetto à 46 à la noire pointée : l'ancien réglage allait à 87, soit le double.",
+            "<b>Le chat : vingt-deux robes et trois styles de dessin</b>, à 80 px. Les styles sont "
+            "ceux retenus : <b>A</b> rond et uni, <b>B</b> contour net, <b>C</b> rond et tigré. "
+            "Le style et la robe sont INDÉPENDANTS et tous deux tirés au sort à l'affichage : un "
+            "bengal en style B est un bengal cerné, et l'on ne revoit pas deux fois le même chat.",
+            "<b>Trois manuls</b> (chats de Pallas), et ils ne sont pas des chats gris : oreilles "
+            "petites, rondes et posées BAS SUR LES CÔTÉS du crâne, face large et aplatie, "
+            "pupilles RONDES là où le chat domestique a une fente, anneau clair autour de l'œil, "
+            "corps trapu, queue touffue annelée à bout noir. Ces traits sont de la charpente, pas "
+            "de la couleur : un test mesure que le manul est bien plus large et plus bas qu'un "
+            "chat domestique, sur les pixels et non sur l'intention.",
+            "<b>Les sept poses</b> — assis, marche, saut, chasse, dort, caresse, porté par la "
+            "nuque — valent pour les vingt-deux robes et les trois styles, soit 462 combinaisons, "
+            "toutes vérifiées.",
+        ],
+        fixed=[
+            "<b>La queue était de la couleur des RAYURES</b>, et non du corps. Sur l'esquisse "
+            "d'origine, qui n'avait qu'une robe rousse, la nuance passait pour une ombre ; avec "
+            "un brun tigré, le chat se retrouvait affublé d'une queue presque noire, d'une autre "
+            "bête. Les anneaux, eux, suivent maintenant la courbe de la queue au lieu d'être "
+            "placés à côté.",
+            "<b>Le sprite se faisait trancher par son propre bord.</b> Deux causes, toutes deux "
+            "invisibles sans mesurer les pixels : la dilatation des races massives partait de "
+            "l'origine au lieu du centre — réduire la marge ne changeait donc RIEN au "
+            "débordement —, et les pieds étaient posés sur le bord bas de la case, si bien que "
+            "le chat touchait toujours le bas. La main qui le soulève par la nuque sortait, elle "
+            "aussi, par le haut.",
+            "<b>Les chats blancs se perdaient sur fond clair.</b> Un test mesure désormais le "
+            "contraste de chaque robe dans chaque style contre un fond d'interface.",
+        ],
+    ),
+    Release(
+        "0.81.0", "2027-01-01",
+        "Grand ménage de langue — et la réponse à « comment cette erreur a-t-elle été oubliée » — "
+        "plus les cinq défauts signalés sur le criblage",
+        added=[
+            "<b>La fenêtre du code de reproductibilité va maintenant dans les deux sens.</b> Le "
+            "code s'affiche dans un champ dont on peut le prendre, avec un bouton <b>Copier</b> ; "
+            "et l'on peut <b>coller un code pour rouvrir la chaîne qu'il décrit</b>, directement "
+            "dans la fenêtre de criblage. Un code de reproductibilité qui ne se relit pas n'en est "
+            "pas un : c'est le sens même du mot. Un code refusé laisse la chaîne en place.",
+            "<b>Une rangée de boutons ou de cases passe à la ligne quand la largeur manque</b> "
+            "(<code>lilian.ui.enrouler</code>). C'est ce qui empêchait de rétrécir la fenêtre du "
+            "diagramme d'interactions : une rangée ordinaire impose la SOMME des largeurs de ce "
+            "qu'elle contient. La vue descend maintenant sous 300 px de large au lieu de 1 100.",
+        ],
+        changed=[
+            "<b>Déplacer une brique ne déplace plus qu'elle.</b> Le plan emportait jusqu'ici tout "
+            "l'aval par les fils, ET toute brique posée à droite sur la même ligne — y compris "
+            "des briques qu'aucun fil ne reliait, puisque ce second critère ne demandait qu'un "
+            "voisinage géométrique. L'intention était d'épargner le rangement d'une chaîne ; "
+            "vécue, elle donnait un plan qui part tout seul.",
+            "<b>La chaîne de criblage prête à l'emploi trie APRÈS le docking.</b> Le classement "
+            "« garder les N meilleurs » était placé avant l'étape de docking, donc il triait sur "
+            "un score qui n'existait pas encore.",
+            "<b>F11 bascule le mode « canevas seul » depuis le canevas lui-même</b>, et non plus "
+            "seulement par un raccourci de fenêtre, dont l'effet dépend de ce qui a le focus et "
+            "de ce que le gestionnaire de fenêtres a déjà pris.",
+            "<b>Grand ménage de langue.</b> Deux cent quatre-vingt-neuf textes français restaient "
+            "visibles sous une interface anglaise : les proportions de l'air (« 78,08 % (air "
+            "sec) »), les noms de la bibliothèque BIO (« Acide muramique », « sels biliaires », "
+            "« huile de ricin »…), les lignes des briques de criblage (« calcule : », "
+            "« filtre : », « sels, doublons, formes »), les familles de pKa, les étiquettes des "
+            "points critiques QTAIM, le diagramme d'interactions en entier.",
+        ],
+        fixed=[
+            "<b>Pourquoi ces textes avaient échappé au contrôle.</b> Le détecteur ne reconnaissait "
+            "le français qu'à ses ACCENTS et à une trentaine de mots. Or « Copier le tableau », "
+            "« H sur carbone » et « Ouvrir cette chaîne » n'en portent aucun : ils passaient pour "
+            "de l'anglais. Deux marques les rattrapent désormais — un vocabulaire de trois cents "
+            "mots sans accent, et la <b>typographie française</b> : virgule décimale (« 78,08 » "
+            "contre « 78.08 »), espace avant « : ; ! ? », guillemets « ». Les feuilles de style "
+            "sont exemptées, sans quoi tout CSS passerait pour une phrase française.",
+            "<b>Défaut créé par la traduction elle-même.</b> La couleur des lignes de brique "
+            "venait d'un test sur le préfixe « calcule » ou « filtre », écrit en dur. Une fois "
+            "les intitulés traduits, la ligne anglaise commence par « computes: » : les deux "
+            "couleurs disparaissaient. Le préfixe est maintenant comparé dans la langue affichée.",
+            "<b>Incohérences d'anglais</b> : « bricks » et « blocks » désignaient la même chose "
+            "selon l'endroit ; c'est « blocks » partout.",
+        ],
+    ),
+    Release(
+        "0.80.0", "2027-01-01",
+        "Six musiques au lieu d'une, une seule frise pour MD/SMD/US, et trois corrections qui "
+        "portaient jusqu'ici sur le chemin qui ne sert pas",
+        added=[
+            "<b>Six pièces du domaine public, toutes synthétisées ici</b> : Beethoven (clair de "
+            "lune), Mozart (Lacrimosa du Requiem, sonate K. 545), Chopin (prélude op. 28 nº 4), "
+            "Satie (Gymnopédie nº 1), Bach (prélude BWV 846). Avec un <b>ordre aléatoire en "
+            "boucle</b> : les morceaux sont battus comme un jeu de cartes — chacun passe une "
+            "fois avant que le tour ne recommence, et jamais deux fois de suite. Tirer au hasard "
+            "à chaque fois donnerait des répétitions immédiates, qui s'entendent comme un défaut "
+            "et non comme du hasard.",
+            "<b>Une seule frise pour la dynamique.</b> Les quatre premières étapes — "
+            "préparation, minimisation, chauffage, équilibrage — sont les mêmes pour MD, SMD, US "
+            "et PMF : le moteur les exécute de la même façon, dans le même dossier, et écrit le "
+            "même rapport. La frise bifurque donc après l'équilibrage, et l'on choisit la suite "
+            "à cet endroit. Essayer un tirage après une production ne demande plus de refaire "
+            "l'équilibrage.",
+            "<b>Le spectre RMN s'enregistre en PNG à 600 dpi</b>, un fichier par noyau. Le tracé "
+            "est REDESSINÉ à cette taille, pas agrandi : les traits et les caractères restent "
+            "nets au lieu de se pixeliser, et la résolution est inscrite dans le fichier pour "
+            "qu'un traitement de texte le place à la bonne taille physique.",
+            "<b>Les valeurs RMN ont un bouton par noyau</b>, ¹H et ¹³C séparés : tout écrire "
+            "ensemble sur une molécule un peu grande donne un nuage de nombres où l'on ne trouve "
+            "plus rien.",
+        ],
+        fixed=[
+            "<b>Les atomes ne cachaient toujours pas les orbitales.</b> Le rendu par le "
+            "PROCESSEUR était corrigé et vérifié ; celui de la CARTE GRAPHIQUE, non — et c'est "
+            "lui qui tourne. Il reconstruisait la profondeur de la sphère avec "
+            "<code>gl_FragDepth</code> ; quand la carte refuse cette fonction, ce qui est "
+            "courant sur une carte intégrée, le repli ne pouvait écrire que la profondeur du "
+            "CENTRE, et tout lobe passant dans la moitié avant de la boule se dessinait "
+            "par-dessus. L'occultation emploie désormais de vraies sphères en triangles, qui ne "
+            "demandent aucune extension. Le diagnostic de la vue dit lequel des chemins a servi.",
+            "<b>« Appliquer cette image » gardait les liaisons du départ.</b> Un alcène devenu "
+            "alcane restait inscrit comme double tout en ayant 1,54 Å, et la liaison "
+            "nouvellement formée s'ajoutait par-dessus : un carbone à cinq liaisons. La molécule "
+            "adopte maintenant les liaisons que l'animation montrait. Le seuil de relecture "
+            "passe de 0,12 à 0,08 Å, pour que le changement tombe au passage du col et non au "
+            "dernier tiers ; les cycles aromatiques en sont exemptés, sans quoi un benzène "
+            "alternerait au moindre frémissement.",
+            "<b>La double liaison dessinée E alors qu'elle est Z.</b> J'avais corrigé "
+            "<code>layout_2d</code> ; l'interface appelle <code>layout_2d_from_3d</code> EN "
+            "PREMIER et n'emploie l'autre qu'en repli — mon correctif portait sur le chemin qui "
+            "ne sert pas. Et la cause, dans le bon chemin, était voisine : "
+            "<code>AssignChiralTypesFrom3D</code> n'assigne que les centres tétraédriques, "
+            "jamais la configuration d'une double liaison.",
+            "<b>Le bouton « afficher les valeurs » ne les remettait pas.</b> La clé était "
+            "fausse : on relisait <code>result[\"predictions\"]</code>, que rien n'écrit jamais "
+            "— le résultat range ses signaux sous <code>preds</code>. La condition était donc "
+            "toujours fausse et l'on tombait dans la branche qui EFFACE.",
+            "<b>L'onglet Files d'un calcul RMN était vide.</b> Il se remplit depuis le dossier du "
+            "résultat, que le calcul ne posait pas : le dossier existait, les fichiers aussi, et "
+            "le panneau cherchait dans une chaîne vide.",
+            "<b>Le mot « proton » a disparu de l'interface RMN</b>, remplacé par « hydrogène ».",
+            "<b>Le tempo de la Sonate au clair de lune était 40 % trop rapide.</b> Un Adagio "
+            "sostenuto joué à 85 à la noire n'est plus un adagio, et c'est sans doute ce qui le "
+            "rendait méconnaissable.",
+        ],
+        limits=[
+            "JE NE PEUX PAS ÉCOUTER CE QUE CE LOGICIEL PRODUIT. Ce qui est vérifié, parce que "
+            "cela se mesure : les hauteurs, les durées, le tempo, l'absence de saturation, le "
+            "raccord de la boucle aux deux bouts, l'équilibre entre les voix. Ce qui ne l'est "
+            "pas : si cela sonne bien. Ce sont des réductions courtes — la figure d'ouverture et "
+            "son squelette harmonique —, pas des transcriptions intégrales.",
+            "Le Lacrimosa rendu est l'INTRODUCTION D'ORCHESTRE, pas la ligne de chant. Écrire de "
+            "mémoire une ligne vocale que je ne peux pas vérifier, sous le nom d'une œuvre que "
+            "beaucoup connaissent par cœur, serait la plus sûre façon de produire du faux et de "
+            "le signer Mozart.",
+            "L'occultation par sphères couvre jusqu'à 400 atomes ; au-delà, la géométrie des "
+            "sphères pèserait plus que la surface qu'elle masque, et l'on repasse aux panneaux. "
+            "Une orbitale se regarde sur une molécule, pas sur une protéine entière.",
+        ],
+    ),
+    Release(
         "0.79.0", "2026-12-30",
         "La RMN cesse d'être opaque, un docking rouvert retrouve sa protéine, une double liaison "
         "cis se dessine cis, et cent cinq phrases traduites nulle part",

@@ -112,6 +112,89 @@ def stages_de(task: str):
     return [(k, DESCRIPTIONS[k][0], DESCRIPTIONS[k][1]) for k in cles]
 
 
+#: Étapes COMMUNES aux quatre tâches. Ce n'est pas une ressemblance de surface : le moteur les
+#: exécute littéralement de la même façon, dans le même dossier, et écrit le même rapport.
+#: Production, tirage et fenêtres ne se séparent qu'à la cinquième.
+#:
+#: ELLES SE DÉDUISENT DE `ETAPES_PAR_TACHE`, ET NE SONT PAS RECOPIÉES. Les avoir écrites à la main
+#: avait déjà coûté deux étapes : la branche « production » y avait perdu l'analyse et la MM/GBSA,
+#: parce que la liste avait été reprise de l'ordre du worker, qui s'arrête plus tôt. Deux listes
+#: qui doivent rester d'accord finissent toujours par ne plus l'être.
+ETAPES_COMMUNES = [k for k in ETAPES_PAR_TACHE["md"]
+                   if all(k in v for v in ETAPES_PAR_TACHE.values() if len(v) > 2)]
+
+#: Clé de l'embranchement. Ce n'est pas une étape du moteur : rien ne s'y calcule. C'est l'endroit
+#: où l'on choisit laquelle des trois suites on veut, et la frise a besoin d'un rond pour le dire.
+CLE_BIFURCATION = "suite"
+
+#: Ce que chaque branche ajoute après l'embranchement. Les ÉTAPES viennent de `ETAPES_PAR_TACHE`
+#: — une seule source — ; seuls le titre et l'explication sont propres à l'embranchement.
+_TEXTES_DE_BRANCHE = {
+    "md": ("Production",
+           "Dynamique libre, à température et pression imposées. C'est la trajectoire dont on "
+           "tire les RMSD, les liaisons hydrogène, la MM/GBSA."),
+    "smd": ("Tirage (SMD)",
+            "On tire le ligand à vitesse constante et l'on enregistre la force. Donne un chemin "
+            "de sortie et un travail, à partir desquels se préparent les fenêtres."),
+    "us": ("Fenêtres (umbrella)",
+           "Une série de dynamiques contraintes le long de la coordonnée, chacune autour d'une "
+           "valeur imposée. C'est l'échantillonnage dont le PMF a besoin."),
+    "pmf": ("Fenêtres + PMF",
+            "Les fenêtres, puis la reconstruction du profil d'énergie libre par WHAM."),
+}
+
+BRANCHES = {nom: {"etapes": [k for k in ETAPES_PAR_TACHE[nom] if k not in ETAPES_COMMUNES],
+                  "titre": titre, "quoi": quoi}
+            for nom, (titre, quoi) in _TEXTES_DE_BRANCHE.items()}
+
+#: Toutes les étapes qu'une frise unifiée doit porter, dans l'ordre où elles se suivent.
+#: « us » n'y figure qu'une fois, bien que deux branches l'emploient.
+def etapes_unifiees():
+    """[(clé, libellé, explication)] pour les étapes communes, l'embranchement et toutes les suites."""
+    vues, cles = set(), list(ETAPES_COMMUNES)
+    for k in cles:
+        vues.add(k)
+    sortie = [(k, DESCRIPTIONS[k][0], DESCRIPTIONS[k][1]) for k in cles]
+    sortie.append((CLE_BIFURCATION, "Suite",
+                   "Les quatre étapes précédentes sont les mêmes pour tout le monde. C'est ici "
+                   "que le chemin se sépare : production libre, tirage, ou fenêtres."))
+    # L'ORDRE DE LA FRISE DOIT RESPECTER CELUI DE CHAQUE BRANCHE.
+    #
+    # Les ronds sont posés une fois puis montrés ou cachés : leur ordre est donc FIXE, et le même
+    # pour les quatre suites. Prendre simplement l'union branche par branche plaçait « analyse »
+    # avant « tirage », parce que la branche « production » la mentionne la première : le SMD
+    # affichait alors ses étapes dans le désordre. Cet ordre-ci satisfait les quatre à la fois, et
+    # `ordre_respecte()` le vérifie plutôt que de le supposer.
+    for k in ORDRE_DES_SUITES:
+        if k in vues:
+            continue
+        vues.add(k)
+        sortie.append((k, DESCRIPTIONS[k][0], DESCRIPTIONS[k][1]))
+    return sortie
+
+
+#: Ordre commun des étapes d'après l'embranchement. Voir `etapes_unifiees`.
+ORDRE_DES_SUITES = ["production", "smd", "us", "wham", "analysis", "mmgbsa"]
+
+
+def ordre_respecte() -> bool:
+    """Chaque branche retrouve-t-elle SES étapes dans SON ordre, une fois la frise filtrée ?"""
+    rang = {k: i for i, k in enumerate(ORDRE_DES_SUITES)}
+    for nom, b in BRANCHES.items():
+        propres = b["etapes"]
+        if any(k not in rang for k in propres):
+            return False
+        if [rang[k] for k in propres] != sorted(rang[k] for k in propres):
+            return False
+    return True
+
+
+def branche_de(task: str) -> str:
+    """La branche correspondant à une tâche, « md » par défaut."""
+    t = str(task or "md")
+    return t if t in BRANCHES else "md"
+
+
 WATER_MODELS = ["tip3p", "tip3pfb", "spce", "tip4pew"]
 PROTEIN_FF = ["amber14-all.xml", "amber99sbildn.xml", "charmm36.xml"]
 # GAFF n'est PAS proposé : il demande AmberTools, qui n'a aucun binaire Windows sur conda-forge et n'existe pas

@@ -540,7 +540,7 @@ def diagnostic() -> str:
         try:
             pkgs = sorted(p.name for p in site.iterdir() if not p.name.endswith((".dist-info", ".pth")))
         except OSError as e:
-            pkgs = [f"(illisible : {e})"]
+            pkgs = [_tr("(illisible : %s)") % e]
         lines.append(f"site-packages : {site}")
         lines.append("  " + _tr("%d entrées :") % len(pkgs) + " " + ", ".join(pkgs[:80])
                      + (" …" if len(pkgs) > 80 else ""))

@@ -21,11 +21,19 @@ def clear_notes(m: Molecule):
     m.changed("geom")
 
 
-def apply_notes(m: Molecule, preds: List[Dict]):
-    """Écrit les déplacements sur les atomes : C sur le carbone, H sur chaque hydrogène (ou sur le C si H masqués)."""
+def apply_notes(m: Molecule, preds: List[Dict], noyaux=None):
+    """Écrit les déplacements sur les atomes : C sur le carbone, H sur chaque hydrogène.
+
+    `noyaux` restreint l'écriture à certains noyaux (« 1H », « 13C »). Un spectre ¹H et un spectre
+    ¹³C ne se lisent pas au même moment : tout afficher ensemble sur une molécule un peu grande
+    donne un nuage de nombres où l'on ne trouve plus rien.
+    """
+    garder = None if noyaux is None else set(noyaux)
     for a in m.atoms:
         a.note, a.note_color = "", None
     for p in preds:
+        if garder is not None and p.get("nucleus") not in garder:
+            continue
         col = COLORS.get(p.get("conf", "qm"), COLORS["qm"])
         if p["nucleus"] == "13C":
             a = m.atoms[p["atom"]]
