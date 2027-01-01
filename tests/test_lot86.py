@@ -270,16 +270,44 @@ class LeReglageEstALArretParDefaut(unittest.TestCase):
         self.assertTrue(sien.exists())
 
     def test_un_fichier_disparu_revient_a_la_synthese(self):
+        """Un fichier désigné qui n'existe plus ne doit pas faire taire la musique.
+
+        CE TEST ÉTAIT INSTABLE, ET C'EST LA SYNTHÈSE DIFFÉRÉE QUI L'AVAIT RENDU TEL.
+        Écrit à l'époque où la synthèse se faisait sur place, il attendait un chemin de fichier
+        en retour immédiat. Depuis que le calcul part dans un fil — il le fallait, le clair de
+        lune demande près de quatre secondes et gelait la fenêtre — `_chemin_a_jouer` rend ""
+        tant que le morceau n'est pas écrit. Le test ne passait donc plus que si un essai
+        précédent avait déjà rempli le cache sur le disque : seul il réussissait, en lot il
+        échouait, et l'ordre des fichiers décidait du résultat.
+
+        On vérifie maintenant le vrai contrat, en deux temps, ce qui est stable quel que soit
+        l'état du cache : le chemin rendu n'est JAMAIS celui qui a disparu, et la synthèse finit
+        par produire un .wav.
+        """
         from lilian.ui import musique
+        from lilian import ambiance
         from PySide6.QtCore import QSettings
         reel = musique._reglages
         r = QSettings("Lilian", "LilianEssai86")
         musique._reglages = lambda: r
         self.addCleanup(lambda: setattr(musique, "_reglages", reel))
         r.setValue(musique.CLE_FICHIER, "/un/chemin/qui/n/existe/pas.wav")
-        chemin = musique.Ambiance()._chemin_a_jouer()
-        self.assertTrue(chemin.endswith(".wav"))
-        self.assertNotIn("n/existe/pas", chemin)
+        a = musique.Ambiance()
+        chemin = a._chemin_a_jouer()
+        self.assertNotIn("n/existe/pas", chemin,
+                         "il tente de jouer un fichier qui n'existe plus")
+        self.assertIn(chemin[-4:], (".wav", ""), "chemin inattendu : %r" % chemin)
+        if chemin:
+            return                              # le cache était déjà rempli : rien à attendre
+        # Le cache était vide : on fait le calcul ici même, comme le ferait le fil, et l'on
+        # vérifie qu'il aboutit à un fichier lisible. C'est ce que l'utilisateur finit par
+        # entendre, et c'est donc cela qui mérite d'être garanti.
+        cible = ambiance.fichier_de_musique(cle=musique.morceau_choisi())
+        rendu = ambiance.rendre(cible, cle=musique.morceau_choisi())
+        self.assertTrue(str(rendu).endswith(".wav"))
+        self.assertTrue(pathlib.Path(rendu).exists(), "la synthèse n'a rien écrit")
+        self.assertGreater(pathlib.Path(rendu).stat().st_size, 1000,
+                           "le fichier produit est vide")
 
     def test_la_fenetre_de_reglage_s_ouvre_et_porte_le_credit(self):
         app = _app()

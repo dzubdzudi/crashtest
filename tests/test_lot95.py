@@ -103,16 +103,35 @@ class LaGrimpeEstUneSequenceEtNonUnHasard(unittest.TestCase):
             self.assertGreater(vus[etape], 0, "%s n'arrive jamais" % etape)
 
     def test_l_ordre_des_etapes_est_toujours_respecte(self):
-        """On ne tombe pas avant d'avoir grimpé. Une séquence est là pour cela."""
+        """On ne tombe pas avant d'avoir grimpé. Une séquence est là pour cela.
+
+        LE TEST NE DÉCOUPE PLUS PAR QUATRE.
+        Première version : elle relevait les quatre états de la grimpe, les découpait en
+        tranches de quatre et comparait chaque tranche à la suite attendue. Cela supposait que
+        ces quatre états n'arrivent QUE pendant une escalade — ce qui a cessé d'être vrai le
+        jour où le chat s'est mis à sauter tout seul, puisqu'un bond se termine lui aussi par
+        « atterrit ». Le découpage se décalait alors d'un cran et le test criait au désordre
+        alors que les escalades étaient parfaitement ordonnées.
+
+        On vérifie maintenant l'invariant lui-même, qui ne dépend d'aucun découpage : on ne
+        s'accroche qu'après avoir grimpé, et on ne tombe qu'après s'être accroché.
+        """
         for graine in range(8):
             _c, _m, _v, _h, traces = _simuler(900, graine)
             suite = [e for i, e in enumerate(traces)
-                     if e in ("grimpe", "accroche", "tombe", "atterrit")
+                     if e in ("grimpe", "accroche", "tombe")
                      and (i == 0 or traces[i - 1] != e)]
-            attendu = ["grimpe", "accroche", "tombe", "atterrit"]
-            for k in range(0, len(suite) - 3, 4):
-                self.assertEqual(suite[k:k + 4], attendu,
-                                 "graine %d : séquence %s" % (graine, suite[k:k + 4]))
+            precedent = None
+            for e in suite:
+                if e == "accroche":
+                    self.assertEqual(precedent, "grimpe",
+                                     "graine %d : accroché sans avoir grimpé (%s)"
+                                     % (graine, suite))
+                elif e == "tombe":
+                    self.assertEqual(precedent, "accroche",
+                                     "graine %d : tombé sans être accroché (%s)"
+                                     % (graine, suite))
+                precedent = e
 
     def test_il_monte_vraiment_jusqu_au_plafond(self):
         m = Monde(0, 0, 1280, 800, (640.0, 400.0), 80)
@@ -185,19 +204,53 @@ class IlReagitAuLogiciel(unittest.TestCase):
         self.assertLess(c.regard[1], -0.3, "et en HAUT")
 
     def test_il_se_tourne_vers_ce_qu_il_regarde(self):
-        """Un chat qui fixe quelque chose derrière lui, la tête à l'envers, fait peur."""
+        """Un chat qui fixe quelque chose derrière lui, la tête à l'envers, fait peur.
+
+        LA CONVENTION A ÉTÉ CORRIGÉE, ET CE TEST GARDAIT L'ERREUR. Le sprite est dessiné tourné
+        vers la GAUCHE, donc `miroir` doit être levé pour aller à DROITE. Huit endroits posaient
+        l'inverse, et ce test exigeait lui aussi l'inverse — il confirmait donc le défaut au lieu
+        de l'attraper. C'est ce que l'utilisateur a vu à l'écran : un chat qui glisse à reculons.
+        Le test porte maintenant sur le SENS et non sur la valeur du drapeau.
+        """
         c, m = self._assis()
-        c.miroir = False
-        c.regarder(10.0, 700.0)
+        c.x = 600.0
+        c.miroir = True
+        c.regarder(10.0, 700.0)              # loin à GAUCHE
         c.avancer(PAS, m)
-        self.assertTrue(c.miroir, "il doit se tourner vers la gauche")
+        self.assertFalse(c.miroir, "tourné vers la gauche : le sprite n'est pas retourné")
+        c.regarder(1270.0, 700.0)            # loin à DROITE
+        c.avancer(PAS, m)
+        self.assertTrue(c.miroir, "tourné vers la droite : le sprite est retourné")
+
+    def test_il_marche_du_cote_ou_il_regarde(self):
+        """Le défaut se voyait surtout en marchant : il avançait dos devant."""
+        c, m = self._assis()
+        c.x = 600.0
+        c.cible_x, c.cible_y = 1200.0, None
+        c.etat, c.reste = "marche", 30.0
+        c.avancer(PAS, m)
+        self.assertTrue(c.miroir, "il va à droite, donc le sprite est retourné")
+        c.cible_x = 100.0
+        c.avancer(PAS, m)
+        self.assertFalse(c.miroir, "il va à gauche, donc le sprite reste tel quel")
 
     def test_endormi_il_s_etire_d_abord(self):
-        """On ne passe pas du sommeil à l'attention en une image."""
-        c, m = self._assis()
-        c.etat, c.reste = "dort", 20.0
-        c.regarder(900.0, 200.0)
-        self.assertEqual(c.etat, "etire")
+        """On ne passe pas du sommeil à l'attention en une image.
+
+        Le réveil compte maintenant plusieurs temps, et il commence tantôt par un sursaut,
+        tantôt par le simple relevé de tête. Ce qui doit rester vrai dans TOUS les cas, et qui
+        est le fond du test, c'est qu'un étirement vienne avant que le chat reprenne ses
+        esprits : c'est le geste qui dit qu'il dormait.
+        """
+        for graine in range(12):
+            c, m = self._assis()
+            c._rng = random.Random(graine)
+            c.etat, c.reste = "dort", 20.0
+            c.regarder(900.0, 200.0)
+            self.assertIn(c.etat, ("reveil", "surprise"),
+                          "graine %d : réveil sans transition (%s)" % (graine, c.etat))
+            self.assertIn("etire", list(c.sequence),
+                          "graine %d : il se réveille sans s'étirer" % graine)
 
     def test_le_regard_retombe_tout_seul(self):
         c, m = self._assis()
@@ -468,10 +521,45 @@ class LaChasseEstFaiteDePausesEtDeSauts(unittest.TestCase):
         return c, m, etats, etapes, hauteurs
 
     def test_il_guette_court_feinte_et_bondit(self):
+        """Et, depuis, il attrape ou il rate — ce qui est le fond de la chasse.
+
+        « atterrit » a disparu de la liste attendue, et c'est voulu : un bond de chasse ne se
+        termine plus par une réception neutre mais par une PRISE ou un RATÉ. Une chasse dont
+        tous les sauts se valaient n'était qu'une agitation ; c'est l'issue qui en fait un jeu.
+        """
         _c, _m, etats, etapes, _h = self._chasse()
-        for quoi in ("affut", "course", "saut", "atterrit"):
+        for quoi in ("affut", "course", "saut", "attrape", "rate"):
             self.assertGreater(etats[quoi], 0, "%s n'arrive jamais" % quoi)
         self.assertGreater(etapes["feinte"], 0, "il ne feinte jamais")
+
+    def test_il_ne_reussit_ni_toujours_ni_jamais(self):
+        """Un chat qui attrape à tous les coups, ou jamais, ne joue pas.
+
+        Le guidage du bond est réglé pour viser 55 à 65 % de réussite contre un curseur qui
+        bouge. Les deux bornes comptent autant l'une que l'autre : à 80 %, l'issue du saut ne
+        voulait plus rien dire, et c'est ce que mesurait la version précédente du moteur.
+        """
+        import math as _m
+        pris = rate = 0
+        for graine in range(4):
+            c = Cerveau(_rng=random.Random(graine))
+            c.chasse = True
+            m = Monde(0, 0, 1280, 800, (640.0, 760.0), 80)
+            c.x, c.y = 300.0, m.sol
+            for k in range(30000):
+                m.curseur = (640.0 + 300 * _m.sin(k / 190.0) + 90 * _m.sin(k / 37.0), 760.0)
+                avant = c.etat
+                c.avancer(0.02, m)
+                if c.etat != avant:
+                    if c.etat == "attrape":
+                        pris += 1
+                    elif c.etat == "rate":
+                        rate += 1
+        total = pris + rate
+        self.assertGreater(total, 40, "trop peu de bonds pour conclure")
+        part = pris / total
+        self.assertGreater(part, 0.40, "il rate presque tout (%.0f %% de prises)" % (100 * part))
+        self.assertLess(part, 0.80, "il attrape presque tout (%.0f %% de prises)" % (100 * part))
 
     def test_les_sauts_sont_de_hauteurs_differentes(self):
         """Un seul saut répété se lit comme un automate."""
