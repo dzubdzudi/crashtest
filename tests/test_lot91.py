@@ -310,11 +310,22 @@ class LaMusiqueEstUneBibliotheque(unittest.TestCase):
         self.assertAlmostEqual(ambiance.hauteur("B#3"), ambiance.hauteur("C4"), places=9)
         self.assertAlmostEqual(ambiance.hauteur("Bb3"), ambiance.hauteur("A#3"), places=9)
 
-    def test_aucun_son_n_est_livre_dans_le_paquet(self):
+    def test_les_sons_livres_restent_rares_et_a_leur_place(self):
+        """La règle n'est plus « aucun son » mais « aucun son qui traîne ».
+
+        Elle interdisait tout fichier sonore dans le dépôt, parce qu'une interprétation porte
+        des droits propres. Le fait n'a pas changé ; la règle, elle, était trop large — elle
+        écartait aussi les enregistrements dont les droits sont éteints. Ce qui doit rester
+        vrai, c'est qu'un son ne se retrouve jamais ailleurs que dans le dossier prévu, où il
+        est crédité, et qu'il y en ait peu : chacun pèse dans le téléchargement.
+        """
         racine = pathlib.Path(__file__).resolve().parent.parent
-        sons = [str(f.relative_to(racine)) for ext in ("*.wav", "*.mp3", "*.ogg", "*.flac", "*.m4a")
-                for f in racine.rglob(ext)]
-        self.assertEqual(sons, [], "des fichiers sonores sont dans le dépôt : %s" % sons[:4])
+        permis = racine / "assets" / "musique"
+        sons = [f for ext in ("*.wav", "*.mp3", "*.ogg", "*.flac", "*.m4a")
+                for f in racine.rglob(ext) if "__pycache__" not in f.parts]
+        egares = [str(f.relative_to(racine)) for f in sons if f.parent != permis]
+        self.assertEqual(egares, [], "des sons traînent hors de assets/musique : %s" % egares)
+        self.assertLessEqual(len(sons), 4, "trop de sons livrés : %d" % len(sons))
 
     def test_chaque_compositeur_est_cite(self):
         """« cite bien les créateurs » : une réduction de quelques mesures reste l'œuvre de celui
@@ -327,20 +338,41 @@ class LaMusiqueEstUneBibliotheque(unittest.TestCase):
             self.assertIn(m.compositeur, html, "%s n'est pas cité" % m.compositeur)
             self.assertIn(str(m.annee), html)
 
-    def test_le_credit_dit_que_ce_n_est_pas_un_enregistrement(self):
+    def test_le_credit_dit_la_verite_sur_ce_qu_on_entend(self):
+        """Chaque morceau doit dire SA situation, et aucun ne doit mentir sur l'autre.
+
+        Le test exigeait auparavant que chaque crédit contienne « pas un enregistrement ». La
+        phrase était vraie de tous les morceaux, jusqu'à ce que deux soient livrés joués.
+        L'exiger encore reviendrait à réclamer une affirmation fausse — et c'est bien ce qui
+        s'est produit : ce test a échoué le jour où le logiciel est devenu honnête.
+
+        Ce qui doit tenir, c'est la correspondance entre ce que le crédit annonce et ce que le
+        catalogue contient. Un morceau synthétisé le dit ; un morceau joué nomme ses
+        interprètes, qui ont fait un travail distinct de celui du compositeur.
+        """
         from lilian import ambiance
         for m in ambiance.liste():
-            self.assertIn("pas un enregistrement", ambiance.credit("fr", m.cle))
+            texte = ambiance.credit("fr", m.cle)
+            if m.enregistrement:
+                self.assertIn("Vous entendez un enregistrement", texte,
+                              "%s est livré joué et ne le dit pas" % m.cle)
+                self.assertIn(m.interpretes, texte,
+                              "%s ne nomme pas ses interprètes" % m.cle)
+                self.assertNotIn("pas un enregistrement", texte,
+                                 "%s est joué et prétend être synthétisé" % m.cle)
+            else:
+                self.assertIn("pas un enregistrement", texte,
+                              "%s est synthétisé et ne le dit pas" % m.cle)
 
-    def test_le_lacrimosa_est_la_ligne_de_chant_et_le_dit(self):
-        """Le morceau portait d'abord l'introduction d'orchestre, et le disait franchement parce
-        qu'écrire de mémoire une ligne vocale invérifiable serait du faux signé Mozart. Elle a
-        depuis été relevée sur deux descriptions concordantes de la partition : le crédit doit
-        donc annoncer la ligne de CHANT, et l'ancienne mise en garde ne doit plus traîner."""
+    def test_les_deux_morceaux_joues_nomment_qui_les_a_joues(self):
+        """Une interprétation est un travail : l'anonymat d'un fichier ne l'efface pas."""
         from lilian import ambiance
         credit = ambiance.credit("fr", "lacrimosa")
-        self.assertIn("ligne de chant du chœur", credit)
-        self.assertNotIn("pas la ligne de chant", credit)
+        for attendu in ("Wiener Philharmoniker", "Bruno Walter", "1956"):
+            self.assertIn(attendu, credit, "« %s » manque au crédit du Lacrimosa" % attendu)
+        # Le fichier du clair de lune ne porte aucun nom dans ses métadonnées : le crédit doit
+        # le DIRE plutôt que d'inventer un interprète ou de rester vague.
+        self.assertIn("non nommé", ambiance.credit("fr", "clair-de-lune"))
 
     def test_la_boucle_ne_claque_a_aucun_bout(self):
         from lilian import ambiance

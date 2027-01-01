@@ -85,104 +85,23 @@ class IlFaitBeaucoupDeChosesDifferentes(unittest.TestCase):
             vus.update(v)
         total = sum(vus.values())
         sommeil = (vus["dort"] + vus["boule"]) / total
-        mouvement = (vus["marche"] + vus["course"] + vus["grimpe"]
-                     + vus["accroche"] + vus["tombe"]) / total
+        mouvement = (vus["marche"] + vus["course"] + vus["tombe"] + vus["saut"]) / total
         self.assertLess(sommeil, 0.45, "il dort %.0f %% du temps" % (100 * sommeil))
         self.assertGreater(mouvement, 0.25, "il bouge %.0f %% du temps" % (100 * mouvement))
 
 
-class LaGrimpeEstUneSequenceEtNonUnHasard(unittest.TestCase):
-    """Monter, traverser le plafond la tête en bas, lâcher, tomber, atterrir — dans cet ordre."""
 
-    def test_elle_arrive_et_va_jusqu_au_bout(self):
-        vus = Counter()
-        for graine in range(8):
-            _c, _m, v, _h, _t = _simuler(900, graine)
-            vus.update(v)
-        for etape in ("grimpe", "accroche", "tombe", "atterrit"):
-            self.assertGreater(vus[etape], 0, "%s n'arrive jamais" % etape)
-
-    def test_l_ordre_des_etapes_est_toujours_respecte(self):
-        """On ne tombe pas avant d'avoir grimpé. Une séquence est là pour cela.
-
-        LE TEST NE DÉCOUPE PLUS PAR QUATRE.
-        Première version : elle relevait les quatre états de la grimpe, les découpait en
-        tranches de quatre et comparait chaque tranche à la suite attendue. Cela supposait que
-        ces quatre états n'arrivent QUE pendant une escalade — ce qui a cessé d'être vrai le
-        jour où le chat s'est mis à sauter tout seul, puisqu'un bond se termine lui aussi par
-        « atterrit ». Le découpage se décalait alors d'un cran et le test criait au désordre
-        alors que les escalades étaient parfaitement ordonnées.
-
-        On vérifie maintenant l'invariant lui-même, qui ne dépend d'aucun découpage : on ne
-        s'accroche qu'après avoir grimpé, et on ne tombe qu'après s'être accroché.
-        """
-        for graine in range(8):
-            _c, _m, _v, _h, traces = _simuler(900, graine)
-            suite = [e for i, e in enumerate(traces)
-                     if e in ("grimpe", "accroche", "tombe")
-                     and (i == 0 or traces[i - 1] != e)]
-            precedent = None
-            for e in suite:
-                if e == "accroche":
-                    self.assertEqual(precedent, "grimpe",
-                                     "graine %d : accroché sans avoir grimpé (%s)"
-                                     % (graine, suite))
-                elif e == "tombe":
-                    self.assertEqual(precedent, "accroche",
-                                     "graine %d : tombé sans être accroché (%s)"
-                                     % (graine, suite))
-                precedent = e
-
-    def test_il_monte_vraiment_jusqu_au_plafond(self):
-        m = Monde(0, 0, 1280, 800, (640.0, 400.0), 80)
-        c = Cerveau(_rng=random.Random(1))
-        c.x, c.y = 600.0, m.sol
-        c._lancer_la_grimpe(m)
-        plus_haut = m.sol
-        for _ in range(4000):
-            c.avancer(PAS, m)
-            plus_haut = min(plus_haut, c.y)
-            if c.etat == "atterrit":
-                break
-        self.assertLessEqual(plus_haut, m.plafond + 1.0, "il doit atteindre le haut de l'écran")
-        self.assertEqual(c.etat, "atterrit")
-        self.assertAlmostEqual(c.y, m.sol, delta=1.0, msg="et redescendre au sol")
-
-    def test_il_traverse_l_ecran_au_plafond(self):
-        """Partir d'un bord pour y revenir ne montrerait rien : c'est la traversée qui compte."""
-        m = Monde(0, 0, 1280, 800, (640.0, 400.0), 80)
-        c = Cerveau(_rng=random.Random(2))
-        c.x, c.y = 100.0, m.sol
-        c._lancer_la_grimpe(m)
-        depart = None
-        parcouru = 0.0
-        for _ in range(6000):
-            avant = c.x
-            c.avancer(PAS, m)
-            if c.etat == "accroche":
-                if depart is None:
-                    depart = c.x
-                parcouru += abs(c.x - avant)
-            elif depart is not None:
-                break
-        self.assertIsNotNone(depart, "il ne s'est jamais accroché")
-        self.assertGreater(parcouru, m.largeur * 0.5,
-                           "il doit traverser, pas faire deux pas")
-
-    def test_la_chute_accelere(self):
-        """Une chute à vitesse constante se lit comme un ascenseur."""
-        m = Monde(0, 0, 1280, 800, (640.0, 400.0), 80)
-        c = Cerveau(_rng=random.Random(3))
-        c.x, c.y = 600.0, m.plafond
-        c.etat, c.reste, c.vy = "tombe", 30.0, 0.0
-        vitesses = []
-        for _ in range(60):
-            avant = c.y
-            c.avancer(PAS, m)
-            vitesses.append(c.y - avant)
-            if c.etat != "tombe":
-                break
-        self.assertGreater(vitesses[-1], vitesses[0], "la chute doit accélérer")
+# L'ESCALADE A ÉTÉ RETIRÉE DU LOGICIEL, ET SES TESTS AVEC ELLE.
+#
+# Une classe entière vérifiait ici que le chat monte le long d'un bord, traverse le plafond la
+# tête en bas, puis se laisse tomber — dans cet ordre et jusqu'au bout. Ces tests étaient bons
+# et ils ont servi : ils ont relevé une séquence qui se décalait. Ils portaient simplement sur
+# une animation que l'utilisateur a fait retirer, parce qu'elle restait illisible après deux
+# redessins successifs. On les supprime plutôt que de les laisser à vide : un test qui
+# n'éprouve plus rien entretient l'illusion d'une couverture.
+#
+# Ce qui subsiste de la séquence — la chute et la réception — sert toujours quand on relâche le
+# chat en l'air, et reste couvert par les essais de prise et de relâchement.
 
 
 class IlReagitAuLogiciel(unittest.TestCase):
@@ -608,24 +527,3 @@ class LeModeLibreVautAutantQueLeModeBas(unittest.TestCase):
                 hauteurs.add(round((m.sol - c.y) / 60))
         self.assertGreater(len(hauteurs), 4, "en mode libre il doit occuper la hauteur")
 
-    def test_il_grimpe_aussi_en_mode_libre(self):
-        """La grimpe était réservée au mode « bas ». C'est pourtant en mode libre qu'un chat
-        accroché au plafond a le plus de sens."""
-        vus = Counter()
-        for graine in range(5):
-            _c, _m, v, _h, _t = _simuler(900, graine, mode="libre")
-            vus.update(v)
-        for etape in ("grimpe", "accroche", "tombe"):
-            self.assertGreater(vus[etape], 0, "%s n'arrive jamais en mode libre" % etape)
-
-    def test_la_pose_devient_grimpe_quand_il_monte(self):
-        """Un chat qui se déplace verticalement en pose « marche » a l'air de léviter."""
-        m = Monde(0, 0, 1280, 800, (640.0, 400.0), 80)
-        c = Cerveau(mode="libre", _rng=random.Random(2))
-        c.x, c.y = 300.0, m.sol
-        c.etat, c.reste = "marche", 30.0
-        c.cible_x, c.cible_y = 305.0, m.plafond
-        c.avancer(PAS, m)
-        self.assertEqual(c.pose(), "grimpe")
-        c.cible_x, c.cible_y = 1200.0, c.y + 2.0
-        self.assertEqual(c.pose(), "marche")

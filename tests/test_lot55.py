@@ -113,10 +113,25 @@ class LongletFilesEstPartout(unittest.TestCase):
             p.deleteLater()
 
     def test_la_rmn_remplit_son_onglet_a_la_fin_du_calcul(self):
+        """ON LIT LA MÉTHODE, ET NON MILLE QUATRE CENTS CARACTÈRES APRÈS SON NOM.
+
+        Première version : `_poser_fichiers` devait apparaître dans la fenêtre de 1 400
+        caractères qui suit « def _finished ». Elle a cédé le jour où l'on a ajouté un
+        commentaire dans cette méthode — l'appel était toujours là, toujours au bon endroit,
+        simplement repoussé au-delà de la fenêtre. Un test qui dépend du nombre de caractères
+        d'un commentaire ne mesure pas ce qu'il prétend mesurer ; il interdit d'expliquer le
+        code. On découpe donc sur la méthode elle-même.
+        """
+        import ast as _ast
         src = (RACINE / "lilian" / "ui" / "nmr_panel.py").read_text(encoding="utf-8")
-        i = src.index("def _finished")
-        self.assertIn("_poser_fichiers", src[i:i + 1400],
-                      "l'onglet existe mais rien ne le remplit")
+        arbre = _ast.parse(src)
+        corps = None
+        for n in _ast.walk(arbre):
+            if isinstance(n, _ast.FunctionDef) and n.name == "_finished":
+                corps = _ast.dump(n)
+                break
+        self.assertIsNotNone(corps, "la méthode _finished a disparu")
+        self.assertIn("_poser_fichiers", corps, "l'onglet existe mais rien ne le remplit")
 
     def test_le_criblage_a_son_bouton(self):
         from lilian.ui.screening_window import ScreeningWindow

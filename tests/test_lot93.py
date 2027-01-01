@@ -232,10 +232,21 @@ class LeManulEstUnManul(unittest.TestCase):
             ys = [y for _, y in pts]
             return max(xs) - min(xs), max(ys) - min(ys)
 
+        # ON COMPARE DES FORMES, PAS DES TAILLES.
+        #
+        # Première version : les largeurs brutes en pixels. Elle a cédé dès qu'une retouche a
+        # changé l'échelle à laquelle le manul est rendu — la marge du sprite a été réduite
+        # pour les robes à queue touffue, dont il fait partie, et le manul est devenu plus
+        # PETIT tout en restant plus LARGE pour sa taille. Le test mesurait donc l'échelle au
+        # lieu de la silhouette, et criait à la régression sur un dessin parfaitement juste.
+        #
+        # Le rapport largeur sur hauteur, lui, ne dépend pas de l'échelle, et c'est exactement
+        # ce que dit la phrase « plus large et plus bas ».
         lm, hm = boite("manul")
         lc, hc = boite("roux-tigre")
-        self.assertGreater(lm, lc, "le manul doit être plus large")
-        self.assertLess(hm, hc, "et plus bas")
+        self.assertGreater(lm / hm, lc / hc,
+                           "le manul doit être plus large que haut, davantage qu'un chat "
+                           "ordinaire (%.2f contre %.2f)" % (lm / hm, lc / hc))
 
     def test_la_pupille_ronde_n_est_pas_qu_un_champ(self):
         """Elle doit changer le dessin : une fente et un rond ne couvrent pas la même surface."""

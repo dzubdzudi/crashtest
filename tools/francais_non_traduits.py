@@ -367,6 +367,27 @@ def est_du_css(s: str) -> bool:
     return bool(CSS.search(s)) and "{" not in s.replace("rgb{", "")
 
 
+#: Les marques d'une expression régulière. Une seule suffit : aucune phrase française n'en porte.
+MOTIF = re.compile(r"\[\^|\\[dwsSWDbAZ]|\(\?:|\(\?[=!<]|\{\d+,?\d*\}|"
+                   r"^\^|\$$|\[[A-Za-z0-9]-[A-Za-z0-9]")
+
+
+def est_une_expression_reguliere(s: str) -> bool:
+    """Cette chaîne est-elle un motif de recherche plutôt qu'un texte à lire ?
+
+    DIXIÈME FAMILLE DE FAUX POSITIFS, ET ELLE VIENT DES ACCENTS EUX-MÊMES.
+    Une classe de caractères qui couvre les lettres accentuées s'écrit « À-ÿ », et le détecteur
+    y voit deux accents — donc du français. Le motif `[^0-9A-Za-zÀ-ÿ._-]` a ainsi été signalé
+    comme un texte à traduire, ce qu'il n'est évidemment pas : le traduire le casserait.
+
+    Une expression régulière se reconnaît à sa syntaxe : une classe niée, une échappée de
+    classe, un groupe non capturant, un quantificateur accolé, une ancre, ou une PLAGE de
+    caractères — et c'est cette dernière marque qui attrape justement le cas des accents.
+    Aucune phrase française ne contient « A-Z » ni « 0-9 » écrits ainsi.
+    """
+    return bool(MOTIF.search(s))
+
+
 
 def gabarits_non_enrobes(fichier, arbre):
     """NEUVIÈME FAMILLE : un gabarit français rempli AVANT d'être traduit.
@@ -488,7 +509,7 @@ def _code_et_non_mot(s, fichier):
 
 
 def _est_de_l_anglais(s):
-    if est_un_nom_de_police(s):
+    if est_un_nom_de_police(s) or est_une_expression_reguliere(s):
         return True
     """Cette phrase est-elle anglaise, malgré un mot savant accentué ?
 

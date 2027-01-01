@@ -362,7 +362,7 @@ class LesRobesClairesSeVoientSurFondClair(unittest.TestCase):
     def test_les_poses_en_l_air_n_ont_pas_d_ombre_aux_pieds(self):
         """Un chat accroché au plafond n'a rien sous les pattes."""
         from PySide6.QtGui import QImage, QPainter, QColor
-        for pose in ("accroche", "tombe", "saut"):
+        for pose in ("tombe", "saut"):
             i = QImage(120, 120, QImage.Format_RGB32)
             i.fill(QColor(255, 255, 255))
             p = QPainter(i)

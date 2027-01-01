@@ -25,22 +25,81 @@ def _app():
 # =====================================================================================
 #  Rien n'est redistribué
 # =====================================================================================
-class AucunEnregistrementNEstRedistribue(unittest.TestCase):
-    """L'œuvre est de 1801 et donc libre ; une INTERPRÉTATION ne l'est pas.
+class ToutSonLivreEstLibreEtCredite(unittest.TestCase):
+    """L'œuvre est de 1791 ou 1801 et donc libre ; une INTERPRÉTATION ne l'est pas d'office.
 
-    Un enregistrement porte des droits propres — ceux de l'interprète et du producteur — qui durent
-    des décennies. Joindre au paquet un fichier trouvé quelque part reviendrait à redistribuer le
-    travail de quelqu'un, ce que Lilian ne peut pas faire en restant libre de redistribution. D'où
-    la règle que ces tests tiennent : le paquet ne contient AUCUN son, et la musique est calculée.
+    CE QUE CES TESTS EXIGEAIENT, ET CE QU'ILS EXIGENT MAINTENANT
+    -------------------------------------------------------------
+    La règle était : le paquet ne contient AUCUN son. Elle venait d'un fait qui n'a pas changé —
+    un enregistrement porte des droits propres, ceux de l'interprète et du producteur, qui
+    durent des décennies indépendamment de l'âge de la partition — et elle a servi : elle a fait
+    écarter deux captures déposées en cours de route, dont les métadonnées portaient encore le
+    nom de la plateforme d'où elles venaient.
+
+    Elle était pourtant trop large. « Aucun son » interdit aussi les enregistrements dont les
+    droits SONT éteints, et il en existe. Une règle qui écarte le licite avec l'illicite finit
+    par être contournée plutôt que respectée.
+
+    Ce qui est vérifié désormais tient en deux points, et ce sont eux qui portaient le sens :
+    tout fichier sonore livré se trouve à UN SEUL endroit prévu pour cela, et ce dossier nomme
+    les interprètes et l'état des droits. Citer ceux qui ont joué n'est pas une formalité : une
+    interprétation est un travail, et l'anonymat d'un fichier sur un disque ne l'efface pas.
     """
 
-    def test_le_depot_ne_contient_aucun_fichier_son(self):
+    #: Le seul endroit d'où un son peut être livré.
+    DOSSIER_PERMIS = ("assets", "musique")
+
+    def _sons_du_depot(self):
         racine = pathlib.Path(__file__).resolve().parent.parent
         sons = []
         for motif in ("*.wav", "*.mp3", "*.ogg", "*.flac", "*.m4a", "*.aac", "*.mid", "*.midi"):
-            sons += [str(f.relative_to(racine)) for f in racine.rglob(motif)
+            sons += [f for f in racine.rglob(motif)
                      if ".git" not in f.parts and "__pycache__" not in f.parts]
-        self.assertEqual(sons, [], "un fichier son est joint au paquet : %s" % sons)
+        return racine, sons
+
+    def test_aucun_son_hors_du_dossier_prevu(self):
+        racine, sons = self._sons_du_depot()
+        egares = [str(f.relative_to(racine)) for f in sons
+                  if f.parent != racine.joinpath(*self.DOSSIER_PERMIS)]
+        self.assertEqual(egares, [],
+                         "un fichier son traîne hors de assets/musique : %s" % egares)
+
+    def test_chaque_son_livre_est_credite_nommement(self):
+        """Le fichier de crédits doit nommer CHAQUE son livré, et non parler en général."""
+        racine, sons = self._sons_du_depot()
+        if not sons:
+            return                       # aucun son livré : rien à créditer
+        credits = racine / "assets" / "musique" / "CREDITS.md"
+        self.assertTrue(credits.is_file(), "des sons sont livrés sans fichier de crédits")
+        texte = credits.read_text(encoding="utf-8")
+        for f in sons:
+            self.assertIn(f.name, texte, "%s n'est cité nulle part" % f.name)
+
+    def test_les_credits_nomment_les_interpretes_et_l_etat_des_droits(self):
+        racine, sons = self._sons_du_depot()
+        if not sons:
+            return
+        texte = (racine / "assets" / "musique" / "CREDITS.md").read_text(encoding="utf-8")
+        for attendu in ("domaine public", "Bruno Walter", "Wiener Philharmoniker",
+                        "Beethoven", "Mozart"):
+            self.assertIn(attendu, texte, "les crédits ne mentionnent pas « %s »" % attendu)
+
+    def test_un_son_livre_est_declare_dans_le_catalogue(self):
+        """Un fichier posé dans le dossier sans être rattaché à un morceau ne serait jamais
+        joué : il pèserait dans le téléchargement pour rien."""
+        from lilian import ambiance
+        racine, sons = self._sons_du_depot()
+        declares = {m.enregistrement for m in ambiance.MORCEAUX.values() if m.enregistrement}
+        for f in sons:
+            self.assertIn(f.name, declares,
+                          "%s est livré mais aucun morceau ne s'en sert" % f.name)
+
+    def test_la_synthese_reste_disponible_pour_chaque_morceau(self):
+        """Elle ne dépend d'aucun décodeur : c'est le secours quand l'Ogg ne passe pas."""
+        from lilian import ambiance
+        for m in ambiance.MORCEAUX.values():
+            self.assertTrue(callable(m.notes),
+                            "le morceau « %s » n'a plus de version calculée" % m.cle)
 
     def test_la_musique_est_calculee_et_non_telechargee(self):
         """Aucun accès au réseau dans le module : il n'y a rien à aller chercher."""
@@ -57,8 +116,18 @@ class AucunEnregistrementNEstRedistribue(unittest.TestCase):
             texte = ambiance.credit(langue)
             self.assertIn("Beethoven", texte)
             self.assertIn("1801", texte)
-            self.assertTrue("pas un enregistrement" in texte or "not a recording" in texte,
-                            "le crédit laisse croire à un enregistrement")
+            # Le clair de lune est maintenant livré JOUÉ : son crédit doit donc dire qu'on
+            # entend un enregistrement, et non le contraire. Ce qui reste exigé dans les deux
+            # cas, c'est que le texte ne se trompe pas sur ce qu'il décrit.
+            from lilian import ambiance as _a
+            joue = bool(_a.morceau().enregistrement)
+            if joue:
+                self.assertTrue("enregistrement" in texte or "recording" in texte,
+                                "le crédit ne dit pas qu'on entend un enregistrement")
+                self.assertNotIn("pas un enregistrement", texte)
+            else:
+                self.assertTrue("pas un enregistrement" in texte or "not a recording" in texte,
+                                "le crédit laisse croire à un enregistrement")
 
     def test_le_credit_figure_dans_la_page_des_credits(self):
         """Un crédit que personne ne voit ne crédite personne."""
