@@ -321,6 +321,133 @@ INSPIRED: List[Tuple[str, str]] = [
 # ----------------------------------------------------------------------------- journal des versions
 CHANGELOG: List[Release] = [
     Release(
+        "0.89.0", "2027-01-01",
+        "Le clair de lune et le Lacrimosa sont maintenant JOUÉS, l'escalade du chat est "
+        "retirée, les oreilles raccourcies d'un quart",
+        added=[
+            "<b>Deux enregistrements livrés, joués tels quels.</b> La Sonate au clair de lune "
+            "(premier mouvement, 5 min 36) et le Lacrimosa du Requiem (Wiener Philharmoniker "
+            "et Wiener Staatsopernchor, direction Bruno Walter, 1956 — 3 min 25). Les deux "
+            "sont dans <code>assets/musique</code>, avec un fichier de crédits qui nomme les "
+            "interprètes et détaille l'état des droits selon le pays. La synthèse de ces deux "
+            "morceaux reste en place et sert de secours : elle ne dépend d'aucun décodeur, "
+            "donc elle joue là où l'Ogg ne passerait pas. L'enregistrement est converti une "
+            "fois au premier usage, hors du fil de l'interface.",
+            "<b>Les interprètes sont cités séparément du compositeur</b> dans Info → Crédits. "
+            "Mozart a écrit le Lacrimosa en 1791 ; d'autres l'ont joué en 1956. Ce sont deux "
+            "travaux distincts, et n'en nommer qu'un ferait disparaître des musiciens derrière "
+            "un fichier.",
+        ],
+        fixed=[
+            "<b>L'escalade du chat est retirée.</b> Elle demandait un chat qui monte le long "
+            "d'un bord, traverse le plafond la tête en bas, puis se laisse tomber. Deux "
+            "versions y sont passées — à la première les pattes avant étaient recouvertes par "
+            "le corps, à la seconde la montée se lisait enfin — et l'ensemble restait une "
+            "acrobatie qui n'allait avec rien d'autre. Une animation qu'il faut expliquer ne "
+            "marche pas. La chute et la réception restent : elles servent quand on relâche le "
+            "chat en l'air.",
+            "<b>Les oreilles faisaient lapin.</b> Raccourcies d'un quart. C'est la LONGUEUR "
+            "qui est réduite, et non la hauteur du sommet : l'oreille part de sa base, et "
+            "diviser la hauteur l'aurait enfoncée dans le crâne au lieu de la raccourcir.",
+            "<b>La page des crédits affirmait une chose devenue fausse.</b> Elle disait « ce "
+            "que vous entendez n'est pas un enregistrement » et « aucun fichier sonore n'est "
+            "livré dans ce paquet ». C'était exact jusqu'à cette version. Un crédit qui se "
+            "trompe est pire qu'un crédit absent, puisqu'on s'y fie pour savoir ce qu'on "
+            "redistribue : chaque morceau dit désormais sa propre situation. Ce sont les "
+            "tests de cohérence entre le texte et le catalogue qui ont relevé la "
+            "contradiction.",
+        ],
+    ),
+    Release(
+        "0.88.0", "2027-01-01",
+        "L'ordre des liaisons lu sur la chimie et non sur un seul rapport, la RMN qui se "
+        "laisse rétrécir, et la musique qui accepte tes propres fichiers",
+        added=[
+            "<b>Intervalle de l'axe RMN, réglé au chiffre.</b> Deux champs par noyau, en haut "
+            "de l'onglet Spectre : ¹H de 0 à 12 ppm par défaut, ¹³C de 0 à 220. Sur le "
+            "propane, resserrer le ¹H à 0–2 ppm étale SIX FOIS plus l'écart entre les signaux "
+            "à 0,86 et 0,98 ppm, qui tombait jusque-là sous le pixel. Les deux noyaux sont "
+            "indépendants : régler l'un ne fait pas sauter la vue de l'autre.",
+            "<b>La musique accepte tes fichiers, mp4 compris.</b> Le sélecteur prend mp3, m4a, "
+            "aac, ogg, opus, flac, wma, et les vidéos dont il ne garde que la bande-son. La "
+            "lecture, elle, reste sur un format sans codec : le fichier est décodé UNE FOIS à "
+            "l'import, puis joué par le chemin robuste. Redésigner le même fichier retrouve la "
+            "conversion déjà faite ; le modifier en refait une.",
+            "<b>Chaque chat a son tempérament.</b> Un facteur de vivacité tiré à la naissance, "
+            "une allure tirée à chaque trajet, et des hauteurs de bond prises dans un "
+            "intervalle continu au lieu de trois valeurs. Deux chats côte à côte ne traversent "
+            "plus l'écran à la même allure au pixel près.",
+            "<b>Vingt chats au plus, et jusqu'à 1 000 pixels.</b>",
+        ],
+        fixed=[
+            "<b>Un C=O compté comme triple, et un benzène à six doubles.</b> La règle reposait "
+            "sur un rapport unique entre la longueur et la somme des rayons covalents, calibré "
+            "sur le couple C–C. Deux choses lui échappaient par construction. Le seuil "
+            "« triple » plaçait la frontière du couple C–O à 1,167 Å : le dioxyde de carbone, "
+            "dont les C=O mesurent 1,16 Å, sortait donc en O≡C≡O, soit un carbone de valence "
+            "six. Et le benzène, dont les six liaisons valent 1,39 Å, devenait six doubles et "
+            "cinq liaisons par carbone — aucun seuil ne peut trancher, puisque la "
+            "délocalisation est justement le fait que l'ordre n'est pas entier. L'ordre se lit "
+            "maintenant en trois temps : des longueurs de référence PAR COUPLE, mesurées "
+            "expérimentalement là où la mesure existe et tirées des rayons de Pyykkö ailleurs ; "
+            "une détection des cycles aromatiques par homogénéité, planéité et longueur "
+            "intermédiaire ; un contrôle de VALENCE qui rétrograde les liaisons les moins "
+            "sûres. Vérifié sur dix-huit molécules connues, du monoxyde de carbone — qui est "
+            "bien triple — au butadiène et au diméthylsulfoxyde.",
+            "<b>L'onglet RMN bloqué aux trois quarts de l'écran.</b> Une rangée horizontale a "
+            "pour largeur minimale la SOMME de ce qu'elle contient : sept boutons aux "
+            "intitulés explicites faisaient 1 077 pixels, et le panneau entier 1 127. Ce "
+            "n'était pas un blocage mais une contrainte correctement appliquée à partir d'un "
+            "besoin que personne n'avait voulu. Les rangées passent à la ligne quand la place "
+            "manque : le panneau descend à 305 pixels.",
+            "<b>Double-clic qui ne rouvrait pas un résultat RMN.</b> Une famille d'accès "
+            "directs à des clés de dictionnaire sur des résultats relus du disque. Un fichier "
+            "écrit par une version antérieure n'a pas forcément la clé attendue, et "
+            "l'exception emportait TOUTE la réouverture alors que les déplacements étaient là, "
+            "lisibles. Écrire les valeurs sur la molécule est par ailleurs un confort : cette "
+            "étape est désormais isolée et ne peut plus faire tomber le reste.",
+            "<b>Deux boutons « Lancer » dans la fenêtre du scan relaxé.</b> Celui du calcul "
+            "quantique ordinaire, en haut, et celui du scan, en bas. Un seul fait ce qu'on est "
+            "venu faire ; l'autre part pour un calcul long et sans rapport. Le premier "
+            "disparaît sur l'onglet Scan — masqué et non grisé, car un bouton grisé laisse "
+            "croire qu'il existe une condition à remplir.",
+            "<b>Le bouton « animer » invisible sous le graphe du scan.</b> Le curseur d'images "
+            "et les boutons d'animation étaient dans la zone défilante, après un graphe et une "
+            "surface d'énergie qui s'étirent tous les deux. Ce sont des commandes de "
+            "transport, dont on se sert EN REGARDANT le résultat : elles sortent du défilement "
+            "et restent collées en bas. Le graphe reçoit en outre un plafond de hauteur.",
+            "<b>Le manul n'avait pas d'oreilles.</b> Elles étaient dessinées AVANT le crâne, et "
+            "le crâne du manul — le plus large de tous — les recouvrait intégralement. Sa tête "
+            "était par ailleurs trop aplatie : le rapport largeur sur hauteur tombe de 1,54 à "
+            "1,30.",
+            "<b>Les anneaux de queue en travers du corps.</b> Ils étaient placés sur la queue "
+            "AU REPOS pendant que le bout noir suivait la queue balancée : dès que le chat "
+            "bougeait, les traits se détachaient et s'alignaient en peigne — très visible "
+            "quand on le tient par la nuque.",
+            "<b>La pose « grimpe » illisible.</b> Les pattes avant étaient tracées avant le "
+            "corps et la tête, qui les recouvraient : il ne restait qu'un chat debout de face, "
+            "les bras le long du corps. Elles passent maintenant par-dessus tout le reste, "
+            "griffes sorties, et la queue pend vers le bas pour donner le sens de la montée.",
+            "<b>Le compteur de chats qui sautait de 1 à 8.</b> Ce n'est pas le compteur qui "
+            "s'emballait : chaque cran créait aussitôt une fenêtre sans cadre et translucide, "
+            "et pendant ce temps l'auto-répétition de Qt empilait des clics, tous traités au "
+            "retour. On attend désormais que la valeur cesse de bouger avant d'appliquer.",
+            "<b>Relâcher un chat ne marchait pas toujours.</b> Sa fenêtre se replace sous le "
+            "curseur à chaque image, et le clic de relâchement partait parfois à la fenêtre "
+            "d'en dessous. La souris est maintenant capturée pendant le port, et un filet de "
+            "sécurité relâche le chat si aucun bouton n'est plus enfoncé.",
+            "<b>Vingt-sept images de chat débordaient de leur case.</b> Toutes à queue "
+            "touffue : le trait y est plus large, et la marge du sprite avait été mesurée sur "
+            "une queue ordinaire. La marge connaît désormais cette épaisseur, ce qui vaut aussi "
+            "pour les poses à venir. Balayage complet : vingt-deux mille images, zéro "
+            "débordement.",
+            "<b>Les oreilles étaient trop pointues</b> — trois segments droits font une oreille "
+            "de renard. Le sommet est émoussé sans être raccourci. Les ondes sonores du "
+            "ronronnement sont retirées, le chat ne miaule plus parce qu'on le tient, et les "
+            "chatons font la moitié de la taille d'un adulte au lieu d'en partager la stature.",
+        ],
+    ),
+    Release(
         "0.87.0", "2027-01-01",
         "Le chat a tous ses gestes, le bond se déroule vraiment, et la musique ne se coupe "
         "plus en plein milieu",

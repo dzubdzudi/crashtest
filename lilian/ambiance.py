@@ -334,6 +334,26 @@ class Morceau:
     #: Lacrimosa rendu au piano.
     timbre: str = "corde"
     quoi: str = ""                  # ce que la réduction contient
+    #: Nom d'un ENREGISTREMENT livré avec le logiciel, dans `assets/musique`. Quand il est posé,
+    #: c'est lui qu'on entend, et la synthèse ci-dessus ne sert plus que de secours.
+    #:
+    #: POURQUOI UN ENREGISTREMENT PLUTÔT QUE LA SYNTHÈSE.
+    #: La synthèse a été relevée mesure par mesure sur un enregistrement, et ses propriétés
+    #: mesurables — profil spectral, répartition de l'énergie, tempo — collent à un pour cent
+    #: près. Cela ne suffit pas : ce qu'on reconnaît d'une interprétation ne se réduit pas à
+    #: un spectre, et l'utilisateur, qui l'entend, a tranché. Une mesure qui dit « c'est
+    #: pareil » contre une oreille qui dit « ce n'est pas ça » : c'est l'oreille qui a raison,
+    #: parce que c'est elle qu'on sert.
+    #: La synthèse reste, et elle a son emploi : elle ne dépend d'aucun décodeur, donc elle
+    #: joue partout, y compris sur un système qui refuserait l'Ogg.
+    enregistrement: str = ""
+    #: Qui a joué l'enregistrement, et en quelle année. Affiché dans Info → Crédits.
+    #:
+    #: SÉPARÉ DU COMPOSITEUR, ET C'EST TOUT L'OBJET DU CHAMP. Mozart a écrit le Lacrimosa en
+    #: 1791 ; ce sont le Wiener Philharmoniker, le Wiener Staatsopernchor et Bruno Walter qui
+    #: l'ont joué en 1956. Ce sont deux travaux distincts, portés par des gens distincts, et
+    #: citer l'un sans l'autre revient à faire disparaître des musiciens derrière un fichier.
+    interpretes: str = ""
 
 
 def _notes_de(motif, depart: float, duree: float, force: float):
@@ -853,18 +873,22 @@ _poser(Morceau(
     # MESURÉ sur l'enregistrement : un triolet toutes les 0,511 s, soit 39 à la noire.
     # L'ancien réglage, 0,333 s, allait 53 % trop vite.
     pas=_CLAIR_TRIOLET, notes=_clair_de_lune, queue=2.4, en_evidence=True,
-    quoi="Le premier mouvement, relevé sur un enregistrement : les triolets continus, les "
-         "octaves de basse et le chant par-dessus, au tempo joué."))
+    enregistrement="clair-de-lune.ogg",
+    # Le fichier ne porte aucun nom d'interprète dans ses métadonnées, et l'inventer serait
+    # pire que se taire. On dit donc ce qu'on sait, et seulement cela.
+    interpretes="interprète non nommé par la source ; enregistrement du domaine public",
+    quoi="Le premier mouvement, Adagio sostenuto, joué en entier."))
 
 _poser(Morceau(
     "lacrimosa", "Lacrimosa, Requiem — Mozart",
     # MESURÉ : le chant et l'harmonie sont donnés en SECONDES, donc l'unité de temps vaut une
     # seconde et le pas vaut 1. Le tempo joué est de 1,42 s par temps (42 à la noire pointée),
     # mais il n'a pas à être posé ici : il est déjà dans les dates du relevé, rubato compris.
-    "Wolfgang Amadeus Mozart", 1791, pas=1.0, timbre="voix", notes=_lacrimosa, queue=3.0, en_evidence=True,
-    quoi="Le mouvement relevé sur un enregistrement : les deux mesures de cordes qui descendent "
-         "en soupirs, puis la ligne de chant du chœur et la montée par demi-tons de "
-         "« judicandus homo reus » jusqu'à l'unique la aigu."))
+    "Wolfgang Amadeus Mozart", 1791, pas=1.0, timbre="voix", notes=_lacrimosa, queue=3.0,
+    en_evidence=True, enregistrement="lacrimosa.ogg",
+    interpretes="Wiener Philharmoniker et Wiener Staatsopernchor, direction Bruno Walter, "
+                "1956 — enregistrement du domaine public",
+    quoi="Le huitième mouvement du Requiem, joué en entier par chœur et orchestre."))
 
 _poser(Morceau(
     "chopin-mi-mineur", "Prélude en mi mineur, op. 28 nº 4 — Chopin",
@@ -1025,6 +1049,130 @@ def rendre(chemin: Path, cle: Optional[str] = None) -> Path:
     return chemin
 
 
+def convertir_en_wav(source, destination=None, secondes_max: float = 900.0,
+                     avancement=None) -> Optional["Path"]:
+    """Décode un fichier audio ou vidéo en WAV mono, et rend le chemin du WAV écrit.
+
+    POURQUOI CONVERTIR UNE FOIS PLUTÔT QUE LIRE À CHAQUE FOIS
+    ---------------------------------------------------------
+    La lecture du fond sonore passe par `QSoundEffect`, qui ne connaît que le WAV. Ce choix est
+    délibéré et il tient toujours : un lecteur multimédia dépend des codecs installés sur la
+    machine, ce qui sous Windows veut dire « cela marche chez celui qui a développé ». Pour un
+    fond sonore qui tourne en boucle pendant des heures, la robustesse passe avant la variété
+    des formats.
+
+    Mais refuser les autres formats à l'ENTRÉE est une autre affaire : l'utilisateur a ses
+    propres enregistrements, en mp3 ou en mp4, et lui demander de les convertir lui-même avant
+    de les donner au logiciel est un travail qu'on lui impose sans raison. On décode donc une
+    fois, à l'import, avec le décodeur de Qt — qui s'appuie sur les codecs du système, et dont
+    une défaillance ne coûte ici qu'un message, jamais une lecture qui s'arrête en plein milieu.
+    Ensuite, la lecture retombe sur le chemin robuste.
+
+    `secondes_max` borne la durée écrite : un film de deux heures déposé par mégarde ne doit pas
+    remplir le disque. `avancement` reçoit, s'il est donné, la fraction écoulée entre 0 et 1.
+    Rend None si le décodage n'a rien donné, sans jamais lever.
+    """
+    from pathlib import Path as _P
+    src = _P(source)
+    if not src.is_file():
+        return None
+    try:
+        from PySide6.QtCore import QUrl, QCoreApplication
+        from PySide6.QtMultimedia import QAudioDecoder, QAudioFormat
+    except Exception:
+        return None
+    if destination is None:
+        destination = dossier_des_sons() / ("importe-" + _nom_de_fichier_sur(src) + ".wav")
+    destination = _P(destination)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+
+    fmt = QAudioFormat()
+    fmt.setSampleRate(TAUX)
+    fmt.setChannelCount(1)
+    fmt.setSampleFormat(QAudioFormat.Int16)
+    dec = QAudioDecoder()
+    dec.setAudioFormat(fmt)
+    dec.setSource(QUrl.fromLocalFile(str(src)))
+
+    morceaux = []
+    etat = {"fini": False, "erreur": "", "octets": 0}
+    limite = int(secondes_max * TAUX) * 2          # deux octets par échantillon
+
+    def _lire():
+        tampon = dec.read()
+        try:
+            brut = tampon.constData() if hasattr(tampon, "constData") else tampon.data()
+            b = bytes(brut) if brut is not None else b""
+        except Exception:
+            b = b""
+        if not b:
+            return
+        if etat["octets"] + len(b) > limite:
+            b = b[:max(0, limite - etat["octets"])]
+            etat["fini"] = True
+        morceaux.append(b)
+        etat["octets"] += len(b)
+        if avancement is not None:
+            try:
+                total = max(1, int(dec.duration()))       # en millisecondes, -1 si inconnue
+                fait = etat["octets"] / 2.0 / TAUX * 1000.0
+                avancement(max(0.0, min(1.0, fait / total)) if total > 0 else 0.0)
+            except Exception:
+                pass
+
+    dec.bufferReady.connect(_lire)
+    dec.finished.connect(lambda: etat.__setitem__("fini", True))
+
+    def _souci(*_a):
+        etat["erreur"] = dec.errorString()
+        etat["fini"] = True
+
+    dec.error.connect(_souci)
+    dec.start()
+    import time as _t
+    depart = _t.monotonic()
+    # On laisse au décodeur le temps qu'il faut, mais pas l'éternité : un fichier illisible peut
+    # ne jamais émettre ni « terminé » ni « erreur », et l'attente doit alors s'arrêter d'elle-même.
+    while not etat["fini"] and _t.monotonic() - depart < max(60.0, secondes_max * 0.75):
+        app = QCoreApplication.instance()
+        if app is not None:
+            app.processEvents()
+        _t.sleep(0.005)
+    try:
+        dec.stop()
+    except Exception:
+        pass
+    data = b"".join(morceaux)
+    if len(data) < TAUX:               # moins d'une demi-seconde : il n'y a rien à garder
+        return None
+    essai = destination.with_name("%s.%d-%s.en-cours"
+                                  % (destination.name, os.getpid(), uuid.uuid4().hex[:8]))
+    try:
+        with wave.open(str(essai), "wb") as f:
+            f.setnchannels(1)
+            f.setsampwidth(2)
+            f.setframerate(TAUX)
+            f.writeframes(data)
+        essai.replace(destination)
+    except Exception:
+        return None
+    finally:
+        if essai.exists():
+            try:
+                essai.unlink()
+            except OSError:
+                pass
+    return destination if est_lisible(destination) else None
+
+
+def _nom_de_fichier_sur(src) -> str:
+    """Un nom de fichier sûr, tiré du nom d'origine. Sert à retrouver une conversion déjà faite."""
+    import re as _re
+    base = _re.sub(r"[^0-9A-Za-zÀ-ÿ._-]+", "-", src.stem)[:60].strip("-") or "son"
+    marque = "%d" % (int(src.stat().st_mtime) ^ int(src.stat().st_size))
+    return "%s-%s" % (base, marque)
+
+
 def est_lisible(chemin) -> bool:
     """Ce fichier est-il un WAV complet et non vide ?
 
@@ -1058,9 +1206,25 @@ def duree_secondes(cle: Optional[str] = None) -> float:
 
 
 def credit(langue: str = "fr", cle: Optional[str] = None) -> str:
-    """Ce qu'il faut dire de l'œuvre et de sa synthèse. Jamais approximatif."""
+    """Ce qu'il faut dire de l'œuvre, et de la façon dont on l'entend. Jamais approximatif.
+
+    DEUX GABARITS, PARCE QU'IL Y A DEUX SITUATIONS.
+    Le texte unique affirmait « ce que vous entendez n'est pas un enregistrement ». C'était
+    vrai de tous les morceaux, et deux d'entre eux étant désormais livrés joués, il est devenu
+    faux pour eux. Un crédit qui se trompe est pire qu'un crédit absent : on s'y fie justement
+    pour savoir ce qu'on redistribue. Chaque morceau dit donc ce qui le concerne — et le
+    morceau joué nomme ses interprètes, qui ont fait un travail distinct de celui du
+    compositeur.
+    """
     from lilian.traduction import tr_texte
     m = morceau(cle)
+    if m.enregistrement and m.interpretes:
+        gabarit = ("%s — %s, %d. L'œuvre est dans le domaine public. Vous entendez un "
+                   "enregistrement, joué tel quel : %s. %s")
+        if langue == "en":
+            return tr_texte(gabarit) % (tr_texte(m.titre), m.compositeur, m.annee,
+                                        tr_texte(m.interpretes), tr_texte(m.quoi))
+        return gabarit % (m.titre, m.compositeur, m.annee, m.interpretes, m.quoi)
     gabarit = ("%s — %s, %d. L'œuvre est dans le domaine public. Ce que vous entendez n'est pas "
                "un enregistrement : Lilian le synthétise à partir des notes, de sorte que rien de "
                "ce que quelqu'un a joué n'est redistribué. %s")
@@ -1074,13 +1238,33 @@ def credits_de_tous(langue: str = "fr") -> List[str]:
     return [credit(langue, m.cle) for m in liste()]
 
 
-def fichier_de_musique(dossier: Optional[Path] = None, cle: Optional[str] = None) -> Path:
-    """Où un morceau est gardé une fois calculé."""
+def enregistrement_livre(cle: Optional[str] = None) -> Optional[Path]:
+    """Le fichier d'enregistrement livré pour ce morceau, s'il y en a un et qu'il est là.
+
+    Le dossier se trouve aussi bien depuis les sources que depuis l'exécutable assemblé :
+    PyInstaller dépose les données à côté du programme et l'annonce par `sys._MEIPASS`.
+    """
+    nom = morceau(cle).enregistrement
+    if not nom:
+        return None
+    import sys as _sys
+    base = Path(getattr(_sys, "_MEIPASS", Path(__file__).resolve().parents[1]))
+    f = base / "assets" / "musique" / nom
+    return f if f.is_file() else None
+
+
+def dossier_des_sons(dossier: Optional[Path] = None) -> Path:
+    """Le dossier où l'on garde les sons calculés et les fichiers importés convertis."""
     if dossier is None:
         from PySide6.QtCore import QStandardPaths
         base = QStandardPaths.writableLocation(QStandardPaths.AppDataLocation) or "."
         dossier = Path(base)
-    return Path(dossier) / ("ambiance-%s.wav" % morceau(cle).cle)
+    return Path(dossier)
+
+
+def fichier_de_musique(dossier: Optional[Path] = None, cle: Optional[str] = None) -> Path:
+    """Où un morceau est gardé une fois calculé."""
+    return dossier_des_sons(dossier) / ("ambiance-%s.wav" % morceau(cle).cle)
 
 
 # =====================================================================================

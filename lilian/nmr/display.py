@@ -39,7 +39,19 @@ def apply_notes(m: Molecule, preds: List[Dict], noyaux=None, selection=None):
         if garder is not None and p.get("nucleus") not in garder:
             continue
         col = COLORS.get(p.get("conf", "qm"), COLORS["qm"])
-        if p["nucleus"] == "13C":
+        # LE PORTE-PAROLE SE DÉDUIT, IL NE S'EXIGE PAS.
+        #
+        # « atom » et « hs » étaient lus en accès direct. Un résultat enregistré par une
+        # version antérieure, ou importé, n'a pas forcément ces clés — et l'absence de l'une
+        # d'elles faisait remonter une `KeyError` nue jusqu'à la réouverture, qui échouait
+        # alors tout entière alors que les déplacements étaient là, lisibles, sur le disque.
+        # Écrire les valeurs sur la molécule est un CONFORT ; ce n'est pas une raison de
+        # refuser de montrer un résultat.
+        porte_parole = p.get("atom")
+        if porte_parole is None:
+            grp = p.get("atoms") or p.get("hs") or []
+            porte_parole = grp[0] if grp else None
+        if p.get("nucleus") == "13C":
             # TOUS LES CARBONES DU GROUPE, PAS SEULEMENT LE REPRÉSENTANT.
             #
             # Un signal ¹³C vaut pour une CLASSE d'équivalence magnétique : les deux méthyles du
@@ -48,17 +60,20 @@ def apply_notes(m: Molecule, preds: List[Dict], noyaux=None, selection=None):
             # la valeur sur le seul porte-parole laissait donc ses équivalents nus : sur le
             # propane, un carbone sur trois restait sans chiffre, et rien n'expliquait lequel
             # ni pourquoi. Le signal est le même pour tous : il s'écrit sur tous.
-            for j in (p.get("atoms") or [p["atom"]]):
+            for j in (p.get("atoms") or ([porte_parole] if porte_parole is not None else [])):
                 if 0 <= j < len(m.atoms) and (vus is None or j in vus):
                     a = m.atoms[j]
                     a.note, a.note_color = f"{p['shift']:.1f}", col
         else:
-            for j in (p["hs"] or [p["atom"]]):
+            for j in (p.get("hs") or p.get("atoms")
+                      or ([porte_parole] if porte_parole is not None else [])):
                 if vus is not None and j not in vus:
+                    continue
+                if not (0 <= j < len(m.atoms)):
                     continue
                 a = m.atoms[j]
                 txt = f"{p['shift']:.2f}"
-                if j == p["atom"] and a.note:
+                if j == porte_parole and a.note:
                     a.note += f" | {txt}"
                 else:
                     a.note, a.note_color = txt, col
