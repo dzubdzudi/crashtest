@@ -321,6 +321,96 @@ INSPIRED: List[Tuple[str, str]] = [
 # ----------------------------------------------------------------------------- journal des versions
 CHANGELOG: List[Release] = [
     Release(
+        "0.84.0", "2027-01-01",
+        "Le chat devient une vraie présence : dix-neuf poses, un comportement, et des réactions "
+        "à ce qui se passe dans le logiciel",
+        added=[
+            "<b>Dix-neuf poses</b> au lieu de sept : assis, debout, marche, course, saut, "
+            "chasse, affût, dort, en boule, étirement, toilette, regarde, miaule, grimpe, "
+            "accroché la tête en bas, chute, atterrissage, caresse, porté. Chacune dans les "
+            "trois styles et les vingt-deux robes, soit 1 254 dessins, tous vérifiés.",
+            "<b>Le chat RÉAGIT au logiciel.</b> Quand une molécule change dans le dessin 2D, il "
+            "lève la tête dans sa direction — la tête se déplace, les oreilles suivent, la "
+            "pupille se décale dans l'œil. Il ne se déplace pas pour autant : la fonction est "
+            "branchée sur chaque modification de la molécule, et un animal qui accourt à chaque "
+            "trait de crayon deviendrait insupportable.",
+            "<b>La grimpe.</b> De temps en temps, il rejoint un bord de l'écran, monte à la "
+            "verticale, traverse le haut de l'écran LA TÊTE EN BAS jusqu'à l'autre bord, lâche "
+            "prise, tombe en accélérant et se réceptionne. C'est une séquence, pas un tirage au "
+            "sort : on ne tombe pas avant d'avoir grimpé.",
+            "<b>Deux modes</b> : « en bas de l'écran », où il vit le long du bord inférieur et "
+            "grimpe parfois, et « partout sur l'écran ». <b>Touche X</b> : il poursuit le "
+            "curseur. Tenu dix secondes par la nuque sans être lâché, il miaule.",
+            "<b>Le comportement est un module sans Qt</b> (<code>lilian.ui.chat_vie</code>), "
+            "donc éprouvable : la suite le fait vivre quinze minutes en quelques millisecondes "
+            "et vérifie qu'il ne sort jamais de l'écran — y compris sur un second moniteur aux "
+            "coordonnées décalées —, que la séquence de grimpe va toujours jusqu'au bout dans "
+            "l'ordre, et qu'il ne refait jamais deux fois de suite la même activité.",
+        ],
+        changed=[
+            "<b>Le chat regarde où il va et se retourne.</b> Le miroir gauche/droite est une "
+            "symétrie appliquée au dessin, et non un second jeu de poses : une correction faite "
+            "d'un côté vaut pour l'autre.",
+            "<b>Il dort moins qu'un vrai chat, et c'est voulu.</b> Une simulation fidèle donnait "
+            "57 % de sommeil sur un quart d'heure — juste, et ennuyeux. Les durées ont été "
+            "raccourcies pour arriver autour de 30 % de sommeil et 40 % de mouvement.",
+        ],
+    ),
+    Release(
+        "0.83.0", "2027-01-01",
+        "Les deux morceaux relevés sur enregistrement, l'ordre de liaison qui suit la longueur, "
+        "et le chat toujours devant",
+        added=[
+            "<b>Le clair de lune et le Lacrimosa sont RELEVÉS sur les enregistrements fournis</b>, "
+            "et non plus écrits de mémoire. Transformée à Q constant, une raie d'analyse par "
+            "demi-ton, nettoyage de la fuite spectrale, tempo par autocorrélation du flux. Les "
+            "profils de hauteur de ce qui est joué correspondent maintenant à ceux des "
+            "enregistrements à 0,83 et 0,87 de corrélation.",
+            "<b>Le spectre RMN se zoome</b> : molette pour grossir autour du curseur, glissé pour "
+            "déplacer, double-clic pour revenir. Deux boutons, « Ajuster aux pics » et « Échelle "
+            "entière ». Le propane donne deux signaux ¹H à 0,86 et 0,98 ppm : sur l'échelle "
+            "conventionnelle de 0 à 12 ppm ils tombaient dans le même millimètre.",
+            "<b>Les résidus du diagramme d'interactions se déplacent à la souris</b>, et leurs "
+            "traits les suivent vers les atomes avec lesquels ils interagissent — utile quand la "
+            "vue est trop compacte. Double-clic sur un résidu pour le remettre seul, sur le fond "
+            "pour tous.",
+            "<b>Le chat.</b> Vingt-deux robes, trois styles, sept poses, et des ANIMATIONS même à "
+            "l'arrêt : la queue balaie lentement, une oreille frémit, il cligne des yeux, il "
+            "respire. Les phases sont décalées par une graine, sinon deux chats battraient de la "
+            "queue à l'unisson. La pose « porté » est refaite d'après photo — le corps pend, la "
+            "nuque reste sous le curseur et le tout balance. Il vit dans une fenêtre TOUJOURS "
+            "DEVANT : rien ne le cache, pas même une fenêtre d'un autre programme. Éteint par "
+            "défaut, comme la musique ; réglable dans Réglages → Le chat.",
+            "<b>Les déplacements RMN peuvent s'afficher sur tous les atomes</b>, ou se restreindre "
+            "à la sélection.",
+        ],
+        fixed=[
+            "<b>L'ordre de liaison suit enfin la longueur.</b> Les seuils sont ceux demandés — "
+            "1,25 Å et 1,43 Å pour C–C : en deçà un alcyne, entre les deux un alcène, au-delà un "
+            "alcane. Le coupable n'était pas les seuils mais un verrou : une liaison qui n'avait "
+            "pas bougé d'au moins 0,08 Å gardait l'ordre qu'elle avait au départ. Une liaison "
+            "mesurée à 1,45 Å restait donc dessinée DOUBLE, et une autre à 1,34 Å restait SIMPLE. "
+            "Le verrou protégeait d'un faux positif en produisant un faux négatif affiché.",
+            "<b>La stéréochimie des doubles liaisons survit au passage en 3D.</b> Le plongement "
+            "ne lisait que la chiralité tétraédrique des coins et hachures, jamais le cis/trans "
+            "du dessin : ETKDG était libre de choisir, et retournait la dernière insaturation de "
+            "la queue du CAT. L'étiquette annonçait « Z » à côté d'un dessin tracé trans.",
+            "<b>Un signal ¹³C s'écrit sur TOUS les carbones de sa classe d'équivalence</b>, et "
+            "non sur le seul porte-parole du groupe. Sur le propane, un carbone sur trois restait "
+            "sans chiffre.",
+            "<b>« CAT ajouté au dessin », le catalogue BIO, « contact hydrophobe ».</b> La cause "
+            "était la même pour les trois, et elle est instructive : la traduction existait, mais "
+            "dans le dictionnaire des FRAGMENTS — celui qu'interroge la traduction approchée — "
+            "alors que le point d'affichage appelle la traduction EXACTE. Le bon texte à la "
+            "mauvaise porte. Un test vérifie désormais que chaque table est joignable par au "
+            "moins un des deux traducteurs. L'arbre du catalogue BIO, lui, ne traversait aucun "
+            "traducteur du tout : ni les catégories, ni les noms, ni les notes.",
+            "<b>La synthèse de la musique ne gèle plus l'interface.</b> Elle se faisait sur le "
+            "fil qui repeint l'écran ; avec un morceau de sept minutes, cela faisait près de "
+            "quatre secondes de fenêtre figée juste après le clic sur « jouer ».",
+        ],
+    ),
+    Release(
         "0.82.0", "2027-01-01",
         "Le Lacrimosa chanté, et le chat : vingt-deux robes, trois styles, et des manuls",
         added=[

@@ -265,6 +265,21 @@ def embed_3d_from_2d(m: Molecule, seed: int = 7) -> bool:
         conf2.Set3D(False)
         mol.AddConformer(conf2, assignId=True)
         Chem.AssignChiralTypesFromBondDirs(mol, confId=conf2.GetId(), replaceExistingTags=True)
+        # LA GÉOMÉTRIE DES DOUBLES LIAISONS DOIT ÊTRE LUE, ELLE AUSSI.
+        #
+        # La ligne du dessus ne lit que la chiralité TÉTRAÉDRIQUE, celle des coins et des
+        # hachures. Sans la ligne ci-dessous, le cis/trans des doubles liaisons du dessin n'est
+        # jamais transmis : ETKDG est alors libre de choisir, et il choisit au hasard. Sur la
+        # queue du CAT — trois doubles liaisons trans d'affilée — il en retournait une, la
+        # dernière. L'étiquette E/Z, qui se lit sur la 3D, annonçait donc « Z » juste à côté
+        # d'un dessin 2D tracé trans : l'annotation contredisait la figure qu'elle annotait.
+        #
+        # `DetectBondStereochemistry` déduit les directions de liaison des coordonnées 2D ;
+        # `AssignStereochemistry` les convertit ensuite en E/Z, qu'ETKDG respecte.
+        try:
+            Chem.DetectBondStereochemistry(mol, confId=conf2.GetId())
+        except Exception:
+            pass
         Chem.AssignStereochemistry(mol, cleanIt=True, force=True)
         mh = Chem.AddHs(mol)
         mh.RemoveAllConformers()

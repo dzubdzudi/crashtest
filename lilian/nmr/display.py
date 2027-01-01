@@ -21,7 +21,7 @@ def clear_notes(m: Molecule):
     m.changed("geom")
 
 
-def apply_notes(m: Molecule, preds: List[Dict], noyaux=None):
+def apply_notes(m: Molecule, preds: List[Dict], noyaux=None, selection=None):
     """Écrit les déplacements sur les atomes : C sur le carbone, H sur chaque hydrogène.
 
     `noyaux` restreint l'écriture à certains noyaux (« 1H », « 13C »). Un spectre ¹H et un spectre
@@ -29,6 +29,10 @@ def apply_notes(m: Molecule, preds: List[Dict], noyaux=None):
     donne un nuage de nombres où l'on ne trouve plus rien.
     """
     garder = None if noyaux is None else set(noyaux)
+    #: `selection` restreint l'écriture à certains atomes. Sur une molécule de cinquante atomes,
+    #: tout afficher donne un nuage de nombres superposés où l'on ne lit plus rien : on veut
+    #: pouvoir ne garder que les atomes qu'on vient de cliquer.
+    vus = None if selection is None else set(selection)
     for a in m.atoms:
         a.note, a.note_color = "", None
     for p in preds:
@@ -36,10 +40,22 @@ def apply_notes(m: Molecule, preds: List[Dict], noyaux=None):
             continue
         col = COLORS.get(p.get("conf", "qm"), COLORS["qm"])
         if p["nucleus"] == "13C":
-            a = m.atoms[p["atom"]]
-            a.note, a.note_color = f"{p['shift']:.1f}", col
+            # TOUS LES CARBONES DU GROUPE, PAS SEULEMENT LE REPRÉSENTANT.
+            #
+            # Un signal ¹³C vaut pour une CLASSE d'équivalence magnétique : les deux méthyles du
+            # propane donnent une seule raie, et la prédiction ne retient qu'un atome comme
+            # porte-parole du groupe — tout en gardant la liste complète dans « atoms ». Écrire
+            # la valeur sur le seul porte-parole laissait donc ses équivalents nus : sur le
+            # propane, un carbone sur trois restait sans chiffre, et rien n'expliquait lequel
+            # ni pourquoi. Le signal est le même pour tous : il s'écrit sur tous.
+            for j in (p.get("atoms") or [p["atom"]]):
+                if 0 <= j < len(m.atoms) and (vus is None or j in vus):
+                    a = m.atoms[j]
+                    a.note, a.note_color = f"{p['shift']:.1f}", col
         else:
             for j in (p["hs"] or [p["atom"]]):
+                if vus is not None and j not in vus:
+                    continue
                 a = m.atoms[j]
                 txt = f"{p['shift']:.2f}"
                 if j == p["atom"] and a.note:

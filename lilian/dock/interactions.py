@@ -181,7 +181,8 @@ class Interaction:
 
     @property
     def label(self) -> str:
-        return LABELS.get(self.kind, self.kind)
+        """Le libellé TRADUIT. Cette propriété sert directement à l'affichage."""
+        return _tr(LABELS.get(self.kind, self.kind))
 
     @property
     def color(self) -> Tuple[int, int, int]:
@@ -497,11 +498,28 @@ def _by_residue(rec):
     return out
 
 
+def _tr(s: str) -> str:
+    """Traduit un texte d'interface depuis un module de calcul.
+
+    Ce module n'est pas de l'interface, mais `summary` en produit : sa ligne se retrouve en tête
+    du diagramme d'interactions et dans le Mat & Meth. Elle était bâtie en f-string à partir de
+    `LABELS`, qui est français — d'où « Contact hydrophobe : 7 » sur une interface anglaise,
+    alors que le DÉTAIL, juste en dessous, était bien traduit. Le même texte, traduit à un
+    endroit et pas à l'autre : c'est la signature d'un point d'affichage oublié.
+    """
+    try:
+        from lilian.traduction import tr_texte
+    except Exception:
+        return s
+    return tr_texte(s)
+
+
 def summary(res: Dict) -> str:
     """Résumé en une ligne, utilisé dans les résultats du projet et le Mat & Meth."""
     counts: Dict[str, int] = {}
     for it in res["interactions"]:
         counts[it.kind] = counts.get(it.kind, 0) + 1
     if not counts:
-        return "aucune interaction détectée avec les critères par défaut"
-    return " ; ".join(f"{LABELS[k]} : {v}" for k, v in counts.items() if k in LABELS)
+        return _tr("aucune interaction détectée avec les critères par défaut")
+    return _tr(" ; ").join(_tr("%s : %d") % (_tr(LABELS[k]), v)
+                           for k, v in counts.items() if k in LABELS)
