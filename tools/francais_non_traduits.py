@@ -277,7 +277,10 @@ FR_SUR = re.compile(r"\b(?:le|la|les|des|une|du|aux|est|sont|avec|sans|pour|dans
 # nom de personne ou de théorème n'aurait aucun sens, et le signaler à chaque passage finirait par
 # faire ignorer la liste entière.
 NOMS_PROPRES = ("Löwdin", "Poincaré", "Hopf", "Lilian Rouillé", "Ångström", "Hückel",
-                "Schrödinger", "Møller", "Hartree–Fock", "Mulliken", "Mayer", "Bader")
+                "Schrödinger", "Møller", "Hartree–Fock", "Mulliken", "Mayer", "Bader",
+                # Le nom d'un compositeur s'écrit pareil dans les deux langues : le traduire
+                # n'aurait aucun sens, et le signaler comme « français sans traduction » non plus.
+                "Frédéric Chopin", "Erik Satie", "Gabriel Fauré", "Claude Debussy")
 
 
 def _nom_propre(s):
@@ -316,9 +319,49 @@ def _mots_compares_partout():
 #: anglais : « image », « pose », « session » ou « charge » en sont donc absents, malgré
 #: l'envie, parce qu'ils signaleraient du français là où il n'y en a pas.
 FR_SANS_ACCENT = re.compile(
-    r"\b(atomes?|liaisons?|aucun|aucune|afficher|choisir|enregistrer|annuler|ouvrir|fermer|"
-    r"supprimer|charger|lancer|calcul|essai|fichier|dossier|niveau|grille|boule|nuage|"
-    r"largeur|hauteur|point|points|ligne|lignes|nombre|chaine|couche|coupe)\b", re.I)
+    r"\b(" +
+    r"absent|absente|accepteur|accepteurs|acide|acides|affichage|afficher|ailleurs|ajouter|alcane|alcool|alcyne|alcène|aldéhyde|alors|amidon|ancien|ancienne|animale|anneau|annuler|apolaire|après|arrière|assez|atome|atomes|attendu|aucun|aucune|autant|autre|aux|avant|azote|bactérien|bactérienne|bas|beaucoup|bon|bonne|bouton|boutons|brome|calcule|calculer|calculé|calculée|carbone|case|cases|cellulaire|cellule|cellulose|cerveau|cette|chaine|chaleur|champ|"
+    r"champs|chaque|charger|chaud|chaîne|chez|chlore|choisir|choisis|choix|classement|coeur|colonne|colonnes|comparer|couleur|couleurs|courbe|courbes|court|cycle|cycles|cétone|cœur|dedans|dehors|depuis|dernier|dernière|derrière|dessiner|dessous|dessus|devant|donc|donneur|donneurs|dont|dossier|dossiers|doublon|doublons|droite|début|défaut|déjà|eau|encore|enregistrer|entre|entrée|entrées|enzyme|erreur|espace|essai|essais|faible|faute|fenêtre|"
+    r"fenêtres|fermer|fermé|fichier|fichiers|fin|fini|finie|fluor|foie|forme|formes|fort|froid|gauche|graisse|grand|graphe|graphes|haut|hauteur|hormis|hormone|huile|humaine|humide|hydrogène|hydrogènes|ici|illisible|impossible|inconnu|inconnue|introuvable|iode|jamais|jusqu|jusque|lancer|large|largeur|lent|leur|liaison|liaisons|ligne|lignes|liste|listes|loin|lourd|léger|malgré|manquant|manquante|masse|mauvais|meilleur|meilleure|membrane|"
+    r"mesure|mesures|milieu|mince|moins|molécule|molécules|métal|métaux|même|nerf|nettoyage|nitrile|niveau|niveaux|nombre|nombres|nous|nouveau|nouvelle|noyau|noyaux|nulle|onglet|onglets|ose|oside|outre|ouvert|ouvrir|oxygène|parfois|paroi|part|partout|peau|pendant|peptide|peptides|petit|peu|phosphore|phénol|pire|plein|poids|polaire|poumon|premier|première|problème|profondeur|protéine|protéines|près|présent|présente|prêt|prête|puis|"
+    r"quand|quantité|que|qui|rapide|rarement|rein|relancer|retirer|rotatif|rotation|réglage|réglages|résultat|résultats|réussi|réussie|sang|sauf|score|sec|sel|selon|sels|sont|sortie|sorties|souci|soufre|souvent|squelette|sucre|sucres|supprimer|sèche|sélection|tableau|tableaux|taille|tailles|terminé|terminée|toujours|tournant|toute|toutes|tri|trié|triée|trop|valeur|valeurs|vers|vide|voici|voilà|vous|végétal|végétale|zones|"
+    r"échec|échoué|énergie|épais|étape|étapes|éther|étroit)\b", re.I)
+
+
+#: TYPOGRAPHIE FRANÇAISE. Elle trahit la langue sans qu'un seul mot soit français.
+#:
+#: C'est la deuxième moitié de la réponse à « comment cette erreur a-t-elle été oubliée ». Le
+#: contrôle ne reconnaissait le français qu'à ses ACCENTS et à une trentaine de mots. Or
+#: « Copier le tableau », « H sur carbone » et « 78,08 % (air sec) » n'ont pas un seul accent :
+#: ils passaient donc pour de l'anglais. Trois marques suffisent à les rattraper :
+#:
+#: 1. la virgule décimale — « 78,08 » s'écrit « 78.08 » en anglais ;
+#: 2. l'espace avant « : ; ! ? » — l'anglais colle ces signes au mot ;
+#: 3. les guillemets « » et l'abréviation « nº ».
+TYPO_FR = re.compile(r"\d,\d|\s[:;!?]\s|[«»]|\bn[ºo]\s*\d")
+
+#: Une feuille de style Qt s'écrit « color: rgb(…); font-weight: bold; » : elle a des deux-points
+#: entourés d'espaces comme une phrase française, et elle n'est JAMAIS affichée. L'exempter est
+#: nécessaire, sinon la règle de typographie noie les vraies fautes sous du CSS.
+CSS = re.compile(r"(color|font|background|border|margin|padding|width|height)\s*:|rgba?\(|\bpx\b|;\s*$")
+
+
+#: Les noms de POLICE. « DejaVu Sans », « Liberation Sans » : le mot « sans » y est anglais (ou
+#: plutôt typographique — « sans serif »), et il n'a rien à voir avec la préposition française.
+#: Ces chaînes ne sont jamais affichées : ce sont des identifiants passés à QFont.
+POLICES = re.compile(r"^(DejaVu|Liberation|Noto|Nimbus|Free|Ubuntu|Sans|Serif|Monospace|monospace)\b"
+                     r"|\bSans(\s+(Serif|Mono))?$|\bSerif$")
+
+
+def est_un_nom_de_police(s: str) -> bool:
+    """Cette chaîne nomme-t-elle une police plutôt qu'un texte à lire ?"""
+    return bool(POLICES.search(s.strip()))
+
+
+def est_du_css(s: str) -> bool:
+    """Cette chaîne est-elle une feuille de style plutôt qu'une phrase ?"""
+    return bool(CSS.search(s)) and "{" not in s.replace("rgb{", "")
+
 
 
 def gabarits_non_enrobes(fichier, arbre):
@@ -345,7 +388,7 @@ def gabarits_non_enrobes(fichier, arbre):
         s = g.value.strip()
         if len(s) < 6 or _code_et_non_mot(s, fichier) or _est_de_l_anglais(s):
             continue
-        if not (ACCENT.search(s) or FR_SUR.search(s) or FR_SANS_ACCENT.search(s)):
+        if not (ACCENT.search(s) or FR_SUR.search(s) or FR_SANS_ACCENT.search(s) or (TYPO_FR.search(s) and not est_du_css(s))):
             continue
         souci.append((str(fichier), nd.lineno, s[:70]))
     return souci
@@ -376,7 +419,7 @@ def fstrings_francaises(fichier, arbre):
             continue                                   # feuille de style, pas une phrase
         if len(s) < 3 or _code_et_non_mot(s, fichier) or _est_de_l_anglais(s):
             continue
-        if not (ACCENT.search(s) or FR_SUR.search(s) or FR_SANS_ACCENT.search(s)):
+        if not (ACCENT.search(s) or FR_SUR.search(s) or FR_SANS_ACCENT.search(s) or (TYPO_FR.search(s) and not est_du_css(s))):
             continue
         souci.append((str(fichier), nd.lineno, s[:70]))
     return souci
@@ -441,6 +484,8 @@ def _code_et_non_mot(s, fichier):
 
 
 def _est_de_l_anglais(s):
+    if est_un_nom_de_police(s):
+        return True
     """Cette phrase est-elle anglaise, malgré un mot savant accentué ?
 
     « ångström » et « Å » portent un accent, et un paragraphe de méthode parfaitement anglais s'en

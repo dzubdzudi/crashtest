@@ -257,8 +257,12 @@ class ChaqueTacheADesEtapesQuiLuiSontPropres(unittest.TestCase):
 
     def test_le_smd_a_une_etape_de_tirage(self):
         w = self._fenetre("smd")
-        self.assertIn("smd", [k for k, _l, _d in w.stages])
-        self.assertNotIn("production", [k for k, _l, _d in w.stages],
+        # LA FRISE PORTE LES QUATRE SUITES ; c'est la VISIBILITÉ qui dit laquelle on suit. Les
+        # quatre tâches partagent leurs quatre premières étapes, et les garder dans une seule
+        # frise permet de passer du tirage aux fenêtres sans refaire l'équilibrage.
+        visibles = [k for k, _l, _d in w.stages if w.bar.circles[k].isVisible()]
+        self.assertIn("smd", visibles)
+        self.assertNotIn("production", visibles,
                          "un SMD ne fait pas de production ordinaire")
 
     def test_les_reglages_du_tirage_sont_la_et_partent_au_moteur(self):

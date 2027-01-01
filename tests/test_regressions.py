@@ -990,7 +990,14 @@ class SurfaceQualityIsReal(unittest.TestCase):
 
 
 class BlocksMoveOnlyToTheRight(unittest.TestCase):
-    """« quand on met un bloc sous un autre, en déplaçant celui du bas, celui au-dessus bouge aussi »."""
+    """« si on bouge un bloc, bah il bouge et seulement lui ».
+
+    Ce test demandait autrefois l'inverse : que les briques posées à droite sur la même ligne
+    suivent la brique tirée. C'était l'intention d'origine — épargner le rangement d'une chaîne.
+    Vécue, elle donnait l'impression d'un plan qui part tout seul, et elle emportait des briques
+    qu'AUCUN fil ne reliait, puisque le critère ne demandait qu'un voisinage géométrique.
+    La règle est maintenant celle-ci, et ce test la garde : une brique tirée bouge seule.
+    """
 
     @classmethod
     def setUpClass(cls):
@@ -1021,7 +1028,8 @@ class BlocksMoveOnlyToTheRight(unittest.TestCase):
                                         Qt.LeftButton, Qt.NoButton, Qt.NoModifier))
         self.assertEqual(list(w.chain[0]["pos"]), [0.0, 0.0], "la brique au-dessus ne doit pas bouger")
         self.assertNotEqual(list(w.chain[1]["pos"]), [0.0, 200.0], "la brique tirée doit bouger")
-        self.assertGreater(w.chain[2]["pos"][0], 400.0, "celles à droite sur la même ligne doivent suivre")
+        self.assertEqual(list(w.chain[2]["pos"]), [400.0, 200.0],
+                         "une brique voisine ne suit plus : on ne déplace que celle qu'on tire")
 
     def test_block_above_right_stays_put(self):
         """Une brique en haut à droite n'est pas « à droite » de celle du bas : elle ne doit pas suivre.
@@ -3716,13 +3724,21 @@ class StagedMdWindow(unittest.TestCase):
 
     def test_one_circle_per_stage_plus_general_settings(self):
         """Les onglets ont cédé la place à une frise : une dynamique est une SUITE, et l'état de chaque
-        étape — à faire, en cours, faite, périmée — doit se lire d'un coup d'œil."""
+        étape — à faire, en cours, faite, périmée — doit se lire d'un coup d'œil.
+
+        LA FRISE PORTE LES QUATRE SUITES À LA FOIS, et n'en montre qu'une. Les quatre tâches
+        partagent leurs quatre premières étapes : les garder toutes dans la même frise permet de
+        changer de suite sans refaire l'équilibrage. On vérifie donc ce qui est VISIBLE.
+        """
         from lilian.md import run as mdrun
         w = self._win()
         keys = list(w.bar.circles)
         self.assertEqual(keys[0], "general")
-        self.assertEqual(len(keys), len(mdrun.STAGES) + 1)
-        for k, label, _d in mdrun.STAGES:
+        attendues = [k for k, _l, _d in mdrun.stages_de("md")]
+        vus = [k for k in keys if k != "general" and k != mdrun.CLE_BIFURCATION
+               and w.bar.circles[k].isVisible()]
+        self.assertEqual(vus, attendues)
+        for k, label, _d in mdrun.stages_de("md"):
             self.assertIn(k, keys)
             self.assertEqual(w.bar.circles[k].label, label)
         self.assertIn(k, w.pages, "chaque étape doit avoir sa page de réglages")
@@ -3741,7 +3757,14 @@ class StagedMdWindow(unittest.TestCase):
         # Le simple fait d'ÉCRIRE dans le champ doit suffire : avant, seul le parcours de fichiers
         # réexaminait les boutons, et le panneau qui remplissait le champ laissait tout grisé.
         w.pdb.setText(str(f))
-        self.assertTrue(all(b.isEnabled() for b in w.buttons.values()))
+        # Les étapes des AUTRES suites restent grisées : elles ne sont pas sur le chemin choisi,
+        # et l'embranchement lui-même ne se lance pas — on y choisit, on n'y calcule pas.
+        from lilian.md import run as mdrun
+        for cle, b in w.buttons.items():
+            if cle == mdrun.CLE_BIFURCATION or not w.bar.circles[cle].isVisible():
+                self.assertFalse(b.isEnabled(), "l'étape %s ne devrait pas être lançable" % cle)
+            else:
+                self.assertTrue(b.isEnabled(), "l'étape %s devrait être lançable" % cle)
 
     def test_each_stage_sends_its_own_settings(self):
         calls = []

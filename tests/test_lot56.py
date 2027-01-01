@@ -83,7 +83,13 @@ ACCENTS_OK = (
     # Des NOMS D'AUTEURS accentués, qui s'écrivent ainsi dans toutes les langues : les
     # signaler ferait « traduire » une référence d'article, c'est-à-dire la rendre fausse.
     "rappé", "cancès", "schüürmann", "schrödinger", "müller", "grimme", "ehlert","poincaré", "ångström", "hückel", "schrödinger", "møller", "brønsted", "fourier",
-              "å", "debye", "löwdin")
+              "å", "debye", "löwdin",
+    # NOMS DE COMPOSITEURS ET TITRES D'ŒUVRES. Ils s'écrivent pareil dans toutes les langues : une
+    # « Gymnopédie » reste une gymnopédie en anglais, et Frédéric Chopin ne s'appelle pas
+    # autrement à Londres. Les signaler comme du français oublié ferait « traduire » le nom d'un
+    # auteur ou le titre d'une œuvre — c'est-à-dire le rendre faux, et manquer au crédit qu'on
+    # lui doit.
+    "frédéric", "gymnopédie", "fauré", "debussy", "dvořák", "saint-saëns")
 FICHIERS = re.compile(r"[\w-]+\.(csv|txt|xyz|pdb|npy|json|log|png|glb|sdf|mol2|pdbqt|xml|dcd|inp|"
                       r"out|molden|pkl|lilian|py|html|md|yml|zip|exe|gbw|fchk)\b", re.I)
 
