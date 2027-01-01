@@ -152,5 +152,29 @@ class StepBar(QWidget):
         if c is not None:
             c.button.setEnabled(on)
 
+    def set_visible(self, key: str, on: bool):
+        """Montre ou cache une étape SANS la retirer.
+
+        La frise porte les étapes des quatre tâches à la fois — production, tirage, fenêtres,
+        PMF — parce que les quatre partagent leurs quatre premières étapes et ne diffèrent qu'à
+        la cinquième. Les cacher plutôt que reconstruire la frise garde l'état de chacune : on
+        peut équilibrer une fois, tirer, puis revenir faire des fenêtres sans rien refaire.
+        """
+        c = self.circles.get(key)
+        if c is not None:
+            c.setVisible(bool(on))
+            self._raccorder()
+
+    def _raccorder(self):
+        """Remet les bouts de ligne aux extrémités VISIBLES.
+
+        Sans cela, le trait de liaison partirait vers un rond caché et la frise se terminerait
+        dans le vide.
+        """
+        vus = [c for c in self.circles.values() if c.isVisible()]
+        for i, c in enumerate(vus):
+            c.first, c.last = i == 0, i == len(vus) - 1
+            c.update()
+
     def states(self) -> Dict[str, str]:
         return {k: c.state for k, c in self.circles.items()}

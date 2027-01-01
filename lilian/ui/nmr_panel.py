@@ -12,14 +12,16 @@ On retrouve donc la même organisation que pour les calculs quantiques :
   spectre en bâtons ;
 * **le journal en bas**.
 
-La correction empirique des protons échangeables est désactivée par défaut, et son décalage part de zéro : il n'y a
+La correction empirique des hydrogènes échangeables est désactivée par défaut, et son décalage part de zéro : il n'y a
 pas de valeur universelle. Le bouton « Calibrer » la détermine à partir d'une valeur expérimentale que l'on connaît.
 """
+from pathlib import Path
 from typing import Dict, List, Optional
 
-from PySide6.QtCore import Qt, QThread, Signal
+from PySide6.QtCore import Qt, QThread, Signal, QPoint
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import (QApplication, QCheckBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout,
+from PySide6.QtWidgets import (QApplication, QCheckBox, QDialog, QDialogButtonBox, QDoubleSpinBox,
+                               QFileDialog, QFormLayout,
                                QHBoxLayout, QLabel, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton,
                                QScrollArea, QSpinBox, QSplitter, QTableWidget, QTableWidgetItem, QTabWidget,
                                QTextBrowser, QVBoxLayout, QWidget)
@@ -155,17 +157,29 @@ class NmrPanel(QWidget):
         b_copy.clicked.connect(self._copy_table)
         b_csv = QPushButton("Enregistrer en CSV")
         b_csv.clicked.connect(self._save_csv)
-        self.b_values = QPushButton("Afficher les valeurs sur la molécule")
-        self.b_values.setCheckable(True)
-        self.b_values.setEnabled(False)
-        self.b_values.setToolTip("Écrit chaque déplacement à côté de son atome dans la vue 3D. Les valeurs "
-                                 "disparaissent aussi quand on referme ce panneau.")
-        self.b_values.toggled.connect(self._toggle_values)
+        # DEUX BOUTONS, UN PAR NOYAU. Un spectre ¹H et un spectre ¹³C ne se lisent pas au même
+        # moment : tout écrire ensemble sur une molécule un peu grande donne un nuage de nombres où
+        # l'on ne trouve plus rien. Chacun s'allume et s'éteint de son côté.
+        self.b_values_h = QPushButton("Valeurs ¹H sur la molécule")
+        self.b_values_c = QPushButton("Valeurs ¹³C sur la molécule")
+        for b, aide in ((self.b_values_h, "Écrit chaque déplacement ¹H à côté de son hydrogène dans la "
+                                          "vue 3D. Les valeurs disparaissent aussi quand on referme ce "
+                                          "panneau."),
+                        (self.b_values_c, "Écrit chaque déplacement ¹³C à côté de son carbone dans la "
+                                          "vue 3D. Les valeurs disparaissent aussi quand on referme ce "
+                                          "panneau.")):
+            b.setCheckable(True)
+            b.setEnabled(False)
+            b.setToolTip(aide)
+            b.toggled.connect(self._toggle_values)
+        #: Conservé pour le code qui s'adressait à un bouton unique.
+        self.b_values = self.b_values_h
         self.b_cal = QPushButton("Calibrer les H échangeables…")
         self.b_cal.setToolTip("Détermine le décalage empirique à partir d'un déplacement expérimental connu")
         self.b_cal.setEnabled(False)
         self.b_cal.clicked.connect(self._calibrate)
-        brow.addWidget(self.b_values)
+        brow.addWidget(self.b_values_h)
+        brow.addWidget(self.b_values_c)
         brow.addWidget(b_copy)
         brow.addWidget(b_csv)
         brow.addWidget(self.b_cal)
@@ -183,8 +197,8 @@ class NmrPanel(QWidget):
         self.chk_multi = QCheckBox("Multiplicité estimée")
         self.chk_multi.setChecked(True)
         self.chk_multi.setToolTip(
-            "Règle du n+1 : un proton voisin de n protons équivalents donne n+1 raies, dans les "
-            "proportions du triangle de Pascal. Le CH₃ d'un éthyle, voisin des deux protons du "
+            "Règle du n+1 : un hydrogène voisin de n hydrogènes équivalents donne n+1 raies, dans "
+            "les proportions du triangle de Pascal. Le CH₃ d'un éthyle, voisin des deux H du "
             "CH₂, sort en triplet 1:2:1.\n\n"
             "L'ÉCARTEMENT N'EST PAS À L'ÉCHELLE : un couplage de 7 Hz à 400 MHz vaut 0,0175 ppm, "
             "soit moins d'un pixel sur cet axe. La forme du massif est juste, son étalement est "
@@ -193,12 +207,21 @@ class NmrPanel(QWidget):
         self.chk_integration = QCheckBox("Nombre de H au-dessus de chaque pic")
         self.chk_integration.setToolTip(
             "Écrit « 3H », « 2H »… au-dessus de chaque massif, sous une accolade qui embrasse "
-            "toutes ses raies. Les protons magnétiquement équivalents sont comptés ensemble.")
+            "toutes ses raies. Les H magnétiquement équivalents sont comptés ensemble.")
         self.chk_multi.toggled.connect(self._reglages_du_spectre)
         self.chk_integration.toggled.connect(self._reglages_du_spectre)
         reglages.addWidget(self.chk_multi)
         reglages.addWidget(self.chk_integration)
         reglages.addStretch(1)
+        self.b_png = QPushButton("Enregistrer en PNG (600 dpi)")
+        self.b_png.setToolTip(
+            "Écrit le ou les spectres dans une image à 600 points par pouce — la résolution "
+            "demandée par la plupart des revues pour une figure au trait.\n\n"
+            "Le tracé est REDESSINÉ à cette taille, il n'est pas agrandi : les traits et les "
+            "caractères restent nets au lieu de se pixeliser.")
+        self.b_png.setEnabled(False)
+        self.b_png.clicked.connect(self._enregistrer_le_spectre)
+        reglages.addWidget(self.b_png)
         hote.addLayout(reglages)
         corps = QWidget()
         sv = QVBoxLayout(corps)
@@ -301,10 +324,13 @@ class NmrPanel(QWidget):
         self.lbl.setText(_tr("Terminé : %d signal(s). Référence : %s.") % (len(preds), res.get("reference_how", "—")))
         m = self.get_mol()
         m.push_undo()
-        self.b_values.setEnabled(True)
-        self.b_values.setChecked(True)
-        self.b_values.setText("Masquer les valeurs sur la molécule")
-        display.apply_notes(m, preds)
+        # Les deux boutons s'activent ; seul ¹H s'allume, parce que c'est le spectre qu'on regarde
+        # d'abord et que les deux ensemble se marchent dessus sur une molécule un peu grande.
+        for b in (self.b_values_h, self.b_values_c):
+            b.setEnabled(True)
+        self.b_values_c.setChecked(False)
+        self.b_values_h.setChecked(True)
+        self._toggle_values()
         self.b_cal.setEnabled(any(p.get("polar") for p in preds))
         self._poser_fichiers(res)
         if self.on_result:
@@ -324,22 +350,41 @@ class NmrPanel(QWidget):
             pass
 
     def show_values(self, on: bool):
-        """Écrit ou efface les déplacements sur la molécule en 3D."""
+        """Écrit ou efface les déplacements sur la molécule en 3D.
+
+        LA CLÉ ÉTAIT FAUSSE. On relisait `result["predictions"]`, que rien n'écrit jamais — le
+        résultat range ses signaux sous `preds`. La condition était donc toujours fausse et l'on
+        tombait dans la branche qui EFFACE : une fois les valeurs cachées, les redemander les
+        effaçait à nouveau. Le bouton « afficher » ne remettait rien, et ce silence ressemblait à
+        un bouton mort plutôt qu'à une clé mal orthographiée.
+        """
         m = self.get_mol()
         if m is None or not m.atoms:
             return
-        if on and self.result.get("predictions"):
-            display.apply_notes(m, self.result["predictions"])
+        preds = self.result.get("preds") or []
+        noyaux = set()
+        if self.b_values_h.isChecked():
+            noyaux.add("1H")
+        if self.b_values_c.isChecked():
+            noyaux.add("13C")
+        if on and preds and noyaux:
+            display.apply_notes(m, preds, noyaux=noyaux)
         else:
             display.clear_notes(m)
         v = self.get_view()
         if v is not None:
             v.update()
 
-    def _toggle_values(self, on: bool):
-        self.b_values.setText("Masquer les valeurs sur la molécule" if on
-                              else "Afficher les valeurs sur la molécule")
-        self.show_values(on)
+    def _toggle_values(self, _on: bool = False):
+        """Les deux boutons écrivent dans la MÊME légende : on la réécrit entière à chaque fois.
+
+        Sans cela, décocher ¹³C effacerait aussi les valeurs ¹H, puisque les notes sont portées par
+        les atomes et non par deux couches séparées.
+        """
+        h, c = self.b_values_h.isChecked(), self.b_values_c.isChecked()
+        self.b_values_h.setText("Masquer les valeurs ¹H" if h else "Valeurs ¹H sur la molécule")
+        self.b_values_c.setText("Masquer les valeurs ¹³C" if c else "Valeurs ¹³C sur la molécule")
+        self.show_values(h or c)
 
     def reset_panel(self) -> bool:
         """Remet le panneau à neuf. Appelé quand on le referme : les résultats sont déjà dans l'onglet
@@ -349,9 +394,11 @@ class NmrPanel(QWidget):
             return False
         self.show_values(False)          # les ppm ne doivent pas survivre à la fermeture du panneau
         self.result = {}
-        self.b_values.setChecked(False)
-        self.b_values.setText("Afficher les valeurs sur la molécule")
-        self.b_values.setEnabled(False)
+        for b in (self.b_values_h, self.b_values_c):
+            b.setChecked(False)
+            b.setEnabled(False)
+        self.b_values_h.setText("Valeurs ¹H sur la molécule")
+        self.b_values_c.setText("Valeurs ¹³C sur la molécule")
         self.table.setRowCount(0)
         self.log.clear()
         self.bar.setValue(0)
@@ -370,7 +417,7 @@ class NmrPanel(QWidget):
         self.table.setRowCount(len(preds))
         for r, p in enumerate(preds):
             el = "C" if p["nucleus"] == "13C" else "H"
-            # Les protons ÉCHANGEABLES sont signalés. Leur déplacement expérimental vient pour l'essentiel
+            # Les hydrogènes ÉCHANGEABLES sont signalés. Leur déplacement expérimental vient pour l'essentiel
             # de liaisons hydrogène entre molécules, que ni le vide ni un solvant implicite ne reproduisent :
             # mesuré ici sur l'éthanol, PBE0/def2-SVP donne le OH à −0,5 ppm contre ~2,6 ppm observé, alors
             # que CH₂ (3,50 contre 3,72) et CH₃ (0,99 contre 1,25) tombent justes. La valeur n'est pas un
@@ -388,7 +435,7 @@ class NmrPanel(QWidget):
                 if c == 2:
                     it.setForeground(QColor(150, 110, 0) if pol else QColor(58, 111, 216))
                 if pol:
-                    it.setToolTip(_tr("Proton échangeable (%s) : son déplacement réel vient surtout des liaisons "
+                    it.setToolTip(_tr("Hydrogène échangeable (%s) : son déplacement réel vient surtout des liaisons "
                                   "hydrogène entre molécules, absentes d'un calcul sur molécule isolée. "
                                   "Compte plusieurs ppm d'écart, et utilise « Calibrer les H échangeables… » "
                                   "pour recaler sur une valeur mesurée dans TES conditions.") % pol)
@@ -409,6 +456,7 @@ class NmrPanel(QWidget):
             cap.setTextFormat(Qt.RichText)
             self._spec_layout.addWidget(cap)
             trace = StickPlot(sub, lo, hi, mol=mol, tous=preds)
+            trace.noyau = nucleus                 # sert à nommer le fichier quand il y en a deux
             trace.poser_multiplicite(self.chk_multi.isChecked())
             trace.poser_integration(self.chk_integration.isChecked())
             self._traces.append(trace)
@@ -421,11 +469,12 @@ class NmrPanel(QWidget):
             note.setWordWrap(True)
             note.setStyleSheet("color:#5c6170;font-size:11px;")
             self._spec_layout.addWidget(note)
+        self.b_png.setEnabled(bool(self._traces))
         self._remplir_les_infos(res, preds)
         notes = list(res.get("notes") or [])
         if any(p.get("polar") for p in preds):
             notes.append(
-                _tr("Protons échangeables (O–H, N–H, S–H) : leur déplacement expérimental provient en grande "
+                _tr("Hydrogènes échangeables (O–H, N–H, S–H) : leur déplacement expérimental provient en grande "
                 "partie de liaisons hydrogène INTERMOLÉCULAIRES, qu'un calcul sur molécule isolée — même "
                 "avec un solvant implicite — ne contient pas. Mesuré sur l'éthanol à PBE0/def2-SVP : le OH "
                 "ressort à +0,14 ppm avec C-PCM/CDCl₃ et à −0,52 ppm sans solvant, contre environ 2,6 ppm "
@@ -446,6 +495,87 @@ class NmrPanel(QWidget):
             txt.append(_tr("Limites signalées par le calcul :"))
             txt += ["  · " + n for n in notes]
         self.notes.setPlainText("\n".join(txt))
+
+    #: Résolution d'impression demandée par la plupart des revues pour une figure au trait.
+    DPI_EXPORT = 600
+    #: Largeur de la figure, en pouces. Une colonne d'article en fait environ 3,3 ; deux colonnes
+    #: 6,8. On vise la pleine largeur, qui est ce qu'on veut pour un spectre.
+    POUCES_EXPORT = 6.8
+
+    def _enregistrer_le_spectre(self):
+        """Écrit les spectres en PNG à 600 dpi, REDESSINÉS à cette taille.
+
+        Agrandir la copie d'écran donnerait des traits en escalier et des chiffres flous : à 600
+        dpi, chaque pixel de l'écran deviendrait un carré de huit. On redimensionne donc le tracé
+        lui-même avant de le rendre, de sorte que Qt trace les lignes et compose le texte à la
+        résolution finale. C'est la différence entre une figure publiable et une capture agrandie.
+        """
+        traces = [t for t in getattr(self, "_traces", []) if t is not None]
+        if not traces:
+            QMessageBox.information(self, _tr("Spectre"), _tr("Il n'y a pas encore de spectre à enregistrer."))
+            return
+        depart = str(Path(self._dossier_de_sortie()) / "spectre_rmn.png")
+        chemin, _f = QFileDialog.getSaveFileName(self, _tr("Enregistrer le spectre"), depart,
+                                                 _tr("Image PNG (*.png)"))
+        if not chemin:
+            return
+        if not chemin.lower().endswith(".png"):
+            chemin += ".png"
+        try:
+            ecrits = self._rendre_les_spectres(chemin, traces)
+        except Exception as e:
+            QMessageBox.warning(self, _tr("Spectre"), _tr("Écriture impossible : %s") % tr_erreur(e))
+            return
+        QMessageBox.information(
+            self, _tr("Spectre"),
+            _tr("%d image(s) écrite(s), %d dpi :\n%s") % (len(ecrits), self.DPI_EXPORT,
+                                                          "\n".join(ecrits)))
+
+    def _rendre_les_spectres(self, chemin: str, traces) -> List[str]:
+        """Rend chaque tracé dans son propre fichier. Rend la liste des chemins écrits."""
+        from PySide6.QtGui import QImage, QPainter
+        base = Path(chemin)
+        largeur = int(round(self.POUCES_EXPORT * self.DPI_EXPORT))
+        ecrits = []
+        for k, trace in enumerate(traces):
+            # On garde les proportions du tracé à l'écran : c'est celles sur lesquelles les
+            # positions des étiquettes ont été réglées.
+            ratio = max(0.2, trace.height() / max(1, trace.width()))
+            hauteur = int(round(largeur * ratio))
+            avant = trace.size()
+            img = QImage(largeur, hauteur, QImage.Format_RGB32)
+            img.fill(Qt.white)
+            # Les métadonnées de résolution, pour qu'un traitement de texte place la figure à la
+            # bonne taille physique au lieu de la croire immense.
+            par_metre = int(round(self.DPI_EXPORT / 0.0254))
+            img.setDotsPerMeterX(par_metre)
+            img.setDotsPerMeterY(par_metre)
+            trace.resize(largeur, hauteur)
+            peintre = QPainter(img)
+            peintre.setRenderHint(QPainter.Antialiasing, True)
+            peintre.setRenderHint(QPainter.TextAntialiasing, True)
+            try:
+                # `render` avec un peintre exige un décalage : sans lui, Qt croit qu'on lui passe
+                # une cible à peindre et refuse l'appel.
+                trace.render(peintre, QPoint(0, 0))
+            finally:
+                peintre.end()
+                trace.resize(avant)
+            nom = base if len(traces) == 1 else base.with_name(
+                "%s_%s%s" % (base.stem, getattr(trace, "noyau", str(k + 1)), base.suffix))
+            if not img.save(str(nom), "PNG"):
+                raise OSError(_tr("Qt a refusé d'écrire %s") % nom)
+            ecrits.append(str(nom))
+        return ecrits
+
+    def _dossier_de_sortie(self) -> str:
+        d = (self.result or {}).get("dir") or ""
+        if d and Path(d).is_dir():
+            return d
+        try:
+            return self.get_dir() or "."
+        except Exception:
+            return "."
 
     def _reglages_du_spectre(self):
         """Les cases agissent sur les tracés DÉJÀ dessinés, sans refaire le calcul."""
@@ -559,21 +689,21 @@ class NmrPanel(QWidget):
     def _calibrate(self):
         """Détermine le décalage empirique d'un O–H, N–H ou S–H à partir d'un déplacement mesuré.
 
-        Plutôt qu'une constante inventée : l'utilisateur donne le δ expérimental d'un proton échangeable de SA
+        Plutôt qu'une constante inventée : l'utilisateur donne le δ expérimental d'un hydrogène échangeable de SA
         molécule, dans SON solvant et à SA concentration, et Lilian retient l'écart avec la valeur calculée. C'est
         la seule façon honnête de corriger ce que le continuum ne décrit pas — la liaison hydrogène.
         """
         preds = [p for p in (self.result.get("preds") or []) if p.get("polar")]
         if not preds:
-            QMessageBox.information(self, "Calibration", "Aucun proton échangeable (O–H, N–H, S–H) dans ce résultat.")
+            QMessageBox.information(self, "Calibration", "Aucun hydrogène échangeable (O–H, N–H, S–H) dans ce résultat.")
             return
         dlg = QDialog(self)
-        dlg.setWindowTitle("Calibrer les protons échangeables")
+        dlg.setWindowTitle("Calibrer les hydrogènes échangeables")
         v = QVBoxLayout(dlg)
-        intro = QLabel("Le déplacement d'un proton échangeable dépend du solvant, de la concentration et de la "
+        intro = QLabel(_tr("Le déplacement d'un hydrogène échangeable dépend du solvant, de la concentration et de la "
                        "température : il n'existe pas de correction universelle. Donne la valeur <b>mesurée</b> "
-                       "pour un de ces protons, dans tes conditions, et Lilian en déduit le décalage à appliquer "
-                       "aux protons du même type.")
+                       "pour un de ces H, dans tes conditions, et Lilian en déduit le décalage à appliquer "
+                       "aux H du même type."))
         intro.setWordWrap(True)
         intro.setTextFormat(Qt.RichText)
         v.addWidget(intro)
@@ -591,7 +721,7 @@ class NmrPanel(QWidget):
         exp.setValue(float(preds[0]["shift"]))
         exp.setSuffix(" ppm")
         f.addRow(rows)
-        f.addRow("Proton n°", pick)
+        f.addRow("Hydrogène n°", pick)
         f.addRow(_tr("δ expérimental"), exp)
         v.addLayout(f)
         bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)

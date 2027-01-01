@@ -17,6 +17,13 @@ MOTS = (r"\b(le|la|les|un|une|des|du|de|au|aux|et|ou|est|sont|pas|plus|pour|avec
 # Mots français qui sont aussi des termes scientifiques acceptés en anglais, ou des noms propres.
 BLANCS = {"Français", "Angstrom", "Debye", "Hartree", "Mulliken", "Lowdin", "Löwdin"}
 
+#: NOMS PROPRES ET TITRES D'ŒUVRES. Le nom d'un compositeur s'écrit pareil dans les deux langues,
+#: et le titre français d'une œuvre EST son titre en anglais : une « Gymnopédie » reste une
+#: gymnopédie à Londres. Les traduire n'aurait aucun sens, et les signaler comme du français
+#: oublié ferait échouer un contrôle sur la seule chose qu'il ne faut justement pas toucher.
+NOMS = ("Frédéric Chopin", "Erik Satie", "Gymnopédie", "Gabriel Fauré", "Claude Debussy",
+        "Lilian Rouillé")
+
 
 def francais(s):
     if not s or s in BLANCS:
@@ -25,6 +32,8 @@ def francais(s):
     # « ångström » s'écrit ainsi en anglais aussi : son å ne dénonce pas du français.
     for mot in ("ångström", "Ångström", "ångströms"):
         s = s.replace(mot, "angstrom")
+    for nom in NOMS:
+        s = s.replace(nom, "")
     if any(c in s for c in ACCENTS):
         return True
     return len(re.findall(MOTS, s.lower())) >= 2

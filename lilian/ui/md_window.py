@@ -74,7 +74,17 @@ class MdWindow(QDialog):
         # donnait la même fenêtre que pour une MD, et lançait une MD. Le tirage n'était pas caché
         # quelque part, il n'existait pas sur ce chemin.
         self.task = str(task or "md")
-        self.stages = mdrun.stages_de(self.task)
+        # UNE SEULE FRISE POUR LES QUATRE TÂCHES.
+        #
+        # Les quatre premières étapes — préparation, minimisation, chauffage, équilibrage — sont
+        # littéralement les mêmes : le moteur les exécute de la même façon, dans le même dossier,
+        # et écrit le même rapport. Seule la cinquième diverge. Ouvrir quatre fenêtres distinctes
+        # obligeait donc à refaire un équilibrage entier pour essayer une autre suite, alors que
+        # l'équilibrage déjà fait attendait dans le dossier.
+        #
+        # La frise les porte donc toutes, et seule la branche choisie est visible.
+        self.branche = mdrun.branche_de(self.task)
+        self.stages = mdrun.etapes_unifiees()
         titres = {"md": "Dynamique moléculaire — OpenMM",
                   "smd": "SMD, tirage à vitesse constante — OpenMM",
                   "us": "Umbrella sampling — OpenMM",
@@ -110,6 +120,10 @@ class MdWindow(QDialog):
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._tick)
         self._build()
+        # La frise porte les étapes des quatre suites ; on masque celles qui ne sont pas du chemin
+        # choisi. À faire APRÈS la construction, puisque les ronds n'existent pas avant.
+        for _cle, _l, _d in self.stages:
+            self.bar.set_visible(_cle, self._etape_visible(_cle))
         # Une dynamique se suit longtemps et sa frise tient mal dans une petite fenêtre : on l'ouvre en
         # grand d'emblée plutôt que d'obliger à l'agrandir chaque fois.
         self.showMaximized()
@@ -288,6 +302,10 @@ class MdWindow(QDialog):
         f = QGridLayout(w)
         f.setHorizontalSpacing(18)
         f.setVerticalSpacing(7)
+        if key == mdrun.CLE_BIFURCATION:
+            # La page de l'embranchement pose sa PROPRE disposition : une grille à hauteur de
+            # rangée fixe écrase des paragraphes de deux ou trois lignes.
+            return self._page_de_bifurcation()
         if key == "general":
             self.temp = _dsp(1.0, 1000.0, 300.0, " K")
             self.dt = _dsp(0.1, 10.0, 2.0, " fs")
@@ -546,8 +564,14 @@ class MdWindow(QDialog):
         else:
             i = [k for k, _l, _d in self.stages].index(key)
             label, desc = self.stages[i][1], self.stages[i][2]
-            self.panel_title.setText("%d · %s" % (i + 1, label))
-            self.panel_desc.setText(desc)
+            # On numérote sur les étapes VISIBLES : un rond caché ne doit pas laisser un trou dans
+            # la suite des numéros.
+            visibles = [k for k, _l, _d in self.stages if self._etape_visible(k)]
+            num = visibles.index(key) + 1 if key in visibles else i + 1
+            # Le libellé vient du moteur, donc en français : il passe par le traducteur comme
+            # tout ce qui s'affiche, sinon le titre reste « Suite » sous une frise qui dit « Next ».
+            self.panel_title.setText("%d · %s" % (num, _tr(label)))
+            self.panel_desc.setText(_tr(desc))
         self._refresh_buttons()
 
     def _settings_changed(self):
@@ -678,7 +702,7 @@ class MdWindow(QDialog):
             for nom, err in essais.items():
                 lines.append("%-20s %s" % ("import " + nom, "ok" if not err else _tr("ÉCHEC : ") + err[:70]))
         except Exception as e:
-            lines.append("essais d'import impossibles : %s" % e)
+            lines.append(_tr("essais d'import impossibles : %s") % e)
         self.on_log("\n--- environnement ---\n" + "\n".join(lines))
         manquants = [n for n in ("openmm", "pdbfixer") if not st.get(n)]
         if not st.get("lxml"):
@@ -962,6 +986,92 @@ class MdWindow(QDialog):
         return out
 
     # ------------------------------------------------------------------ état des étapes
+    # ------------------------------------------------------------------ embranchement
+    def _etape_visible(self, cle: str) -> bool:
+        """Cette étape fait-elle partie du chemin actuellement choisi ?"""
+        if cle in mdrun.ETAPES_COMMUNES or cle == mdrun.CLE_BIFURCATION or cle == "general":
+            return True
+        return cle in mdrun.BRANCHES[self.branche]["etapes"]
+
+    def _page_de_bifurcation(self):
+        """Le choix de la suite : trois chemins, et ce que chacun donne.
+
+        On pose la question avec des phrases plutôt qu'avec un menu déroulant parce que c'est la
+        seule décision de la fenêtre qui change ce qu'on obtient à la fin — tout le reste est un
+        réglage. Le menu d'origine la rendait aussi discrète qu'un choix de thermostat.
+        """
+        from PySide6.QtWidgets import (QFrame, QRadioButton, QScrollArea, QSizePolicy,
+                                       QVBoxLayout)
+        w = QWidget()
+        v = QVBoxLayout(w)
+        v.setSpacing(2)
+        self.radios_branche = {}
+        for nom in ("md", "smd", "us", "pmf"):
+            b = mdrun.BRANCHES[nom]
+            r = QRadioButton(_tr(b["titre"]))
+            r.setChecked(nom == self.branche)
+            r.toggled.connect(lambda on, n=nom: on and self.poser_la_branche(n))
+            police = r.font()
+            police.setBold(True)
+            r.setFont(police)
+            self.radios_branche[nom] = r
+            v.addWidget(r)
+            quoi = QLabel(_tr(b["quoi"]))
+            quoi.setWordWrap(True)
+            # UN LIBELLÉ REPLIÉ NE SAIT PAS DIRE SA HAUTEUR. Qt calcule son indication de taille
+            # avant de connaître la largeur sur laquelle le texte ira se replier : la disposition
+            # lui accorde une ligne, et les paragraphes se chevauchaient. On impose donc une
+            # politique qui grandit, et un plancher.
+            quoi.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.MinimumExpanding)
+            quoi.setMinimumHeight(40)
+            quoi.setStyleSheet("color:#5c6170;")
+            rang = QHBoxLayout()
+            rang.setContentsMargins(24, 0, 0, 8)
+            rang.addWidget(quoi, 1)
+            v.addLayout(rang)
+        note = QLabel(_tr(
+            "Les quatre étapes précédentes ne dépendent pas de ce choix : le moteur les exécute de "
+            "la même façon pour les quatre suites, dans le même dossier. Changer de suite ne les "
+            "refait donc pas — on peut équilibrer une fois, produire, puis revenir tirer le ligand "
+            "sans repasser par la préparation."))
+        note.setWordWrap(True)
+        note.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.MinimumExpanding)
+        note.setMinimumHeight(54)
+        note.setStyleSheet("color:#5c6170;margin-top:6px;")
+        v.addWidget(note)
+        v.addStretch(1)
+        # LE PANNEAU DES RÉGLAGES A UNE HAUTEUR IMPOSÉE par la poignée qui le sépare du journal.
+        # Sur une fenêtre courte, cette page demande plus de place qu'elle n'en reçoit, et les
+        # paragraphes se chevauchaient — illisibles, et rien n'indiquait qu'il manquait de la
+        # place. Une zone défilante règle le cas sans rien sacrifier du texte.
+        zone = QScrollArea()
+        zone.setWidgetResizable(True)
+        zone.setFrameShape(QFrame.NoFrame)
+        zone.setWidget(w)
+        return zone
+
+    def poser_la_branche(self, nom: str):
+        """Change la suite montrée par la frise, sans toucher aux étapes déjà faites."""
+        nom = mdrun.branche_de(nom)
+        if nom == self.branche:
+            return
+        self.branche = nom
+        self.task = nom
+        for cle, _l, _d in self.stages:
+            self.bar.set_visible(cle, self._etape_visible(cle))
+        titres = {"md": "Dynamique moléculaire — OpenMM",
+                  "smd": "SMD, tirage à vitesse constante — OpenMM",
+                  "us": "Umbrella sampling — OpenMM",
+                  "pmf": "PMF par WHAM — OpenMM"}
+        self.setWindowTitle(_tr(titres.get(nom, titres["md"])))
+        if not self._etape_visible(self.bar.current()):
+            self._select(mdrun.CLE_BIFURCATION)
+        else:
+            self._select(self.bar.current())
+        self.console.appendPlainText(
+            _tr("Suite choisie : %s. Les étapes communes déjà faites sont conservées.")
+            % _tr(mdrun.BRANCHES[nom]["titre"]))
+
     def _refresh_buttons(self):
         """Couleur et disponibilité de chaque étape.
 
@@ -982,7 +1092,16 @@ class MdWindow(QDialog):
                 self.bar.set_state(k, DONE)
             else:
                 self.bar.set_state(k, TODO)
-            self.bar.set_enabled(k, has_pdb and self.current is None)
+            # L'EMBRANCHEMENT NE SE LANCE PAS : rien ne s'y calcule, on y choisit. Laisser un
+            # bouton « lancer » dessus promettrait un calcul qui n'existe pas.
+            if k == mdrun.CLE_BIFURCATION:
+                # PAS DE COCHE VERTE SUR UN CHOIX. Le vert dit « cette étape a tourné » ; ici rien
+                # ne tourne, et une coche laisserait croire qu'un calcul est derrière nous.
+                self.bar.set_state(k, TODO)
+                self.bar.set_enabled(k, False)
+                continue
+            self.bar.set_enabled(k, has_pdb and self.current is None
+                                 and self._etape_visible(k))
         if not has_pdb:
             self._hint("<i>" + _tr("Choisis d'abord un complexe .pdb en haut de la fenêtre.")
                        + "</i>")

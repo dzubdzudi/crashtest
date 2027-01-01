@@ -797,7 +797,13 @@ class View3D(QWidget):
     RAPPORT_TRIPLE = 0.83
     RAPPORT_DOUBLE = 0.93
     #: En deçà de cet écart (en ångströms) avec l'image de départ, la liaison n'a PAS bougé.
-    BOUGE_ASSEZ = 0.12
+    #
+    # Le palier qui sépare une C=C d'une C–C vaut 0,20 Å. À 0,12, la liaison ne se relisait qu'au
+    # tout dernier tiers du scan : on voyait l'ordre sauter d'un coup près de l'arrivée au lieu de
+    # changer au passage du col, là où c'est intéressant. À 0,08, le changement tombe au milieu.
+    BOUGE_ASSEZ = 0.08
+    #: Ordre conventionnel d'une liaison aromatique dans ce code.
+    AROMATIQUE = 4
 
     @classmethod
     def _ordre_par_longueur(cls, d, somme_rayons):
@@ -820,10 +826,39 @@ class View3D(QWidget):
         """
         if ref is None:
             return b.order
+        if b.order == self.AROMATIQUE:
+            # UN CYCLE AROMATIQUE NE S'ALTERNE PAS PARCE QU'UNE RÉACTION SE PASSE À CÔTÉ. Ses
+            # liaisons valent toutes 1,39 Å, ce que la seule longueur lit comme « double » : sans
+            # cette exemption, abaisser le seuil ferait clignoter un benzène au moindre frémissement
+            # de sa géométrie.
+            return b.order
         d0 = float(np.linalg.norm(ref[b.a] - ref[b.b]))
         if abs(d - d0) < self.BOUGE_ASSEZ:
             return b.order
         return self._ordre_par_longueur(d, cut[b.a] + cut[b.b])
+
+    def liaisons_de_l_image(self, coords):
+        """Les liaisons telles que l'ANIMATION les montre pour cette image.
+
+        Exister séparément a un but précis : « appliquer cette image » changeait les coordonnées
+        de la molécule et laissait sa TABLE DE LIAISONS intacte. On obtenait donc un produit dont
+        la géométrie est celle de l'arrivée et les liaisons celles du départ — une double liaison
+        toujours inscrite entre deux carbones désormais à 1,54 Å, plus la liaison nouvellement
+        formée que la reperception ajoute : un carbone à cinq liaisons, que rien dans la chimie ne
+        justifie. Ce que l'écran montrait était juste ; c'est l'application qui ne le reprenait pas.
+        """
+        import numpy as _np
+        xyz = _np.asarray(coords, float)
+        m = self.mol
+        if m is None or len(xyz) != len(m.atoms):
+            return None if m is None else list(m.bonds)
+        avant_anim, avant_dyn = self._anim, self.dynamic_bonds
+        try:
+            self._anim = [xyz]
+            self.dynamic_bonds = True
+            return self._bond_list(m, xyz)
+        finally:
+            self._anim, self.dynamic_bonds = avant_anim, avant_dyn
 
     def show_frame(self, coords):
         self._anim = [np.asarray(coords, float)]

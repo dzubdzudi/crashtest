@@ -28,6 +28,8 @@ hidden = rd_hidden + [
     # PyInstaller ne le suit pas toujours, et son absence ôterait la multiplicité sans
     # rien casser d'autre — le genre de manque qu'on ne voit qu'à l'usage.
     'lilian.nmr.multiplicite',
+    'lilian.ui.chat_sprite',
+    'lilian.ui.enrouler',
     'lilian.ui.screening_window', 'lilian.ui.md_panel', 'lilian.ui.interactions_view',
     'lilian.ui.qmnmr_dialog', 'lilian.ui.blueprint', 'lilian.changelog', 'lilian.dock.smina_score',
     'lilian.nmr.display',

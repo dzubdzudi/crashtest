@@ -675,7 +675,7 @@ class View2D(QWidget):
         try:
             new = rb.from_smiles(smiles)
         except Exception as e:
-            self.say("%s : %s" % (label, str(e)[:80]))
+            self.say(_tr("%s : %s") % (label, str(e)[:80]))
             return False
         rb.append_molecule(self.mol, new, gap_2d=5.5, gap_3d=5.0)
         return True

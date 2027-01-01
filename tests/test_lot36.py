@@ -277,7 +277,12 @@ class FenetreDeDynamique(unittest.TestCase):
         w.resize(1600, 900)
         w.show()
         for key, page in w.pages.items():
-            self.assertIsNotNone(page.layout(), "l'étape %s n'a pas de disposition" % key)
+            # La page de l'embranchement est une ZONE DÉFILANTE : sa disposition est portée par
+            # le contenu qu'elle transporte, pas par elle-même. Le panneau des réglages a une
+            # hauteur imposée par la poignée du journal, et sans défilement les paragraphes se
+            # chevauchaient au lieu de se laisser faire défiler.
+            porteur = page.widget() if hasattr(page, "widget") and page.widget() else page
+            self.assertIsNotNone(porteur.layout(), "l'étape %s n'a pas de disposition" % key)
             for lab in page.findChildren(QLabel):
                 if not lab.text().strip():
                     continue

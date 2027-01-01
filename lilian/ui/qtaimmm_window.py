@@ -972,7 +972,7 @@ class QtaimMmWindow(QMainWindow):
                 it.setFlags(it.flags() | Qt.ItemIsUserCheckable)
                 it.setCheckState(Qt.Unchecked)
                 it.setData(Qt.UserRole, resn)
-                it.setToolTip("%d exemplaire(s) : %s" % (n, ", ".join("%s%s" % (k[1], k[2])
+                it.setToolTip(_tr("%d exemplaire(s) : %s") % (n, ", ".join(_tr("%s%s") % (k[1], k[2])
                                                                       for k, _g in items[:20])))
                 lst.addItem(it)
 
@@ -1709,7 +1709,7 @@ class QtaimMmWindow(QMainWindow):
                 self.tabs.setCurrentIndex(5)
             if rates:
                 msg += _tr(" %d figure(s) n'ont pas pu être produites (%s).") % (
-                    len(rates), "; ".join("%s : %s" % (a, str(b)[:80]) for a, b in rates[:2]))
+                    len(rates), "; ".join(_tr("%s : %s") % (a, str(b)[:80]) for a, b in rates[:2]))
         if res.get("stopped"):
             msg = _tr("Arrêté — ") + msg
         self._enregistrer_resultat(res, phase, where, n)
@@ -2381,7 +2381,7 @@ class Gallery(QWidget):
         if self.list_figs.count():
             self.list_figs.setCurrentRow(0)
         else:
-            raison = "; ".join("%s : %s" % (n, e) for n, e in self.manques[:3])
+            raison = "; ".join(_tr("%s : %s") % (n, e) for n, e in self.manques[:3])
             self.view.setText(_tr("Aucune figure pour cette pose.") + ("\n" + raison if raison else ""))
 
     def _montrer(self):

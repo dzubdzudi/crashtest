@@ -839,7 +839,7 @@ class Graphe3D(QWidget):
         QApplication.processEvents()
         try:
             faites = refaire_cartes(self.dossier, plan)
-            self.etat.setText("cartes refaites : %s" % ", ".join(sorted(faites)) if faites
+            self.etat.setText(_tr("cartes refaites : %s") % ", ".join(sorted(faites)) if faites
                               else _tr("aucune carte produite"))
         except Exception as e:
             QMessageBox.warning(self, "Cartes", _tr("Les cartes n'ont pas pu être refaites :\n%s") % tr_erreur(e))

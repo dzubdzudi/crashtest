@@ -406,7 +406,13 @@ class DynamiqueParEtapes(unittest.TestCase):
         win = self._win()
         self.assertIsNotNone(win)
         self.assertTrue(hasattr(win, "bar"), "la fenêtre doit porter la frise des étapes")
-        self.assertEqual(set(win.buttons), {k for k, _l, _d in mdrun.STAGES})
+        # La frise porte les étapes des quatre suites ; celles de la dynamique classique doivent
+        # toutes y être et être VISIBLES.
+        for k, _l, _d in mdrun.stages_de("md"):
+            self.assertIn(k, win.buttons)
+            self.assertTrue(win.bar.circles[k].isVisible(), "étape %s cachée en dynamique" % k)
+        self.assertFalse(win.bar.circles["smd"].isVisible(),
+                         "le tirage n'a rien à faire dans une dynamique classique")
 
     def test_le_champ_pdb_debloque_les_etapes(self):
         """Les boutons n'étaient réexaminés qu'au parcours de fichiers : taper ou coller un chemin — ou

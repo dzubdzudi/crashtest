@@ -23,7 +23,7 @@ CONF_TXT = {"qm": "valeur calculée (GIAO)"}
 
 
 class StickPlot(QWidget):
-    """Spectre en bâtons, avec la MULTIPLICITÉ et, au choix, le nombre de protons.
+    """Spectre en bâtons, avec la MULTIPLICITÉ et, au choix, le nombre de hydrogènes.
 
     Un bâton par signal ne dit pas ce qu'on lit sur un spectre réel : un massif a une forme, et
     c'est elle qui renseigne sur l'environnement. Le CH₃ d'un éthyle n'est pas une raie, c'est un
@@ -95,7 +95,7 @@ class StickPlot(QWidget):
         w, h = self.width(), self.height()
         base = h - 26
         # De la place en haut pour les étiquettes : le nom du massif, et l'accolade avec le
-        # nombre de protons quand il est demandé.
+        # nombre de hydrogènes quand il est demandé.
         haut = 34 if self.montrer_integration else 20
         p.setPen(QColor(110, 110, 110))
         p.drawLine(30, base, w - 8, base)
@@ -120,7 +120,7 @@ class StickPlot(QWidget):
             forme = m["forme"]
             intensites = forme["intensites"] if forme else [1.0]
             # La raie la plus intense du massif atteint la hauteur du signal : c'est l'AIRE
-            # totale qui porte le nombre de protons, pas la hauteur d'une raie.
+            # totale qui porte le nombre de hydrogènes, pas la hauteur d'une raie.
             pic = max(intensites) or 1.0
             n_raies = len(intensites)
             x0 = x - (n_raies - 1) * self.ECART_PX / 2.0
@@ -144,7 +144,7 @@ class StickPlot(QWidget):
                                _tr("%dH") % m["n"], petite)
 
     def _accolade(self, p, gauche: float, droite: float, y: float, texte: str, police):
-        """Une accolade COUCHÉE sur le massif, le nombre de protons au-dessus.
+        """Une accolade COUCHÉE sur le massif, le nombre de hydrogènes au-dessus.
 
         C'est la notation d'une partie expérimentale : l'accolade embrasse le massif entier —
         toutes ses raies — pour dire que ces 3H sont ceux de CE signal et non d'une seule raie.

@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Optional
 
 from PySide6.QtCore import QSettings, Qt, QUrl
-from PySide6.QtWidgets import (QCheckBox, QDialog, QFileDialog, QHBoxLayout, QLabel, QLineEdit,
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog, QHBoxLayout, QLabel, QLineEdit,
                                QMessageBox, QPushButton, QSlider, QVBoxLayout)
 
 
@@ -32,6 +32,8 @@ def _tr(s: str) -> str:
 CLE_ACTIVE = "musique_active"
 CLE_VOLUME = "musique_volume"
 CLE_FICHIER = "musique_fichier"
+CLE_MORCEAU = "musique_morceau"
+CLE_ALEATOIRE = "musique_aleatoire"
 
 #: Volume de départ : assez bas pour être un fond, pas un accompagnement.
 VOLUME_PAR_DEFAUT = 25
@@ -56,8 +58,33 @@ def volume() -> int:
         return VOLUME_PAR_DEFAUT
 
 
+def morceau_choisi() -> str:
+    from lilian import ambiance
+    try:
+        c = str(_reglages().value(CLE_MORCEAU, ambiance.DEFAUT) or ambiance.DEFAUT)
+    except Exception:
+        c = ambiance.DEFAUT
+    return c if c in ambiance.MORCEAUX else ambiance.DEFAUT
+
+
+def aleatoire() -> bool:
+    try:
+        v = _reglages().value(CLE_ALEATOIRE, False)
+    except Exception:
+        return False
+    return str(v).lower() in ("1", "true", "yes", "oui")
+
+
 def fichier_choisi() -> str:
     return str(_reglages().value(CLE_FICHIER, "") or "")
+
+
+def poser_le_morceau(cle: str) -> None:
+    _reglages().setValue(CLE_MORCEAU, str(cle))
+
+
+def poser_l_aleatoire(on: bool) -> None:
+    _reglages().setValue(CLE_ALEATOIRE, bool(on))
 
 
 def poser(active_: Optional[bool] = None, volume_: Optional[int] = None,
@@ -82,6 +109,9 @@ class Ambiance:
         self.parent = parent
         self.effet = None
         self._pourquoi_pas = ""
+        self._prog = None
+        self._en_cours = ""
+        self._veille = None
 
     # ------------------------------------------------------------------ mise en route
     def demarrer_si_demande(self) -> None:
@@ -94,15 +124,49 @@ class Ambiance:
         if not marche:
             self.arreter()
             return
-        chemin = self._chemin_a_jouer()
+        enchaine = aleatoire() or self._prog is not None
+        cle = self._programme().suivant() if enchaine else morceau_choisi()
+        chemin = self._chemin_a_jouer(cle)
         if not chemin:
             return
-        if not self._preparer(chemin):
+        if not self._preparer(chemin, boucler=not enchaine):
             return
+        self._en_cours = cle
         self.effet.setVolume(volume() / 100.0)
         self.effet.play()
+        self._surveiller(enchaine)
+
+    def _surveiller(self, enchaine: bool) -> None:
+        """Réveil périodique pour passer au morceau suivant.
+
+        Une seconde suffit : le silence entre deux pièces est au pire d'une seconde, ce qui ne
+        s'entend pas sur un fond sonore, et l'on ne réveille pas la machine pour rien.
+        """
+        from PySide6.QtCore import QTimer
+        if not enchaine:
+            if self._veille is not None:
+                self._veille.stop()
+            return
+        if self._veille is None:
+            self._veille = QTimer(self.parent)
+            self._veille.setInterval(1000)
+            self._veille.timeout.connect(self._enchainer)
+        self._veille.start()
+
+    def rejouer(self) -> None:
+        """Reprend la lecture depuis le réglage courant : morceau, ordre, volume."""
+        if not active():
+            return
+        self._prog = None
+        self.arreter()
+        self.appliquer(True)
 
     def arreter(self) -> None:
+        if self._veille is not None:
+            try:
+                self._veille.stop()
+            except Exception:
+                pass
         if self.effet is not None:
             try:
                 self.effet.stop()
@@ -118,22 +182,57 @@ class Ambiance:
                 pass
 
     # ------------------------------------------------------------------ détails
-    def _chemin_a_jouer(self) -> str:
+    def _chemin_a_jouer(self, cle: Optional[str] = None) -> str:
         """Le fichier de l'utilisateur s'il en a désigné un, sinon celui que Lilian calcule."""
         perso = fichier_choisi()
         if perso and Path(perso).exists():
             return perso
         from lilian import ambiance
-        cible = ambiance.fichier_de_musique()
+        cle = cle or morceau_choisi()
+        cible = ambiance.fichier_de_musique(cle=cle)
         if cible.exists():
             return str(cible)
         try:
-            return str(ambiance.rendre(cible))
+            return str(ambiance.rendre(cible, cle=cle))
         except Exception as e:
             self._pourquoi_pas = str(e)
             return ""
 
-    def _preparer(self, chemin: str) -> bool:
+    # ------------------------------------------------------------------ enchaînement
+    def _programme(self):
+        """L'ordre de lecture, refait dès que le réglage change."""
+        from lilian import ambiance
+        voulu = (True if aleatoire() else False)
+        if self._prog is None or self._prog.aleatoire != voulu:
+            self._prog = ambiance.Programme([m.cle for m in ambiance.liste()], aleatoire=voulu)
+        return self._prog
+
+    def _enchainer(self) -> None:
+        """Passe au morceau suivant quand celui-ci est fini.
+
+        QSoundEffect NE SAIT QUE RÉPÉTER LE MÊME FICHIER : sa boucle infinie rejoue la source, elle
+        ne connaît pas de liste. On la met donc sur un seul tour et l'on surveille son état pour
+        enchaîner soi-même — c'est ce qui permet l'ordre aléatoire, qu'aucune boucle de Qt ne
+        saurait produire.
+        """
+        if self.effet is None or not active():
+            return
+        try:
+            en_cours = self.effet.isPlaying()
+        except Exception:
+            return
+        if en_cours:
+            return
+        cle = self._programme().suivant()
+        chemin = self._chemin_a_jouer(cle)
+        if not chemin:
+            return
+        self.effet.setSource(QUrl.fromLocalFile(str(chemin)))
+        self.effet.setVolume(volume() / 100.0)
+        self.effet.play()
+        self._en_cours = cle
+
+    def _preparer(self, chemin: str, boucler: bool = True) -> bool:
         try:
             from PySide6.QtMultimedia import QSoundEffect
         except Exception as e:
@@ -149,8 +248,16 @@ class Ambiance:
             # ne voit qu'à l'exécution — et que mes essais ne voyaient pas, puisqu'ils
             # éprouvaient tout ce qui entoure cette ligne sans jamais l'exécuter.
             self.effet.setLoopCount(int(QSoundEffect.Infinite.value))
+        # UN SEUL TOUR QUAND LES MORCEAUX S'ENCHAÎNENT. La boucle infinie de Qt rejoue LE MÊME
+        # fichier : elle ne connaît pas de liste, et laissée en place elle empêcherait le morceau
+        # suivant de venir. On la remet quand un seul morceau est demandé.
+        self.effet.setLoopCount(int(QSoundEffect.Infinite.value) if boucler else 1)
         self.effet.setSource(QUrl.fromLocalFile(str(chemin)))
         return True
+
+    def en_cours(self) -> str:
+        """Clé du morceau qui joue, pour que la fenêtre puisse le dire."""
+        return self._en_cours
 
     def souci(self) -> str:
         return self._pourquoi_pas
@@ -167,15 +274,46 @@ class FenetreMusique(QDialog):
 
         from lilian import ambiance as amb
         from lilian import i18n
-        credit = QLabel(amb.credit(i18n.lang()))
-        credit.setWordWrap(True)
-        credit.setMaximumWidth(520)
-        v.addWidget(credit)
+        self._amb = amb
+        self._langue = i18n.lang()
 
         self.case = QCheckBox(_tr("Jouer une musique d'ambiance"))
         self.case.setChecked(active())
         self.case.toggled.connect(self._basculer)
         v.addWidget(self.case)
+
+        # ---- CHOIX DU MORCEAU
+        choix = QHBoxLayout()
+        choix.addWidget(QLabel(_tr("Morceau")))
+        self.liste_morceaux = QComboBox()
+        for m in amb.liste():
+            titre = _tr(m.titre)
+            # Les deux que l'utilisateur a nommés passent devant et portent une étoile : une
+            # liste alphabétique les aurait noyés au milieu des autres.
+            self.liste_morceaux.addItem(("★ " if m.en_evidence else "") + titre, m.cle)
+        i = self.liste_morceaux.findData(morceau_choisi())
+        if i >= 0:
+            self.liste_morceaux.setCurrentIndex(i)
+        self.liste_morceaux.currentIndexChanged.connect(self._morceau)
+        choix.addWidget(self.liste_morceaux, 1)
+        v.addLayout(choix)
+
+        self.case_aleatoire = QCheckBox(_tr("Tout jouer dans un ordre aléatoire, en boucle"))
+        self.case_aleatoire.setChecked(aleatoire())
+        self.case_aleatoire.setToolTip(_tr(
+            "Les morceaux sont battus comme un jeu de cartes : chacun passe une fois avant que le "
+            "tour ne recommence, et jamais deux fois de suite. Tirer au hasard à chaque fois "
+            "donnerait des répétitions immédiates, qui s'entendent comme un défaut."))
+        self.case_aleatoire.toggled.connect(self._aleatoire)
+        self.liste_morceaux.setEnabled(not aleatoire())
+        v.addWidget(self.case_aleatoire)
+
+        credit = QLabel(amb.credit(self._langue, morceau_choisi()))
+        credit.setWordWrap(True)
+        credit.setMaximumWidth(520)
+        credit.setStyleSheet("color: palette(mid);")
+        self.credit = credit
+        v.addWidget(credit)
 
         ligne = QHBoxLayout()
         ligne.addWidget(QLabel(_tr("Volume")))
@@ -211,6 +349,21 @@ class FenetreMusique(QDialog):
         fermer = QPushButton(_tr("Fermer"))
         fermer.clicked.connect(self.accept)
         v.addWidget(fermer)
+
+    def _morceau(self, _i: int) -> None:
+        cle = self.liste_morceaux.currentData()
+        if not cle:
+            return
+        poser_le_morceau(str(cle))
+        self.credit.setText(self._amb.credit(self._langue, str(cle)))
+        self.ambiance.rejouer()
+
+    def _aleatoire(self, on: bool) -> None:
+        poser_l_aleatoire(on)
+        # Le choix du morceau ne sert plus à rien quand tout s'enchaîne : le griser le dit mieux
+        # qu'une note, et évite de laisser croire qu'il est ignoré par erreur.
+        self.liste_morceaux.setEnabled(not on)
+        self.ambiance.rejouer()
 
     def _basculer(self, marche: bool) -> None:
         self.ambiance.appliquer(marche)

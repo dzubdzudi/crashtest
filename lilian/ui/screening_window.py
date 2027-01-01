@@ -213,6 +213,66 @@ class ScreenThread(QThread):
         self._stop = True
 
 
+class FenetreCode(QDialog):
+    """Le code dans les deux sens : on le prend, et on en rend un.
+
+    Le champ est en lecture seule mais SÉLECTIONNABLE, et le bouton met le code dans le
+    presse-papiers : un code de quatre-vingts caractères ne se recopie pas à la main sans faute, et
+    une faute ne se voit pas — elle ressort en « code invalide » trois jours plus tard.
+    """
+
+    def __init__(self, parent, code: str, relire):
+        super().__init__(parent)
+        self.setWindowTitle(_tr("Code de reproductibilité"))
+        self._relire = relire
+        lay = QVBoxLayout(self)
+        lay.addWidget(QLabel(_tr("Code de la chaîne affichée :")))
+        ligne = QHBoxLayout()
+        self.champ = QLineEdit(code)
+        self.champ.setReadOnly(True)
+        self.champ.setCursorPosition(0)
+        self.champ.setFont(QFont("monospace"))
+        ligne.addWidget(self.champ, 1)
+        self.b_copier = QPushButton(_tr("Copier"))
+        self.b_copier.clicked.connect(self._copier)
+        ligne.addWidget(self.b_copier)
+        lay.addLayout(ligne)
+        lay.addWidget(QLabel(_tr("Ce code contient la chaîne complète : les briques, leurs réglages et "
+                                 "leurs bornes. Le relire reconstruit exactement le même criblage.")))
+        lay.addSpacing(10)
+        lay.addWidget(QLabel(_tr("Ouvrir une chaîne à partir d'un code :")))
+        ligne2 = QHBoxLayout()
+        self.saisie = QLineEdit()
+        self.saisie.setPlaceholderText(_tr("colle ici un code LIL1,SCREEN,…"))
+        self.saisie.returnPressed.connect(self._ouvrir)
+        ligne2.addWidget(self.saisie, 1)
+        self.b_ouvrir = QPushButton(_tr("Ouvrir cette chaîne"))
+        self.b_ouvrir.clicked.connect(self._ouvrir)
+        ligne2.addWidget(self.b_ouvrir)
+        lay.addLayout(ligne2)
+        self.etat = QLabel("")
+        self.etat.setWordWrap(True)
+        lay.addWidget(self.etat)
+        b = QPushButton(_tr("Fermer"))
+        b.clicked.connect(self.accept)
+        lay.addWidget(b, 0, Qt.AlignRight)
+        self.resize(640, self.sizeHint().height())
+
+    def _copier(self):
+        QApplication.clipboard().setText(self.champ.text())
+        self.etat.setText(_tr("Code copié."))
+
+    def _ouvrir(self):
+        code = self.saisie.text().strip()
+        if not code:
+            self.etat.setText(_tr("Aucun code saisi."))
+            return
+        try:
+            self.etat.setText(self._relire(code))
+        except Exception as e:
+            self.etat.setText(_tr("Code refusé : %s") % tr_erreur(e))
+
+
 class ScreeningWindow(QMainWindow):
     def __init__(self, parent=None, project=None, on_result: Optional[Callable] = None):
         super().__init__(parent)
@@ -290,11 +350,11 @@ class ScreeningWindow(QMainWindow):
                                  "Décoche si ton matériel fait l'inverse.")
         self.c_invert.toggled.connect(lambda v: setattr(self.canvas, "invert_zoom", bool(v)))
         self.preset = QComboBox()
-        self.preset.addItem("chaînes prêtes à l'emploi…", None)
-        self.preset.addItem("propriétés : CSV → standardiser → physico-chimie → accessibilité",
+        self.preset.addItem(_tr("chaînes prêtes à l'emploi…"), None)
+        self.preset.addItem(_tr("propriétés : CSV → standardiser → physico-chimie → accessibilité"),
                             ["csv", "standardise", "physchem", "sa"])
-        self.preset.addItem("criblage : CSV → standardiser → physico-chimie → Lipinski → PAINS → classement → docking",
-                            ["csv", "standardise", "physchem", "lipinski", "pains", "rank", "dock"])
+        self.preset.addItem(_tr("criblage : CSV → standardiser → physico-chimie → Lipinski → PAINS → docking → classement"),
+                            ["csv", "standardise", "physchem", "lipinski", "pains", "dock", "rank"])
         self.preset.currentIndexChanged.connect(self._preset_chosen)
         self.b_full = QPushButton("⛶ Canevas seul (F11)")
         self.b_full.setToolTip(_tr("Masque les bandes latérales et le catalogue : tout l'écran "
@@ -472,6 +532,8 @@ class ScreeningWindow(QMainWindow):
 
         QShortcut(QKeySequence.Undo, self, self.undo)
         QShortcut(QKeySequence("F11"), self, lambda: self.b_full.toggle())
+        # et le même geste depuis le canevas, quel que soit le focus (voir blueprint.keyPressEvent)
+        self.canvas.basculer_canevas_seul = lambda: self.b_full.toggle()
         self._side_left, self._side_right = left, right
         self._show_category(1)
 
@@ -602,7 +664,7 @@ class ScreeningWindow(QMainWindow):
         self.canvas.link_close_blocks()
         self.canvas.fit()
         self.preset.setCurrentIndex(0)
-        self.lbl.setText("Chaîne posée et liée. Double-clique sur le bloc CSV pour indiquer le fichier.")
+        self.lbl.setText(_tr("Chaîne posée et liée. Double-clique sur le bloc CSV pour indiquer le fichier."))
 
     def _link_close(self):
         self._push_undo()
@@ -612,7 +674,7 @@ class ScreeningWindow(QMainWindow):
     def _unlink_all(self):
         self._push_undo()
         self.canvas.clear_links()
-        self.lbl.setText("Toutes les liaisons sont coupées.")
+        self.lbl.setText(_tr("Toutes les liaisons sont coupées."))
 
     def _on_links_changed(self):
         self.lbl.setText(_tr("Ordre d'exécution :") + " " + " → ".join(
@@ -1144,9 +1206,39 @@ class ScreeningWindow(QMainWindow):
         return repro.encode_screen(chain, csv_name, seed)
 
     def _show_code(self):
-        QMessageBox.information(self, "Code de reproductibilité",
-                                self._code() + _tr("\n\nCe code contient la chaîne complète : les blocs, leurs réglages et "
-                                "leurs bornes. Le relire reconstruit exactement le même criblage."))
+        """Montre le code, et accepte d'en RELIRE un.
+
+        C'était une boîte d'information : le texte n'en sort pas proprement, il n'y a pas de bouton
+        pour le prendre, et surtout elle ne va que dans un sens. Or un code de reproductibilité ne
+        sert que si quelqu'un peut le rendre à la chaîne dont il vient — c'est le sens du mot.
+        """
+        FenetreCode(self, self._code(), self._relire_un_code).exec()
+
+    def _relire_un_code(self, code: str) -> str:
+        """Reconstruit la chaîne décrite par `code`. Rend un message à afficher, ou lève ValueError."""
+        d = repro.decode(code)
+        if str(d.get("engine", "")).upper() != "SCREEN":
+            raise ValueError(_tr("Ce code décrit un calcul %s, pas un criblage.") % d.get("engine", "?"))
+        blocs = d.get("blocks") or []
+        if not blocs:
+            raise ValueError(_tr("Ce code ne contient aucune brique."))
+        self._push_undo()
+        chaine = []
+        for b in blocs:
+            nb = self._new_block(b.get("kind", ""))
+            nb.setdefault("params", {}).update(b.get("params") or {})
+            if b.get("metrics"):
+                nb["metrics"] = list(b["metrics"])
+            if b.get("filters"):
+                nb["filters"] = dict(b["filters"])
+            chaine.append(nb)
+        self.chain = chaine
+        self.canvas.set_blocks(self.chain, 0, [], relayout=True)
+        self.canvas.link_close_blocks()
+        self.canvas.fit()
+        msg = _tr("Chaîne reconstruite : %d brique(s).") % len(chaine)
+        self.lbl.setText(msg)
+        return msg
 
     def _workdir(self) -> Path:
         ch = self.ordered_chain()
