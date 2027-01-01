@@ -29,6 +29,8 @@ hidden = rd_hidden + [
     # rien casser d'autre — le genre de manque qu'on ne voit qu'à l'usage.
     'lilian.nmr.multiplicite',
     'lilian.ui.chat_sprite',
+    'lilian.ui.chat_fenetre',
+    'lilian.ui.chat_vie',
     'lilian.ui.enrouler',
     'lilian.ui.screening_window', 'lilian.ui.md_panel', 'lilian.ui.interactions_view',
     'lilian.ui.qmnmr_dialog', 'lilian.ui.blueprint', 'lilian.changelog', 'lilian.dock.smina_score',

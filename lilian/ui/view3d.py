@@ -794,14 +794,13 @@ class View3D(QWidget):
     # d'une liaison et la somme des rayons covalents est remarquablement constant : C–C 1,54 Å,
     # C=C 1,34 Å (0,87), C≡C 1,20 Å (0,78) ; C–N 1,47, C=N 1,28 (0,87), C≡N 1,16 (0,79) ; C–O
     # 1,43, C=O 1,23 (0,86). On coupe aux milieux de ces paliers.
-    RAPPORT_TRIPLE = 0.83
-    RAPPORT_DOUBLE = 0.93
-    #: En deçà de cet écart (en ångströms) avec l'image de départ, la liaison n'a PAS bougé.
-    #
-    # Le palier qui sépare une C=C d'une C–C vaut 0,20 Å. À 0,12, la liaison ne se relisait qu'au
-    # tout dernier tiers du scan : on voyait l'ordre sauter d'un coup près de l'arrivée au lieu de
-    # changer au passage du col, là où c'est intéressant. À 0,08, le changement tombe au milieu.
-    BOUGE_ASSEZ = 0.08
+    # Les seuils sont posés sur le couple C–C, que l'utilisateur a nommé : 1,25 Å et 1,43 Å.
+    # En deçà de 1,25 c'est un alcyne, entre les deux un alcène, au-delà un alcane. La somme des
+    # rayons covalents de deux carbones vaut 1,52 Å, d'où les rapports ci-dessous ; exprimés en
+    # rapport et non en ångströms, ils valent aussi pour C–N et C–O, dont les paliers tombent au
+    # même endroit relatif (C–N 1,47 / C=N 1,28 / C≡N 1,16 ; C–O 1,43 / C=O 1,23).
+    RAPPORT_TRIPLE = 1.25 / 1.52          # 0,822
+    RAPPORT_DOUBLE = 1.43 / 1.52          # 0,941
     #: Ordre conventionnel d'une liaison aromatique dans ce code.
     AROMATIQUE = 4
 
@@ -814,26 +813,41 @@ class View3D(QWidget):
         return 2 if r <= cls.RAPPORT_DOUBLE else 1
 
     def _ordre_vu(self, b, d, cut, ref, xyz):
-        """L'ordre à dessiner pour une liaison existante.
+        """L'ordre à dessiner pour une liaison existante : celui que dit sa LONGUEUR.
 
-        ON NE CHANGE QUE CE QUI A CHANGÉ. Déduire l'ordre de la seule longueur, pour toutes les
-        liaisons, redessinerait un benzène en simples et doubles alternées dès la première image —
-        un changement que la chimie ne demande pas et que le lecteur mettrait au compte du calcul.
-        Une liaison dont la longueur n'a pas bougé depuis l'image de départ garde donc l'ordre
-        qu'on lui connaît ; seules celles qui s'allongent ou se raccourcissent vraiment sont
-        relues, et c'est exactement là qu'est l'intérêt : voir une double devenir simple pendant
-        qu'une simple devient double, de l'autre côté du site réactif.
+        CE QUI A ÉTÉ RETIRÉ, ET POURQUOI
+        --------------------------------
+        Cette méthode gardait l'ordre connu d'une liaison tant que sa longueur n'avait pas bougé
+        d'au moins 0,08 Å depuis l'image de départ. L'intention était d'éviter qu'un
+        benzène ne s'alterne en simples et doubles au premier frémissement de sa géométrie.
+
+        Le prix de cette prudence était une contradiction affichée : une liaison mesurée à 1,45 Å
+        restait dessinée DOUBLE parce qu'elle l'était au départ et n'avait pas assez bougé, tandis
+        qu'une autre à 1,34 Å restait SIMPLE pour la même raison. L'utilisateur lisait donc une
+        longueur sur l'écran et un ordre qui la démentait — et c'est l'ordre qu'il croyait.
+        Un verrou qui protège d'un faux positif en produisant un faux négatif affiché ne protège
+        de rien : il déplace l'erreur là où elle est moins visible, ce qui est pire.
+
+        L'ordre suit maintenant la longueur, sans exception pour les liaisons immobiles. Le
+        benzène, lui, reste protégé — non par un verrou sur le mouvement, mais par ce qu'il est :
+        une liaison déclarée AROMATIQUE garde son ordre aromatique, ce qui est la vérité chimique
+        et non une précaution d'affichage.
         """
-        if ref is None:
-            return b.order
+        # PAS DE GARDE « SANS RÉFÉRENCE, ON GARDE L'ORDRE DÉCLARÉ ».
+        #
+        # Il y en avait une, héritée de la version qui comparait à l'image de départ, et je l'ai
+        # laissée en réécrivant le reste. Elle annulait le correctif dans le cas le PLUS COURANT :
+        # quand on joue simplement un scan sans avoir « adopté » une image, `_anim_ref` n'est
+        # jamais posé, donc `ref` vaut None, donc la fonction rendait l'ordre du fichier sans
+        # même regarder la distance. L'utilisateur voyait toujours sa liaison de 1,34 Å dessinée
+        # simple, et mon test passait parce qu'il fournissait une référence.
+        #
+        # La règle ne dépend plus d'aucune référence : la longueur suffit, c'est tout l'objet du
+        # changement. Le paramètre `ref` est gardé dans la signature parce que `_bond_list` le
+        # passe, mais il n'est plus consulté.
         if b.order == self.AROMATIQUE:
             # UN CYCLE AROMATIQUE NE S'ALTERNE PAS PARCE QU'UNE RÉACTION SE PASSE À CÔTÉ. Ses
-            # liaisons valent toutes 1,39 Å, ce que la seule longueur lit comme « double » : sans
-            # cette exemption, abaisser le seuil ferait clignoter un benzène au moindre frémissement
-            # de sa géométrie.
-            return b.order
-        d0 = float(np.linalg.norm(ref[b.a] - ref[b.b]))
-        if abs(d - d0) < self.BOUGE_ASSEZ:
+            # liaisons valent toutes 1,39 Å, ce que la seule longueur lit comme « double ».
             return b.order
         return self._ordre_par_longueur(d, cut[b.a] + cut[b.b])
 

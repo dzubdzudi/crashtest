@@ -98,6 +98,28 @@ def poser(active_: Optional[bool] = None, volume_: Optional[int] = None,
         r.setValue(CLE_FICHIER, str(fichier))
 
 
+#: Les fils de synthèse encore en marche. Voir `_calculer_a_cote` : un QThread détruit pendant
+#: qu'il tourne est un arrêt brutal, et il suffit que l'objet qui l'a lancé disparaisse.
+_FILS_EN_COURS: "set" = set()
+
+
+def attendre_les_syntheses(ms: int = 15000) -> bool:
+    """Attend la fin des synthèses en cours. Rend True si tout est terminé.
+
+    Sert à la fermeture du logiciel et aux tests : on ne quitte pas en laissant un fil écrire
+    un fichier, sous peine de laisser un .wav tronqué que le lancement suivant croira valide.
+    """
+    fils = list(_FILS_EN_COURS)
+    fini = True
+    for f in fils:
+        try:
+            if f.isRunning() and not f.wait(ms):
+                fini = False
+        except RuntimeError:
+            pass                                 # déjà détruit proprement entre-temps
+    return fini
+
+
 class Ambiance:
     """Garde l'effet sonore vivant aussi longtemps que la fenêtre principale.
 
@@ -190,13 +212,66 @@ class Ambiance:
         from lilian import ambiance
         cle = cle or morceau_choisi()
         cible = ambiance.fichier_de_musique(cle=cle)
-        if cible.exists():
+        # `est_lisible` et non `exists` : un cache laissé à demi écrit par une fermeture
+        # brutale existe bel et bien, et ne contient pas de musique. On le refait plutôt que de
+        # jouer dix-neuf octets de silence.
+        if ambiance.est_lisible(cible):
             return str(cible)
-        try:
-            return str(ambiance.rendre(cible, cle=cle))
-        except Exception as e:
-            self._pourquoi_pas = str(e)
-            return ""
+        # LA SYNTHÈSE SE FAIT HORS DU FIL DE L'INTERFACE.
+        #
+        # Elle était faite ici même, donc sur le fil qui repeint l'écran. Tant que les morceaux
+        # tenaient en quelques dizaines de secondes, l'attente passait inaperçue. Depuis qu'ils
+        # sont relevés sur enregistrement, le clair de lune dure SEPT MINUTES : sa synthèse prend
+        # près de quatre secondes, pendant lesquelles la fenêtre entière est gelée — au moment
+        # précis où l'on vient de cliquer sur « jouer », donc là où un gel se lit comme une panne.
+        #
+        # On rend donc "" tout de suite, et on calcule à côté. Le fichier est écrit une fois pour
+        # toutes : le morceau démarre à la fin du calcul, et instantanément à tous les lancements
+        # suivants.
+        self._calculer_a_cote(cible, cle)
+        return ""
+
+    def _calculer_a_cote(self, cible, cle: str):
+        """Lance la synthèse dans un fil, puis joue le morceau quand le fichier est prêt."""
+        from PySide6.QtCore import QThread, Signal
+
+        if getattr(self, "_fil", None) is not None and self._fil.isRunning():
+            return                              # une synthèse est déjà en cours
+
+        class _Fil(QThread):
+            fini = Signal(str)
+
+            def run(self):
+                from lilian import ambiance
+                try:
+                    self.fini.emit(str(ambiance.rendre(cible, cle=cle)))
+                except Exception as e:          # noqa: BLE001 - on veut le dire, pas planter
+                    self.erreur = str(e)
+                    self.fini.emit("")
+
+        # LE FIL DOIT SURVIVRE À L'OBJET QUI L'A LANCÉ.
+        #
+        # Sans la liste ci-dessous, la seule référence au fil était `self._fil`. Dès que
+        # l'objet `Ambiance` était ramassé — ce qui arrive dès qu'on ferme la fenêtre de
+        # réglage, ou à la fin d'un test — Qt détruisait un QThread ENCORE EN MARCHE. Le
+        # symptôme visible est l'avertissement « QThread: Destroyed while thread is still
+        # running » ; le symptôme invisible est un arrêt brutal du logiciel, car détruire un
+        # fil qui écrit un fichier est un comportement indéfini. On garde donc une référence
+        # hors de l'objet, et on la retire quand le fil a fini de lui-même.
+        self._fil = _Fil(self.parent)
+        _FILS_EN_COURS.add(self._fil)
+        self._fil.finished.connect(lambda f=self._fil: _FILS_EN_COURS.discard(f))
+        self._fil.fini.connect(lambda chemin: self._quand_c_est_pret(chemin, cle))
+        self._pourquoi_pas = _tr("synthèse du morceau en cours…")
+        self._fil.start()
+
+    def _quand_c_est_pret(self, chemin: str, cle: str):
+        """Le fichier vient d'être écrit : on joue, si l'utilisateur veut toujours écouter."""
+        self._pourquoi_pas = getattr(self._fil, "erreur", "") if not chemin else ""
+        if chemin and active():
+            self._preparer(chemin, boucler=not aleatoire())
+            if self.effet is not None:
+                self.effet.play()
 
     # ------------------------------------------------------------------ enchaînement
     def _programme(self):

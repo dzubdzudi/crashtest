@@ -19,7 +19,20 @@ def _tr(s):
     return tr_texte(str(s)) if s else s
 
 
-CONF_TXT = {"qm": "valeur calculée (GIAO)"}
+#: Ce que veut dire chaque niveau de confiance, en infobulle.
+#:
+#: CETTE TABLE N'AVAIT QU'UNE SEULE CLÉ, « qm », alors que `COLORS` en a quatre. Toute
+#: prédiction EMPIRIQUE — donc tout résultat qui n'est pas un calcul GIAO — levait une
+#: `KeyError` en construisant le tableau, et la fenêtre de résultats ne s'ouvrait pas du tout.
+#: Vu de l'utilisateur : « les résultats ne se rouvrent pas en double-cliquant ». Un dictionnaire
+#: incomplet lu par un indexage direct ne rate pas une infobulle : il fait tomber la fenêtre
+#: entière, et l'on cherche la panne du côté du double-clic.
+CONF_TXT = {
+    "qm": "valeur calculée (GIAO)",
+    "green": "valeur tirée d'environnements très proches : estimation sûre",
+    "orange": "valeur tirée d'environnements voisins : estimation indicative",
+    "grey": "aucun environnement comparable : valeur par défaut de la famille",
+}
 
 
 class StickPlot(QWidget):
@@ -46,11 +59,95 @@ class StickPlot(QWidget):
                  tous: Optional[List[Dict]] = None):
         super().__init__()
         self.preds, self.lo, self.hi = preds, lo, hi
+        #: L'échelle CONVENTIONNELLE du noyau (0-12 ppm en ¹H, 0-220 en ¹³C). On y revient d'un
+        #: double-clic. Elle est gardée à part parce que le zoom la remplace sans la détruire.
+        self.plein = (lo, hi)
         self.mol = mol
         self.tous = list(tous if tous is not None else preds)
         self.montrer_integration = False
         self.montrer_multiplicite = True
+        self._glisse = None
         self.setMinimumHeight(210)
+        self.setMouseTracking(True)
+        self.setToolTip(_tr("Molette : zoomer. Glisser : déplacer. Double-clic : échelle entière."))
+
+    # ------------------------------------------------------------------ zoom et déplacement
+    #: Marge laissée de chaque côté des pics par l'ajustement automatique, en ppm.
+    MARGE_AUTO = 0.25
+
+    def etendue_des_pics(self):
+        """(min, max) des déplacements affichés, ou None s'il n'y en a aucun."""
+        vals = [float(p["shift"]) for p in self.preds if p.get("shift") is not None]
+        return (min(vals), max(vals)) if vals else None
+
+    def ajuster_aux_pics(self):
+        """Cadre l'axe sur les pics.
+
+        C'est la réponse à un cas concret : le propane donne deux signaux ¹H, à 0,86 et 0,98 ppm.
+        Tracés sur l'échelle conventionnelle de 0 à 12 ppm, ils tombent dans le même millimètre
+        et le spectre ne montre plus rien — alors que c'est justement l'écart entre les deux
+        qu'on veut lire. L'échelle entière reste à un double-clic.
+        """
+        e = self.etendue_des_pics()
+        if e is None:
+            return False
+        lo, hi = e
+        marge = max(self.MARGE_AUTO, (hi - lo) * 0.18)
+        self.poser_echelle(lo - marge, hi + marge)
+        return True
+
+    def echelle_entiere(self):
+        """Revient à l'échelle conventionnelle du noyau."""
+        self.poser_echelle(*self.plein)
+
+    def poser_echelle(self, lo: float, hi: float):
+        """Fixe l'axe, en refusant une fenêtre absurde.
+
+        La borne basse n'est pas un caprice : sous un millième de ppm, l'écartement des raies
+        d'un massif — qui est en PIXELS et non à l'échelle, voir la note de classe — deviendrait
+        plus large que la fenêtre, et le dessin mentirait sur la position des raies.
+        """
+        lo, hi = float(min(lo, hi)), float(max(lo, hi))
+        if hi - lo < 0.01:
+            milieu = (lo + hi) / 2.0
+            lo, hi = milieu - 0.005, milieu + 0.005
+        self.lo, self.hi = lo, hi
+        self.update()
+
+    def wheelEvent(self, e):
+        """Zoome AUTOUR DU CURSEUR : c'est le pic qu'on vise qui doit rester sous la souris."""
+        if not self.width():
+            return super().wheelEvent(e)
+        crans = e.angleDelta().y() / 120.0
+        if not crans:
+            return super().wheelEvent(e)
+        f = 0.82 ** crans
+        x = e.position().x() / max(1.0, float(self.width()))
+        # l'axe des déplacements est inversé : la gauche porte les ppm ÉLEVÉS
+        sous_curseur = self.hi - x * (self.hi - self.lo)
+        demi = (self.hi - self.lo) * f / 2.0
+        centre = sous_curseur + (0.5 - x) * (self.hi - self.lo) * f
+        self.poser_echelle(centre - demi, centre + demi)
+        e.accept()
+
+    def mousePressEvent(self, e):
+        self._glisse = (e.position().x(), self.lo, self.hi)
+        super().mousePressEvent(e)
+
+    def mouseMoveEvent(self, e):
+        if self._glisse and self.width():
+            x0, lo0, hi0 = self._glisse
+            d = (e.position().x() - x0) / float(self.width()) * (hi0 - lo0)
+            self.poser_echelle(lo0 + d, hi0 + d)
+        super().mouseMoveEvent(e)
+
+    def mouseReleaseEvent(self, e):
+        self._glisse = None
+        super().mouseReleaseEvent(e)
+
+    def mouseDoubleClickEvent(self, e):
+        self.echelle_entiere()
+        e.accept()
 
     def poser_integration(self, on: bool):
         self.montrer_integration = bool(on)
@@ -116,7 +213,7 @@ class StickPlot(QWidget):
         for m in massifs:
             x = self._x(min(max(m["ppm"], self.lo), self.hi))
             hauteur = (0.35 + 0.65 * m["n"] / mx) * (h - 52 - haut)
-            couleur = QColor(*COLORS[m["conf"]])
+            couleur = QColor(*COLORS.get(m["conf"], COLORS["grey"]))
             forme = m["forme"]
             intensites = forme["intensites"] if forme else [1.0]
             # La raie la plus intense du massif atteint la hauteur du signal : c'est l'AIRE
@@ -217,7 +314,28 @@ class NmrDialog(QDialog):
             sel = [q for q in preds if q["nucleus"] == nuc]
             page = QWidget()
             l = QVBoxLayout(page)
-            l.addWidget(StickPlot(sel, lo, hi))
+            # LES COMMANDES D'ÉCHELLE SONT ICI AUSSI.
+            #
+            # Elles n'avaient été posées que sur le panneau RMN. Or c'est CETTE fenêtre que l'on
+            # ouvre pour regarder un spectre, et l'utilisateur n'a donc rien vu changer : le
+            # zoom existait, sur l'autre tracé. Deux endroits créent un `StickPlot` ; ajouter une
+            # commande à un seul des deux revient à ne l'ajouter nulle part pour qui utilise
+            # l'autre.
+            trace = StickPlot(sel, lo, hi, mol=mol, tous=preds)
+            l.addWidget(trace)
+            rang = QHBoxLayout()
+            b_fit = QPushButton(_tr("Ajuster aux pics"))
+            b_fit.setToolTip(_tr("Cadre l'axe sur les signaux calculés, avec une petite marge."))
+            b_fit.clicked.connect(lambda _c=False, tr=trace: tr.ajuster_aux_pics())
+            b_plein = QPushButton(_tr("Échelle entière"))
+            b_plein.setToolTip(_tr("Revient à l'échelle conventionnelle du noyau."))
+            b_plein.clicked.connect(lambda _c=False, tr=trace: tr.echelle_entiere())
+            rang.addWidget(b_fit)
+            rang.addWidget(b_plein)
+            rang.addWidget(QLabel(_tr("molette : zoomer · glisser : déplacer · "
+                                      "double-clic : tout voir")))
+            rang.addStretch(1)
+            l.addLayout(rang)
             if qm:
                 cols = ["Atome(s)", "δ (ppm)", "σ (ppm)", "Correction H polaire", "Conformères", "Dispersion σ"]
             else:
@@ -239,8 +357,8 @@ class NmrDialog(QDialog):
                 for c, tx in enumerate(vals):
                     it = QTableWidgetItem(tx)
                     if c == 2 and not qm:
-                        it.setForeground(QColor(*COLORS[q["conf"]]))
-                        it.setToolTip(CONF_TXT[q["conf"]])
+                        it.setForeground(QColor(*COLORS.get(q["conf"], COLORS["grey"])))
+                        it.setToolTip(_tr(CONF_TXT.get(q["conf"], "")))
                     tb.setItem(r, c, it)
             tb.resizeColumnsToContents()
             l.addWidget(tb)

@@ -178,8 +178,21 @@ class NmrPanel(QWidget):
         self.b_cal.setToolTip("Détermine le décalage empirique à partir d'un déplacement expérimental connu")
         self.b_cal.setEnabled(False)
         self.b_cal.clicked.connect(self._calibrate)
+        self.b_values_tous = QPushButton(_tr("Valeurs sur TOUS les atomes"))
+        self.b_values_tous.setToolTip(_tr("Affiche d'un coup les deux noyaux, ¹H et ¹³C, sur toute "
+                                          "la molécule."))
+        self.b_values_tous.setEnabled(False)
+        self.b_values_tous.clicked.connect(self._valeurs_partout)
+        self.chk_sel = QCheckBox(_tr("seulement la sélection"))
+        self.chk_sel.setToolTip(_tr("N'écrit les déplacements que sur les atomes sélectionnés dans "
+                                    "la vue. Sur une grosse molécule, tout afficher donne un nuage "
+                                    "de nombres superposés."))
+        self.chk_sel.setEnabled(False)
+        self.chk_sel.toggled.connect(lambda *_a: self._toggle_values())
         brow.addWidget(self.b_values_h)
         brow.addWidget(self.b_values_c)
+        brow.addWidget(self.b_values_tous)
+        brow.addWidget(self.chk_sel)
         brow.addWidget(b_copy)
         brow.addWidget(b_csv)
         brow.addWidget(self.b_cal)
@@ -326,7 +339,7 @@ class NmrPanel(QWidget):
         m.push_undo()
         # Les deux boutons s'activent ; seul ¹H s'allume, parce que c'est le spectre qu'on regarde
         # d'abord et que les deux ensemble se marchent dessus sur une molécule un peu grande.
-        for b in (self.b_values_h, self.b_values_c):
+        for b in (self.b_values_h, self.b_values_c, self.b_values_tous, self.chk_sel):
             b.setEnabled(True)
         self.b_values_c.setChecked(False)
         self.b_values_h.setChecked(True)
@@ -367,13 +380,36 @@ class NmrPanel(QWidget):
             noyaux.add("1H")
         if self.b_values_c.isChecked():
             noyaux.add("13C")
+        selection = None
+        if self.chk_sel.isChecked():
+            selection = self._atomes_selectionnes()
         if on and preds and noyaux:
-            display.apply_notes(m, preds, noyaux=noyaux)
+            display.apply_notes(m, preds, noyaux=noyaux, selection=selection)
         else:
             display.clear_notes(m)
         v = self.get_view()
         if v is not None:
             v.update()
+
+    def _valeurs_partout(self):
+        """Les deux noyaux d'un coup, sur toute la molécule."""
+        self.chk_sel.setChecked(False)
+        self.b_values_h.setChecked(True)
+        self.b_values_c.setChecked(True)
+        self._toggle_values()
+
+    def _atomes_selectionnes(self):
+        """Les indices sélectionnés dans la vue, ou None si la vue n'en propose pas.
+
+        Rendre None plutôt qu'un ensemble vide est important : un ensemble vide signifierait
+        « n'écrire sur aucun atome », ce qui n'est pas ce que veut quelqu'un qui coche la case
+        sans avoir encore rien sélectionné — il verrait la molécule se vider sans comprendre.
+        """
+        m = self.get_mol()
+        if m is None:
+            return None
+        sel = {i for i, a in enumerate(m.atoms) if getattr(a, "selected", False)}
+        return sel or None
 
     def _toggle_values(self, _on: bool = False):
         """Les deux boutons écrivent dans la MÊME légende : on la réécrit entière à chaque fois.
@@ -461,6 +497,24 @@ class NmrPanel(QWidget):
             trace.poser_integration(self.chk_integration.isChecked())
             self._traces.append(trace)
             self._spec_layout.addWidget(trace, 1)
+            # DEUX BOUTONS D'ÉCHELLE, parce que l'échelle conventionnelle peut tout écraser.
+            #
+            # Le propane donne deux signaux ¹H, à 0,86 et 0,98 ppm. Sur l'axe de 0 à 12 ppm, ils
+            # tombent dans le même millimètre : l'écart entre les deux, qui est précisément ce
+            # qu'on veut lire, n'est plus visible. « Ajuster aux pics » cadre sur les signaux ;
+            # l'échelle entière reste à un clic, et la molette zoome librement.
+            rang = QHBoxLayout()
+            b_fit = QPushButton(_tr("Ajuster aux pics"))
+            b_fit.setToolTip(_tr("Cadre l'axe sur les signaux calculés, avec une petite marge."))
+            b_fit.clicked.connect(lambda _c=False, tr=trace: tr.ajuster_aux_pics())
+            b_plein = QPushButton(_tr("Échelle entière"))
+            b_plein.setToolTip(_tr("Revient à l'échelle conventionnelle du noyau."))
+            b_plein.clicked.connect(lambda _c=False, tr=trace: tr.echelle_entiere())
+            rang.addWidget(b_fit)
+            rang.addWidget(b_plein)
+            rang.addWidget(QLabel(_tr("molette : zoomer · glisser : déplacer · double-clic : tout voir")))
+            rang.addStretch(1)
+            self._spec_layout.addLayout(rang)
         if any(p["nucleus"] == "1H" for p in preds):
             note = QLabel(_tr(
                 "Multiplicité au premier ordre (règle du n+1). L'écartement des raies n'est PAS "

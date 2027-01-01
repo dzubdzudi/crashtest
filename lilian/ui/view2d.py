@@ -1957,6 +1957,34 @@ class View2D(QWidget):
         a_delh.setEnabled(any(int(getattr(m.atoms[i], "extra_h", 0) or 0) > 0
                               for i in targets if i < len(m.atoms)))
         menu.addSeparator()
+        # ---- Aplatir la stéréochimie du dessin.
+        #
+        # Une liaison « orientée » est une liaison en coin ou en hachures : elle sort du plan de
+        # la feuille vers le lecteur ou s'en éloigne. C'est ce qu'on veut aplatir quand on
+        # reprend un dessin importé dont les coins sont faux ou surabondants.
+        #
+        # CE QUE CELA NE FAIT PAS, et qu'il serait tentant d'annoncer : cela ne rend PAS les
+        # configurations indéterminées. Les étiquettes R/S et E/Z sont lues sur la GÉOMÉTRIE 3D,
+        # que cette commande ne touche pas — elle n'agit que sur le dessin. Une alanine dont on
+        # aplatit le coin reste un (S)-alanine, et l'étiquette continue de l'afficher. Promettre
+        # l'inverse dans l'infobulle aurait été une faute : l'utilisateur aplatirait son dessin
+        # en croyant avoir effacé une configuration qu'il a toujours.
+        orientees = sum(1 for b in m.bonds if int(getattr(b, "stereo", 0) or 0) != 0)
+        a_plat = menu.addAction(_tr("Remplacer toutes les liaisons orientées par des liaisons "
+                                    "dans le plan"))
+        # TOUJOURS ACTIVE, MÊME QUAND IL N'Y A RIEN À APLATIR.
+        #
+        # Elle était grisée quand le dessin ne contenait aucune liaison orientée. C'est logique
+        # et c'est mauvais : l'utilisateur ne trouvait pas la commande et ne pouvait pas savoir
+        # si elle manquait ou si elle était seulement inactive. Une commande grisée sans
+        # explication se lit comme une commande absente. Elle reste donc cliquable et dit
+        # combien de liaisons elle a changées — zéro compris, ce qui est une réponse.
+        a_plat.setText(a_plat.text() + (_tr(" (%d)") % orientees if orientees else ""))
+        a_plat.setToolTip(_tr("Les liaisons en coin et en hachures redeviennent des traits "
+                              "ordinaires DANS LE DESSIN. La géométrie 3D n'est pas touchée : "
+                              "les configurations R/S et E/Z, qui se lisent sur elle, restent "
+                              "affichées."))
+        menu.addSeparator()
         a_smi = menu.addAction("Copier le SMILES")
         a_notes = menu.addAction("Effacer les annotations (pKa…)")
         if not targets and bi is None:
@@ -1972,6 +2000,20 @@ class View2D(QWidget):
                     a.extra_h = max(0, int(getattr(a, "extra_h", 0) or 0) + step)
             edit.adjust_hydrogens(m)
             m.changed("topo", self)
+            self.update()
+            return
+        if act is a_plat:
+            m.push_undo()
+            n = 0
+            for b in m.bonds:
+                if int(getattr(b, "stereo", 0) or 0) != 0:
+                    b.stereo = 0
+                    n += 1
+            # « topo » et non « geom » : la stéréochimie fait partie de la structure, et c'est
+            # ce genre de changement qui doit faire relire les configurations et l'aperçu 3D.
+            m.changed("topo", self)
+            self.say(_tr("%d liaison(s) orientée(s) remises dans le plan.") % n if n
+                     else _tr("Aucune liaison orientée dans ce dessin."))
             self.update()
             return
         if act is a_hh:
