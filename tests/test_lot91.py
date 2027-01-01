@@ -262,12 +262,19 @@ class LaMusiqueEstUneBibliotheque(unittest.TestCase):
                                    msg="%s : la durée annoncée ne décrit pas le fichier" % m.cle)
 
     def test_le_tempo_du_clair_de_lune_est_un_adagio(self):
-        """Il était 40 % trop rapide : un Adagio sostenuto joué à 85 à la noire n'est plus un
-        adagio, et c'est sans doute ce qui le rendait méconnaissable."""
+        """Il a été corrigé DEUX fois, et seule la seconde s'appuyait sur une mesure.
+
+        Première correction : de 85 à 60 à la noire, au jugé, parce qu'un Adagio sostenuto joué
+        à 85 n'en est plus un. C'était mieux, et toujours faux. L'enregistrement fourni donne un
+        triolet toutes les 0,511 s, soit 39 à la noire — l'œuvre est plus lente encore que ce que
+        j'avais supposé, et la durée le confirme : 71 mesures de 6,13 s font 435 s, la durée du
+        fichier à une seconde près. La leçon tient en une ligne : sur une question de son, une
+        estimation vaut mieux que rien, et beaucoup moins qu'une mesure.
+        """
         from lilian import ambiance
         m = ambiance.morceau("clair-de-lune")
         noire = 60.0 / (m.pas * 3)           # trois triolets par noire
-        self.assertTrue(48.0 <= noire <= 66.0, "%.0f à la noire, hors de l'adagio" % noire)
+        self.assertTrue(36.0 <= noire <= 42.0, "%.0f à la noire, hors du tempo relevé" % noire)
 
     def test_l_ordre_aleatoire_ne_repete_jamais_deux_fois_de_suite(self):
         """Tirer indépendamment donne des répétitions immédiates — une fois sur six —, et cela

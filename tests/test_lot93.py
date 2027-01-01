@@ -21,79 +21,104 @@ def _appli():
     return QApplication.instance() or QApplication([])
 
 
-class LeLacrimosaEstLaLigneDeChant(unittest.TestCase):
-    """Relevé sur deux descriptions concordantes de la partition, pas écrit de mémoire."""
+class LesDeuxMorceauxSontRelevesSurUnEnregistrement(unittest.TestCase):
+    """Écrits de mémoire, ils sonnaient faux — et je ne peux pas les écouter pour m'en rendre
+    compte. Ils ont été relevés sur les enregistrements fournis. Ces tests gardent ce que le
+    relevé a établi, pour qu'une retouche « à l'oreille » que personne n'a entendue ne le défasse
+    pas."""
 
     @classmethod
     def setUpClass(cls):
         from lilian import ambiance
         cls.A = ambiance
-        cls.chant = ambiance._LACRIMOSA_CHANT
 
-    def _h(self, n):
-        return self.A.hauteur(n[2])
+    # ---------------------------------------------------------------- clair de lune
+    def test_le_tempo_du_clair_de_lune_est_celui_mesure(self):
+        """0,511 s par triolet, soit 39 à la noire. L'ancien réglage, 0,333 s, allait 53 % trop
+        vite — c'est la faute que le relevé a rendue visible."""
+        self.assertAlmostEqual(self.A.morceau("clair-de-lune").pas, 0.511, places=3)
 
-    def test_l_ambitus_est_celui_de_la_partition(self):
-        """Do♯4 à la5. Une note hors de là signalerait une ligne inventée."""
-        self.assertEqual(min(self.chant, key=self._h)[2], "C#4")
-        self.assertEqual(max(self.chant, key=self._h)[2], "A5")
+    def test_sa_duree_est_celle_de_l_enregistrement(self):
+        """71 mesures de 6,13 s font 435 s ; le fichier fourni en dure 436. Une durée qui
+        s'écarte signalerait un tempo ou un nombre de mesures changé."""
+        d = self.A.duree_secondes("clair-de-lune")
+        self.assertTrue(425.0 <= d <= 445.0, "%.1f s" % d)
 
-    def test_les_deux_extremes_ne_paraissent_qu_une_fois_chacun(self):
-        """Le relevé est formel : UN la aigu, sur « reus », et UN do♯ grave, sur « requiem »."""
-        for note in ("A5", "C#4"):
-            occ = [n for n in self.chant if n[2] == note]
-            self.assertEqual(len(occ), 1, "%s paraît %d fois" % (note, len(occ)))
-            self.assertEqual(occ[0][3], "re", "%s doit tomber sur la syllabe « re- »" % note)
+    def test_il_commence_en_do_diese_mineur(self):
+        """La première mesure relevée : arpège sol♯–do♯–mi sur une basse de do♯."""
+        arpege, basse = self.A._CLAIR_MESURES[0]
+        self.assertEqual(list(arpege), ["G#3", "C#4", "E4"])
+        self.assertTrue(basse.startswith("C#"), basse)
 
-    def test_judicandus_monte_par_demi_tons(self):
-        """Mi♭, mi, fa, fa♯, sol, sol♯ puis le la : six demi-tons consécutifs, sans trou."""
-        montee = [n for n in self.chant if 24.0 <= n[0] <= 30.0]
-        self.assertEqual([n[2] for n in montee],
-                         ["Eb5", "E5", "F5", "F#5", "G5", "G#5", "A5"])
-        for a, b in zip(montee, montee[1:]):
-            rapport = self.A.hauteur(b[2]) / self.A.hauteur(a[2])
-            self.assertAlmostEqual(rapport, 2 ** (1 / 12), places=6,
-                                   msg="%s -> %s n'est pas un demi-ton" % (a[2], b[2]))
+    def test_la_basse_est_dans_le_grave_et_non_dans_l_arpege(self):
+        """Elle avait été cherchée trop haut dans le spectre : elle rendait l'arpège au lieu du
+        socle. Toutes les basses relevées doivent rester sous le la3."""
+        for arpege, basse in self.A._CLAIR_MESURES:
+            self.assertLess(self.A.hauteur(basse), self.A.hauteur("A3"),
+                            "basse %s trop haute" % basse)
 
-    def test_qua_resurget_remonte_du_re_au_re(self):
-        """« une note brève par temps » : huit notes, une par temps, sur une octave."""
-        montee = [n for n in self.chant if 16.0 <= n[0] <= 23.0]
-        self.assertEqual([n[2] for n in montee], ["D4", "E4", "F4", "G4", "A4", "B4", "C5", "D5"])
-        self.assertAlmostEqual(self.A.hauteur("D5") / self.A.hauteur("D4"), 2.0, places=6)
-        for n in montee[:-1]:
-            self.assertLess(n[1], 0.7, "une note BRÈVE, suivie d'un silence")
+    def test_chaque_mesure_a_trois_notes_d_arpege_distinctes(self):
+        for k, (arpege, _) in enumerate(self.A._CLAIR_MESURES):
+            self.assertEqual(len(set(arpege)), 3, "mesure %d : %s" % (k + 1, arpege))
 
-    def test_le_choeur_entre_apres_deux_mesures_de_cordes(self):
-        """Huit temps de 12/8 à quatre temps : le chant ne commence pas avant."""
-        self.assertEqual(min(n[0] for n in self.chant), 8.0)
+    # ---------------------------------------------------------------- Lacrimosa
+    def test_le_lacrimosa_est_en_secondes_mesurees(self):
+        """Son rubato est marqué — 1,25 s sur une note de la montée, 1,75 s sur la suivante.
+        Le plaquer sur une grille de temps égaux effacerait le relevé."""
+        self.assertEqual(self.A.morceau("lacrimosa").pas, 1.0)
 
-    def test_le_tempo_est_le_larghetto_ecrit(self):
-        """44 à 48 à la noire pointée. L'ancien réglage valait 87 : le double."""
-        m = self.A.morceau("lacrimosa")
-        bpm = 60.0 / m.pas
-        self.assertTrue(44.0 <= bpm <= 48.0, "%.1f à la noire pointée" % bpm)
+    def test_son_introduction_descend_en_soupirs_autour_du_la(self):
+        """Elle était écrite MONTANTE et une octave trop bas. Le relevé la donne descendante,
+        autour du la4 : c'est la faute la plus nette qu'il ait révélée."""
+        debut = [n for n in self.A._LACRIMOSA_CHANT if n[0] < 9.0]
+        self.assertGreaterEqual(len(debut), 6)
+        hauteurs = [self.A.hauteur(n[2]) for n in debut]
+        self.assertGreater(max(hauteurs), self.A.hauteur("E5"),
+                           "l'introduction monte jusqu'au-dessus du mi5")
+        # elle alterne un sommet et un retour vers le la4 : au moins quatre descentes
+        descentes = sum(1 for a, b in zip(hauteurs, hauteurs[1:]) if b < a)
+        self.assertGreaterEqual(descentes, 4, "des soupirs DESCENDENT")
 
-    def test_la_duree_tient_celle_du_mouvement(self):
-        """Le relevé donne environ 2 min 15 pour les vingt-sept mesures."""
-        self.assertTrue(120.0 <= self.A.duree_secondes("lacrimosa") <= 160.0,
-                        "%.0f s" % self.A.duree_secondes("lacrimosa"))
+    def test_la_montee_chromatique_est_bien_celle_relevee(self):
+        """Mi♭5, mi5, fa5, fa♯5, sol5, sol♯5, la5. Le relevé a CONFIRMÉ ce qui avait été écrit :
+        c'est le seul endroit où la mémoire avait vu juste."""
+        attendu = ["Eb5", "E5", "F5", "F#5", "G5", "G#5", "A5"]
+        fenetre = [n for n in self.A._LACRIMOSA_CHANT if 24.0 <= n[0] <= 34.0]
+        vues = [n[2] for n in fenetre]
+        for note in attendu:
+            self.assertIn(note, vues, "%s manque dans la montée" % note)
+        ordre = [vues.index(x) for x in attendu]
+        self.assertEqual(ordre, sorted(ordre), "la montée doit être dans l'ordre")
 
-    def test_le_crescendo_de_judicandus_est_ecrit_dans_les_forces(self):
-        """La partition le marque ; il doit s'entendre, donc être dans les notes."""
+    def test_le_la_aigu_est_le_sommet_et_ne_vient_qu_une_fois_dans_la_montee(self):
+        fenetre = [n for n in self.A._LACRIMOSA_CHANT if 24.0 <= n[0] <= 34.0]
+        self.assertEqual(sum(1 for n in fenetre if n[2] == "A5"), 1)
+        self.assertEqual(max(fenetre, key=lambda n: self.A.hauteur(n[2]))[2], "A5")
+
+    def test_le_crescendo_de_judicandus_est_dans_les_forces(self):
         notes = self.A._lacrimosa()
-        montee = sorted(n for n in notes if 24.0 <= n[0] <= 31.0)
-        self.assertLess(montee[0][3], montee[-1][3], "la montée doit croître en force")
+        dedans = [n[3] for n in notes if 24.0 <= n[0] <= 34.0]
+        dehors = [n[3] for n in notes if 40.0 <= n[0] <= 50.0]
+        self.assertGreater(max(dedans), max(dehors), "la montée doit croître")
 
-    def test_l_amen_finit_en_re_majeur(self):
-        """Tierce picarde : le mouvement se ferme sur un accord MAJEUR."""
-        self.assertIn("F#3", self.A._LACRIMOSA_ACCORDS[-1])
-
-    def test_aucun_chevauchement_dans_la_voix(self):
-        """Une seule voix : deux notes à la fois seraient un accord, pas un chant."""
-        tries = sorted(self.chant)
-        for a, b in zip(tries, tries[1:]):
-            self.assertLessEqual(a[0] + a[1], b[0] + 1e-9,
-                                 "%r déborde sur %r" % (a, b))
+    # ---------------------------------------------------------------- les deux
+    def test_aucun_des_deux_ne_sature(self):
+        """Le rendu est mesurable même si je ne peux pas l'écouter : une crête au plafond
+        s'entendrait comme un grésillement sur toute la durée."""
+        import array
+        import tempfile
+        import wave
+        for cle in ("clair-de-lune", "lacrimosa"):
+            with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as f:
+                chemin = f.name
+            self.A.rendre(chemin, cle)
+            w = wave.open(chemin)
+            d = array.array("h")
+            d.frombytes(w.readframes(w.getnframes()))
+            w.close()
+            crete = max(abs(x) for x in d)
+            self.assertLess(crete, 32700, "%s sature (crête %d)" % (cle, crete))
+            self.assertGreater(crete, 4000, "%s est inaudible (crête %d)" % (cle, crete))
 
 
 class LeChatEstDessinable(unittest.TestCase):

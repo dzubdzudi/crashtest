@@ -338,7 +338,11 @@ FR_SANS_ACCENT = re.compile(
 #: 1. la virgule décimale — « 78,08 » s'écrit « 78.08 » en anglais ;
 #: 2. l'espace avant « : ; ! ? » — l'anglais colle ces signes au mot ;
 #: 3. les guillemets « » et l'abréviation « nº ».
-TYPO_FR = re.compile(r"\d,\d|\s[:;!?]\s|[«»]|\bn[ºo]\s*\d")
+#: La virgule décimale ne compte PAS quand elle sépare des locants : « 2,4-diaminobutyrique »,
+#: « fructose-1,6-bisphosphate ». Le signe distinctif est le tiret qui suit le groupe de
+#: chiffres — un nombre décimal n'est jamais suivi d'un tiret collé à une lettre. Sans cette
+#: exception, tout nom de chimie substituée passe pour du français et noie les vraies fautes.
+TYPO_FR = re.compile(r"\d,\d(?!\d*-[A-Za-zÀ-ÿ])|\s[:;!?]\s|[«»]|\bn[ºo]\s*\d")
 
 #: Une feuille de style Qt s'écrit « color: rgb(…); font-weight: bold; » : elle a des deux-points
 #: entourés d'espaces comme une phrase française, et elle n'est JAMAIS affichée. L'exempter est
