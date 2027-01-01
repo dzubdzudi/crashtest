@@ -26,6 +26,8 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QDialog, QDialogButtonBo
                                QScrollArea, QSpinBox, QSplitter, QTableWidget, QTableWidgetItem, QTabWidget,
                                QTextBrowser, QVBoxLayout, QWidget)
 
+from lilian.ui.enrouler import Enrouler
+
 from lilian.nmr import display, qmnmr
 from lilian.ui.nmr_dialog import StickPlot
 from lilian.ui.qmnmr_dialog import NmrSettingsWidget
@@ -150,7 +152,7 @@ class NmrPanel(QWidget):
         pl = QVBoxLayout(page)
         pl.setContentsMargins(0, 0, 0, 0)
         pl.addWidget(self.table, 1)
-        brow = QHBoxLayout()
+        brow = Enrouler(ecart=6)
         b_copy = QPushButton("Copier le tableau")
         b_copy.setToolTip("Copie les déplacements avec le numéro d'atome, en colonnes séparées par des tabulations "
                           "— collable directement dans un tableur")
@@ -189,6 +191,20 @@ class NmrPanel(QWidget):
                                     "de nombres superposés."))
         self.chk_sel.setEnabled(False)
         self.chk_sel.toggled.connect(lambda *_a: self._toggle_values())
+        # LA RANGÉE PASSE À LA LIGNE, et c'est tout le correctif de la largeur bloquée.
+        #
+        # LE DÉFAUT : « l'onglet RMN est énorme (75 % de l'écran) et j'arrive pas à réduire sa
+        # taille, ça bloque comme si la taille minimale était atteinte ». Elle l'était : une
+        # rangée horizontale Qt a pour largeur minimale la SOMME des largeurs minimales de ce
+        # qu'elle contient. Sept boutons aux intitulés explicites — 162, 167, 179, 151, 111,
+        # 123 et 184 pixels — font 1 077 pixels à eux seuls, et le panneau entier 1 127. Sur un
+        # écran de 1 500 pixels, cela fait bien les trois quarts, et aucune poignée ne peut
+        # descendre en dessous : ce n'était pas un blocage mais une contrainte, correctement
+        # appliquée, à partir d'un besoin que personne n'avait voulu.
+        #
+        # `Enrouler` a pour largeur minimale le MAXIMUM de ses éléments et non leur somme :
+        # quand la place manque, les boutons passent à la ligne au lieu d'exiger de la place.
+        # Le panneau retombe à la largeur du plus large bouton, soit 184 pixels.
         brow.addWidget(self.b_values_h)
         brow.addWidget(self.b_values_c)
         brow.addWidget(self.b_values_tous)
@@ -196,7 +212,6 @@ class NmrPanel(QWidget):
         brow.addWidget(b_copy)
         brow.addWidget(b_csv)
         brow.addWidget(self.b_cal)
-        brow.addStretch(1)
         pl.addLayout(brow)
         # « Déplacements » tout court sert AUSSI à l'outil de déplacement de la vue 3D, et
         # une table de traduction ne distingue pas deux sens du même mot : l'onglet de RMN
@@ -206,7 +221,7 @@ class NmrPanel(QWidget):
         hote = QVBoxLayout(self.spec_host)
         hote.setContentsMargins(0, 0, 0, 0)
         hote.setSpacing(3)
-        reglages = QHBoxLayout()
+        reglages = Enrouler(ecart=6)
         self.chk_multi = QCheckBox("Multiplicité estimée")
         self.chk_multi.setChecked(True)
         self.chk_multi.setToolTip(
@@ -225,7 +240,6 @@ class NmrPanel(QWidget):
         self.chk_integration.toggled.connect(self._reglages_du_spectre)
         reglages.addWidget(self.chk_multi)
         reglages.addWidget(self.chk_integration)
-        reglages.addStretch(1)
         self.b_png = QPushButton("Enregistrer en PNG (600 dpi)")
         self.b_png.setToolTip(
             "Écrit le ou les spectres dans une image à 600 points par pouce — la résolution "
@@ -235,6 +249,35 @@ class NmrPanel(QWidget):
         self.b_png.setEnabled(False)
         self.b_png.clicked.connect(self._enregistrer_le_spectre)
         reglages.addWidget(self.b_png)
+        # L'INTERVALLE DE L'AXE, RÉGLÉ AU CHIFFRE.
+        #
+        # Le propane donne deux signaux ¹H à 0,86 et 0,98 ppm. Sur l'axe conventionnel de 0 à
+        # 12 ppm, l'écart entre les deux — précisément ce qu'on veut lire — tombe sous le
+        # pixel. Il existait bien une molette et un bouton « ajuster aux pics », mais ni l'un
+        # ni l'autre ne permet de DIRE la fenêtre qu'on veut : on tâtonne. Deux champs par
+        # noyau règlent la question, et l'axe entier se réétale sur l'intervalle demandé.
+        self.ppm = {}
+        for noyau, lo, hi, borne in (("1H", 0.0, 12.0, 60.0), ("13C", 0.0, 220.0, 400.0)):
+            etiquette = QLabel(_tr("Intervalle %s :") % ("¹H" if noyau == "1H" else "¹³C"))
+            a = QDoubleSpinBox()
+            b = QDoubleSpinBox()
+            for s, v in ((a, lo), (b, hi)):
+                s.setRange(-borne, borne)
+                s.setDecimals(2)
+                s.setSingleStep(0.5 if noyau == "1H" else 5.0)
+                s.setValue(v)
+                s.setSuffix(_tr(" ppm"))
+                s.setMaximumWidth(110)
+            a.setToolTip(_tr("Début de l'axe. Resserrer l'intervalle ÉTALE les pics : deux "
+                             "signaux à 0,86 et 0,98 ppm se confondent sur 0–12 ppm et se "
+                             "séparent nettement sur 0–2."))
+            b.setToolTip(a.toolTip())
+            a.valueChanged.connect(lambda *_a, n=noyau: self._poser_l_intervalle(n))
+            b.valueChanged.connect(lambda *_a, n=noyau: self._poser_l_intervalle(n))
+            self.ppm[noyau] = (a, b)
+            reglages.addWidget(etiquette)
+            reglages.addWidget(a)
+            reglages.addWidget(b)
         hote.addLayout(reglages)
         corps = QWidget()
         sv = QVBoxLayout(corps)
@@ -343,7 +386,20 @@ class NmrPanel(QWidget):
             b.setEnabled(True)
         self.b_values_c.setChecked(False)
         self.b_values_h.setChecked(True)
-        self._toggle_values()
+        # ÉCRIRE LES VALEURS SUR LA MOLÉCULE EST UN CONFORT, PAS LE RÉSULTAT.
+        #
+        # Cet appel était nu au milieu de `_finished`. Comme `_finished` sert aussi à ROUVRIR
+        # un calcul enregistré, la moindre exception ici — une clé absente dans un vieux
+        # fichier, une molécule dont les indices ne correspondent plus à ceux du calcul —
+        # emportait toute la réouverture : ni tableau, ni spectre, ni fichiers, et un message
+        # parlant d'un affichage impossible. Or le tableau et le spectre étaient déjà prêts.
+        # On isole donc l'étape accessoire, et l'on dit ce qui s'est passé sans rien perdre.
+        try:
+            self._toggle_values()
+        except Exception as e:
+            self.b_values_h.setChecked(False)
+            self.lbl.setText(self.lbl.text() + _tr("  (les valeurs n'ont pas pu être écrites "
+                                                   "sur la molécule : %s)") % tr_erreur(e))
         self.b_cal.setEnabled(any(p.get("polar") for p in preds))
         self._poser_fichiers(res)
         if self.on_result:
@@ -459,8 +515,26 @@ class NmrPanel(QWidget):
             # que CH₂ (3,50 contre 3,72) et CH₃ (0,99 contre 1,25) tombent justes. La valeur n'est pas un
             # bogue, elle décrit une molécule isolée ; la laisser sans mention, en revanche, induit en erreur.
             pol = p.get("polar") or ""
-            vals = ["%s%d" % (el, p["atom"] + 1), p["nucleus"],
-                    "%.2f" % p["shift"], ("%.2f" % p["sigma"]) if p.get("sigma") is not None else "",
+            # L'INDEX DE L'ATOME SE LIT AVEC PRUDENCE, et ce n'est pas de la superstition.
+            #
+            # `p["atom"]` en accès direct faisait tomber TOUTE la réouverture sur une
+            # `KeyError` nue dès qu'un résultat ne portait pas exactement cette clé — un
+            # fichier écrit par une version antérieure, un résultat importé, un calcul où seul
+            # le groupe d'équivalence `atoms` avait été rempli. Le symptôme côté utilisateur
+            # est celui qu'il a décrit : « double-clic sur le résultat ne rouvre pas les
+            # résultats précédemment calculés ». Rien ne s'ouvrait, et le tableau restait à
+            # moitié rempli, parce que l'exception survenait au milieu du remplissage.
+            #
+            # Le représentant du groupe est une information REDONDANTE : s'il manque, le
+            # premier atome du groupe le remplace sans rien perdre. Un résultat sur le disque
+            # ne doit jamais devenir illisible pour une clé absente.
+            idx = p.get("atom")
+            if idx is None:
+                grp = p.get("atoms") or []
+                idx = grp[0] if grp else 0
+            vals = ["%s%d" % (el, int(idx) + 1), p["nucleus"],
+                    "%.2f" % p["shift"],
+                    ("%.2f" % p["sigma"]) if p.get("sigma") is not None else "",
                     ", ".join(str(j + 1) for j in (p.get("atoms") or [])) or ""]
             if pol:
                 # Traduit ICI : la cellule porte un texte composé, que le traducteur d'interface
@@ -485,6 +559,11 @@ class NmrPanel(QWidget):
         self._traces = []
         mol = self.get_mol()
         for nucleus, lo, hi in (("13C", 0.0, 220.0), ("1H", 0.0, 12.0)):
+            champs = getattr(self, "ppm", {}).get(nucleus)
+            if champs is not None:
+                lo, hi = float(champs[0].value()), float(champs[1].value())
+                if hi <= lo:
+                    lo, hi = (0.0, 220.0) if nucleus == "13C" else (0.0, 12.0)
             sub = [p for p in preds if p["nucleus"] == nucleus]
             if not sub:
                 continue
@@ -503,7 +582,7 @@ class NmrPanel(QWidget):
             # tombent dans le même millimètre : l'écart entre les deux, qui est précisément ce
             # qu'on veut lire, n'est plus visible. « Ajuster aux pics » cadre sur les signaux ;
             # l'échelle entière reste à un clic, et la molette zoome librement.
-            rang = QHBoxLayout()
+            rang = Enrouler(ecart=6)
             b_fit = QPushButton(_tr("Ajuster aux pics"))
             b_fit.setToolTip(_tr("Cadre l'axe sur les signaux calculés, avec une petite marge."))
             b_fit.clicked.connect(lambda _c=False, tr=trace: tr.ajuster_aux_pics())
@@ -512,8 +591,8 @@ class NmrPanel(QWidget):
             b_plein.clicked.connect(lambda _c=False, tr=trace: tr.echelle_entiere())
             rang.addWidget(b_fit)
             rang.addWidget(b_plein)
-            rang.addWidget(QLabel(_tr("molette : zoomer · glisser : déplacer · double-clic : tout voir")))
-            rang.addStretch(1)
+            rang.addWidget(QLabel(_tr("molette : zoomer · glisser : déplacer · "
+                                      "double-clic : tout voir")))
             self._spec_layout.addLayout(rang)
         if any(p["nucleus"] == "1H" for p in preds):
             note = QLabel(_tr(
@@ -630,6 +709,25 @@ class NmrPanel(QWidget):
             return self.get_dir() or "."
         except Exception:
             return "."
+
+    def _poser_l_intervalle(self, noyau: str):
+        """Réétale l'axe du noyau demandé sur l'intervalle saisi.
+
+        On ne redessine QUE le tracé concerné : refaire les deux ferait sauter la vue du ¹³C
+        pendant qu'on règle celle du ¹H, ce qui est précisément ce qu'on cherche à éviter.
+        """
+        champs = self.ppm.get(noyau)
+        if not champs:
+            return
+        lo, hi = float(champs[0].value()), float(champs[1].value())
+        if hi <= lo:
+            return                      # intervalle vide ou inversé : on attend la suite
+        for tr in self._traces:
+            if getattr(tr, "noyau", "") == noyau:
+                try:
+                    tr.poser_echelle(lo, hi)
+                except Exception:
+                    pass
 
     def _reglages_du_spectre(self):
         """Les cases agissent sur les tracés DÉJÀ dessinés, sans refaire le calcul."""

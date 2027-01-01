@@ -211,6 +211,26 @@ class Ambiance:
             return perso
         from lilian import ambiance
         cle = cle or morceau_choisi()
+        # UN ENREGISTREMENT LIVRÉ PASSE AVANT LA SYNTHÈSE.
+        #
+        # Deux morceaux sont livrés joués plutôt que calculés : le clair de lune et le
+        # Lacrimosa. La synthèse de ces deux-là a été relevée mesure par mesure et ses
+        # propriétés mesurables collent à un pour cent près — ce qui n'a pas suffi, parce que
+        # ce qu'on reconnaît d'une interprétation ne se réduit pas à un spectre. Entre une
+        # mesure qui dit « c'est pareil » et une oreille qui dit « ce n'est pas ça », c'est
+        # l'oreille qui tranche.
+        #
+        # L'enregistrement est en Ogg, que `QSoundEffect` ne sait pas lire : il est converti
+        # UNE FOIS vers le cache, par le même chemin que les fichiers de l'utilisateur. Si la
+        # conversion échoue — système sans décodeur Ogg —, on retombe sur la synthèse, qui ne
+        # dépend de rien. C'est précisément pour ce cas qu'elle est conservée.
+        livre = ambiance.enregistrement_livre(cle)
+        if livre is not None:
+            joue = ambiance.dossier_des_sons() / ("joue-%s.wav" % ambiance.morceau(cle).cle)
+            if ambiance.est_lisible(joue):
+                return str(joue)
+            self._convertir_a_cote(livre, joue, cle)
+            return ""
         cible = ambiance.fichier_de_musique(cle=cle)
         # `est_lisible` et non `exists` : un cache laissé à demi écrit par une fermeture
         # brutale existe bel et bien, et ne contient pas de musique. On le refait plutôt que de
@@ -230,6 +250,47 @@ class Ambiance:
         # suivants.
         self._calculer_a_cote(cible, cle)
         return ""
+
+    def _convertir_a_cote(self, source, cible, cle: str):
+        """Décode un enregistrement livré vers le cache, hors du fil de l'interface.
+
+        Même raison que pour la synthèse : décoder cinq minutes d'Ogg prend plusieurs secondes,
+        et les prendre sur le fil qui repeint l'écran gèle la fenêtre juste après le clic sur
+        « jouer » — c'est-à-dire là où un gel se lit comme une panne.
+        """
+        from lilian import ambiance
+        if getattr(self, "_fil", None) is not None and self._fil.isRunning():
+            return
+        from PySide6.QtCore import QThread, Signal
+
+        class _FilDeConversion(QThread):
+            fini = Signal(str)
+
+            def run(self):
+                try:
+                    fait = ambiance.convertir_en_wav(source, cible)
+                except Exception:
+                    fait = None
+                self.fini.emit(str(fait) if fait else "")
+
+        self._fil = _FilDeConversion(self.parent)
+        _FILS_EN_COURS.add(self._fil)
+        self._fil.finished.connect(lambda f=self._fil: _FILS_EN_COURS.discard(f))
+        self._fil.fini.connect(lambda chemin: self._apres_la_conversion(chemin, cle))
+        self._pourquoi_pas = _tr("préparation du morceau en cours…")
+        self._fil.start()
+
+    def _apres_la_conversion(self, chemin: str, cle: str):
+        """La conversion est finie. Si elle a échoué, on se rabat sur la synthèse."""
+        if chemin:
+            self._quand_c_est_pret(chemin, cle)
+            return
+        # PAS DE SILENCE EN CAS D'ÉCHEC. Un système sans décodeur Ogg existe ; la synthèse,
+        # elle, ne dépend de rien, et c'est exactement pour ce cas qu'on l'a gardée.
+        from lilian import ambiance
+        self._pourquoi_pas = _tr("l'enregistrement n'a pas pu être lu ; on joue la version "
+                                 "calculée par Lilian")
+        self._calculer_a_cote(ambiance.fichier_de_musique(cle=cle), cle)
 
     def _calculer_a_cote(self, cible, cle: str):
         """Lance la synthèse dans un fil, puis joue le morceau quand le fichier est prêt."""
@@ -454,13 +515,56 @@ class FenetreMusique(QDialog):
         self.ambiance.regler_le_volume(valeur)
 
     def _choisir(self) -> None:
-        nom, _f = QFileDialog.getOpenFileName(self, _tr("Fichier de musique"), "",
-                                              _tr("Son WAV (*.wav)"))
-        if nom:
-            self.champ.setText(nom)
-            poser(fichier=nom)
-            if self.case.isChecked():
-                self.ambiance.appliquer(True)
+        """Choisit un fichier, et le CONVERTIT s'il n'est pas déjà un WAV.
+
+        Le sélecteur n'acceptait que le WAV, ce qui revenait à demander à l'utilisateur de
+        convertir lui-même ses enregistrements avant de les donner au logiciel — un travail
+        imposé sans raison, puisque la machine sait le faire. Il accepte désormais les formats
+        courants, audio comme vidéo, et ne garde du film que la bande-son.
+
+        La conversion n'a lieu QU'UNE FOIS : le nom du fichier produit porte la taille et la
+        date du fichier d'origine, de sorte que redésigner le même fichier retrouve la
+        conversion déjà faite, et que modifier le fichier en refait une.
+        """
+        nom, _f = QFileDialog.getOpenFileName(
+            self, _tr("Fichier de musique"), "",
+            _tr("Audio et vidéo (*.wav *.mp3 *.m4a *.aac *.ogg *.oga *.opus *.flac *.wma "
+                "*.mp4 *.m4v *.mkv *.avi *.mov *.webm);;Tous les fichiers (*)"))
+        if not nom:
+            return
+        from pathlib import Path as _P
+        from lilian import ambiance as _amb
+        src = _P(nom)
+        if src.suffix.lower() != ".wav":
+            cible = _amb.dossier_des_sons() / ("importe-" + _amb._nom_de_fichier_sur(src) + ".wav")
+            if _amb.est_lisible(cible):
+                nom = str(cible)                      # déjà converti : on reprend le fichier
+            else:
+                from PySide6.QtWidgets import QProgressDialog
+                from PySide6.QtCore import Qt as _Qt
+                barre = QProgressDialog(
+                    _tr("Extraction de la bande-son…\n%s") % src.name,
+                    _tr("Annuler"), 0, 100, self)
+                barre.setWindowModality(_Qt.WindowModal)
+                barre.setMinimumDuration(300)
+                barre.setValue(0)
+                try:
+                    fait = _amb.convertir_en_wav(
+                        src, cible, avancement=lambda f: barre.setValue(int(100 * f)))
+                finally:
+                    barre.close()
+                if fait is None:
+                    QMessageBox.warning(
+                        self, _tr("Fichier de musique"),
+                        _tr("Ce fichier n'a pas pu être décodé.\n\nIl est peut-être abîmé, ou "
+                            "bien ce système n'a pas le décodeur qu'il demande. Un fichier WAV "
+                            "fonctionne toujours, sans décodeur."))
+                    return
+                nom = str(fait)
+        self.champ.setText(nom)
+        poser(fichier=nom)
+        if self.case.isChecked():
+            self.ambiance.appliquer(True)
 
     def _vider(self) -> None:
         self.champ.clear()

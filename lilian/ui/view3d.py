@@ -771,12 +771,17 @@ class View3D(QWidget):
         cut = np.array([E.cov(e) for e in els], dtype=float)
         ref = self._anim_ref if (self._anim_ref is not None
                                  and len(self._anim_ref) == len(xyz)) else None
-        out = []
+        # QUELLES LIAISONS EXISTENT — inchangé : une liaison du fichier survit tant qu'elle
+        # n'est pas trop étirée, et une paire assez proche en crée une nouvelle.
+        paires = []
+        deja_aromatiques = []
         have = set()
         for b in m.bonds:
             d = float(np.linalg.norm(xyz[b.a] - xyz[b.b]))
             if d <= (cut[b.a] + cut[b.b]) * 1.35:
-                out.append(Bond(b.a, b.b, self._ordre_vu(b, d, cut, ref, xyz)))
+                if b.order == self.AROMATIQUE:
+                    deja_aromatiques.append(len(paires))
+                paires.append((b.a, b.b))
                 have.add((min(b.a, b.b), max(b.a, b.b)))
         n = len(els)
         for i in range(n):
@@ -785,8 +790,25 @@ class View3D(QWidget):
                     continue
                 d = float(np.linalg.norm(xyz[i] - xyz[j]))
                 if d <= (cut[i] + cut[j]) * 1.15:
-                    out.append(Bond(i, j, self._ordre_par_longueur(d, cut[i] + cut[j])))
-        return out
+                    paires.append((i, j))
+        # QUEL ORDRE ELLES ONT — entièrement délégué, et sur la molécule ENTIÈRE.
+        #
+        # La version précédente décidait liaison par liaison, sur le seul rapport de sa longueur
+        # à la somme des rayons covalents. Deux choses lui échappaient par construction, et
+        # toutes deux ont été rapportées depuis l'usage : le dioxyde de carbone, dont les C=O à
+        # 1,16 Å tombaient sous le seuil « triple » calibré sur C–C, et le benzène, dont les six
+        # liaisons à 1,39 Å devenaient six doubles et donnaient cinq liaisons par carbone.
+        # Aucune règle locale ne peut trancher ces deux cas : le premier demande une longueur de
+        # référence propre au couple C–O, le second demande de regarder le CYCLE. D'où un appel
+        # unique qui voit toute la molécule.
+        from lilian.chem.ordre_liaison import ordres_des_liaisons
+        try:
+            ordres = ordres_des_liaisons(els, xyz, paires, deja_aromatiques)
+        except Exception:
+            # Le dessin passe avant l'analyse : une molécule exotique qui mettrait le lecteur
+            # d'ordre en défaut doit rester visible, quitte à montrer des traits simples.
+            ordres = [1] * len(paires)
+        return [Bond(i, j, o) for (i, j), o in zip(paires, ordres)]
 
     #: Rapports de longueur qui séparent les ordres de liaison.
     #
