@@ -710,7 +710,7 @@ class DockPanel(QWidget):
             self.apply_code(txt)
             self.lbl.setText("Code repris : tous les réglages ci-dessus viennent de ce code.")
         except Exception as e:
-            QMessageBox.information(self, "Code de calcul", f"Code illisible : {e}")
+            QMessageBox.information(self, "Code de calcul", _tr("Code illisible : %s") % tr_erreur(e))
 
     def set_mode(self, key: str):
         i = self.mode.findData(key)
@@ -926,7 +926,7 @@ class DockPanel(QWidget):
                                     self._redock_engine_for(self.mode.currentData()))
             code = self.code(job, xyz)
         except Exception as e:
-            code = "Code indisponible : %s" % e
+            code = _tr("Code indisponible : %s") % e
         dlg = QDialog(self)
         dlg.setWindowTitle("Code de reproductibilité — docking")
         dlg.resize(760, 230)
@@ -1176,7 +1176,7 @@ class DockPanel(QWidget):
         if not res.get("ok"):
             err = res.get("error") or "; ".join(f"{t['target']}: {t.get('error', '')[-200:]}" for t in res.get("targets", []) if not t.get("ok"))
             self.lbl.setText("⚠ " + str(err)[:300])
-            self.log.appendPlainText("\nERREUR :\n" + str(err))
+            self.log.appendPlainText("\n" + _tr("ERREUR :") + "\n" + tr_erreur(err))
             self.res_box.setEnabled(False)
             self.res_lbl.setText("Échec — le journal ci-dessous dit à quelle étape.")
             return
@@ -1275,7 +1275,7 @@ class DockPanel(QWidget):
         warn = [t.get("preparation_warning") for t in res["targets"] if t.get("preparation_warning")]
         self.res_lbl.setText(
             (_tr("%d pose(s) sur %d cible(s)") % (sum(1 for r in self.rows if r.get("i") is not None), len(res["targets"])))
-            + (" — meilleur score %s kcal/mol" % best[0] if best else "")
+            + (_tr(" — meilleur score %s kcal/mol") % best[0] if best else "")
             + ("<br><span style='color:#a3271f'>⚠ %s</span>" % warn[0] if warn else ""))
         self.res_lbl.setTextFormat(Qt.RichText)
 

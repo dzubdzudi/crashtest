@@ -251,9 +251,9 @@ LOT59: Dict[str, str] = {
     'aucune bibliothèque OpenMM trouvée dans %s : le paquet est absent ou incomplet.':
         'no OpenMM library found in %s: the package is missing or incomplete.',
     'Aucune brique assez proche':
-        'No brick close enough to another on its right.',
+        'No block close enough to another on its right.',
     "Aucune brique assez proche d'une autre à sa droite.":
-        'No brick close enough to another on its right.',
+        'No block close enough to another on its right.',
     'aucune carte produite':
         'no map produced',
     'Aucune corrélation électronique':
@@ -994,7 +994,7 @@ LOT59: Dict[str, str] = {
     'retire les faux positifs':
         'removes the false positives',
     'Retirer cette brique':
-        'Remove this brick',
+        'Remove this block',
     'Retirer les doublons (même structure canonique)':
         'Remove duplicates (same canonical structure)',
     'Retirer les isotopes':

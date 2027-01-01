@@ -159,6 +159,23 @@ def table_logiciels(versions=None, complet: bool = False) -> str:
     return "".join(out)
 
 
+def _liste_des_morceaux(langue: str) -> str:
+    """Chaque pièce, son auteur, son année, et ce que la réduction contient.
+
+    Nommer les œuvres une par une n'est pas une politesse : l'utilisateur a demandé que les
+    créateurs de tout ce qui sert soient cités correctement, et une réduction de quelques mesures
+    reste l'œuvre de celui qui l'a écrite.
+    """
+    from lilian import ambiance
+    lignes = []
+    for m in ambiance.liste():
+        from lilian.traduction import tr_texte
+        titre = tr_texte(m.titre) if langue == "en" else m.titre
+        quoi = tr_texte(m.quoi) if langue == "en" else m.quoi
+        lignes.append("<li><b>%s</b> — %s, %d. %s</li>" % (titre, m.compositeur, m.annee, quoi))
+    return "<ul>" + "".join(lignes) + "</ul>"
+
+
 def credits_html(versions=None) -> str:
     """Page « Crédits » : tous les logiciels, leurs auteurs, leurs licences et quoi citer.
 
@@ -191,13 +208,13 @@ def credits_html(versions=None) -> str:
             "<code>engines/THIRD_PARTY_LICENSES.txt</code> beside the engines, whose licence texts "
             "sit in <code>engines/licenses/</code>.</p>"
             "<h3>Ambient music</h3>"
-            "<p>The optional background music is the opening of the <b>Piano Sonata No. 14 in "
-            "C\u266f minor, Op. 27 No. 2</b> (\"Moonlight\"), by <b>Ludwig van Beethoven</b>, "
-            "1801. The work is in the public domain. What you hear is <b>not a recording</b>: "
-            "a performance carries rights of its own, held by the performer and the producer, "
-            "which Lilian could not redistribute while remaining free. Lilian therefore "
-            "synthesises the opening figure from the notes. Nothing anyone played is included "
-            "in this package.</p>")
+            "<p>The optional background music is a set of short pieces, all in the <b>public "
+            "domain</b>. What you hear is <b>not a recording</b>: a performance carries rights "
+            "of its own, held by the performer and the producer, which Lilian could not "
+            "redistribute while remaining free. Lilian therefore synthesises each piece from "
+            "the notes, on your machine. <b>No audio file is shipped in this package</b>, and a "
+            "test checks it.</p>"
+            + _liste_des_morceaux("en"))
     return (
         "<h2>Crédits</h2>"
         f"<p>Lilian est écrite par <b>{_echappe(AUTHOR)}</b> et son code est sous licence "
@@ -220,13 +237,13 @@ def credits_html(versions=None) -> str:
         "<code>THIRD-PARTY-LICENSES.md</code> du dépôt, et dans "
         "<code>engines/THIRD_PARTY_LICENSES.txt</code> à côté des moteurs.</p>"
         "<h3>Musique d'ambiance</h3>"
-        "<p>Le fond sonore facultatif est l'ouverture de la <b>Sonate pour piano nº 14 en do "
-        "dièse mineur, op. 27 nº 2</b> (« au clair de lune »), de <b>Ludwig van Beethoven</b>, "
-        "1801. L'œuvre est dans le domaine public. Ce que vous entendez n'est <b>pas un "
-        "enregistrement</b> : une interprétation porte des droits propres, ceux de l'interprète "
-        "et du producteur, que Lilian ne pourrait pas redistribuer en restant libre. Lilian "
-        "synthétise donc la figure d'ouverture à partir des notes. Rien de ce que quelqu'un a "
-        "joué n'est inclus dans ce paquet.</p>")
+        "<p>Le fond sonore facultatif est un ensemble de pièces courtes, toutes dans le "
+        "<b>domaine public</b>. Ce que vous entendez n'est <b>pas un enregistrement</b> : une "
+        "interprétation porte des droits propres, ceux de l'interprète et du producteur, que "
+        "Lilian ne pourrait pas redistribuer en restant libre. Lilian synthétise donc chaque "
+        "pièce à partir des notes, sur votre machine. <b>Aucun fichier sonore n'est livré dans "
+        "ce paquet</b>, et un contrôle le vérifie.</p>"
+        + _liste_des_morceaux("fr"))
 
 
 class InfoDialog(QDialog):

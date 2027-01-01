@@ -88,7 +88,7 @@ def read_csv(path, limit: int = 0, skip_invalid: bool = True, deduplicate: bool 
             row["canonical"] = can
             if deduplicate and can in seen:
                 stats["doublons"] += 1
-                row["_out"] = f"doublon de {seen[can]}"
+                row["_out"] = _tr("doublon de %s") % seen[can]
                 rows.append(row)
                 continue
             seen[can] = ident
@@ -188,7 +188,7 @@ def run_pains(row: Row, block: Dict) -> Tuple[Dict, Optional[str]]:
     params = FilterCatalog.FilterCatalogParams()
     enum = getattr(FilterCatalog.FilterCatalogParams.FilterCatalogs, name, None)
     if enum is None:
-        raise ValueError(f"catalogue inconnu : {name}")
+        raise ValueError(_tr("catalogue inconnu : %s") % name)
     params.AddCatalog(enum)
     cat = FilterCatalog.FilterCatalog(params)
     m = Chem.MolFromSmiles(str(row.get("canonical") or row["SMILES"]))
@@ -220,7 +220,7 @@ def run_substructure(row: Row, block: Dict) -> Tuple[Dict, Optional[str]]:
     out = {"smarts_hits": float(n)}
     mode = str(p.get("mode", "obligatoire"))
     if mode == "obligatoire" and n == 0:
-        return out, f"motif obligatoire absent ({smarts})"
+        return out, _tr("motif obligatoire absent (%s)") % smarts
     if mode == "interdit" and n > 0:
         return out, _tr("motif interdit présent (%s, %d×)") % (smarts, n)
     return out, None
@@ -643,7 +643,7 @@ def run_block(rows: List[Row], block: Dict, workdir: Path, log: Log, progress: P
                 stats["ecartees"] += 1
         except Exception as e:
             row["_error"] = f"{d.label} : {e}"
-            row["_out"] = f"erreur — {e}"
+            row["_out"] = _tr("erreur — %s") % e
             stats["erreurs"] += 1
             log(_tr("%s : %s a échoué — %s") % (row["ID"], _tr(d.label), e))
     stats["sorties"] = len(alive(rows))

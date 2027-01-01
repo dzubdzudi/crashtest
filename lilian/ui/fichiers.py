@@ -238,9 +238,9 @@ def ecrire_resume(dossier, record: Dict, res: Optional[Dict] = None, projet=None
         _tr("RÉSUMÉ DU CALCUL — Lilian %s") % __version__,
         "=" * 64,
         "",
-        "Nom           : %s" % (record.get("title") or "—"),
-        "Type          : %s" % (record.get("kind") or "—"),
-        "Date          : %s" % (record.get("created") or record.get("date") or "—"),
+        _tr("Nom           : %s") % (record.get("title") or "—"),
+        _tr("Type          : %s") % (record.get("kind") or "—"),
+        _tr("Date          : %s") % (record.get("created") or record.get("date") or "—"),
         _tr("Dossier       : %s") % d,
         "",
         "CODE DE REPRODUCTIBILITÉ",
@@ -253,7 +253,7 @@ def ecrire_resume(dossier, record: Dict, res: Optional[Dict] = None, projet=None
     if p:
         largeur = max(len(str(k)) for k in p)
         for k in sorted(p):
-            lignes.append("%-*s : %s" % (largeur, k, _court(p[k])))
+            lignes.append(_tr("%-*s : %s") % (largeur, k, _court(p[k])))
     else:
         lignes.append(_tr("— aucun réglage enregistré avec ce résultat"))
     resume = record.get("summary") or res.get("summary") or {}
@@ -261,7 +261,7 @@ def ecrire_resume(dossier, record: Dict, res: Optional[Dict] = None, projet=None
         lignes += ["", "RÉSULTATS PRINCIPAUX", "-" * 64]
         largeur = max(len(str(k)) for k in resume)
         for k in sorted(resume):
-            lignes.append("%-*s : %s" % (largeur, k, _court(resume[k])))
+            lignes.append(_tr("%-*s : %s") % (largeur, k, _court(resume[k])))
     fichiers = lister(d)
     if fichiers:
         lignes += ["", "FICHIERS DU CALCUL", "-" * 64]

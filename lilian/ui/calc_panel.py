@@ -4230,7 +4230,7 @@ class CalcPanel(QWidget):
             for nt in res.get("notes", []):
                 self.logbox.appendPlainText("Remarque : " + nt)
         if kind == "free":
-            lines.append("Commande : xtb mol.xyz " + " ".join(res.get("args", [])))
+            lines.append(_tr("Commande : xtb mol.xyz %s") % " ".join(res.get("args", [])))
         self.lbl.setText(" · ".join(lines[:3]))
         self.logbox.appendPlainText(_tr("\n--- résumé ---\n") + "\n".join(lines))
 
@@ -4240,7 +4240,7 @@ class CalcPanel(QWidget):
         dt = time.time() - self.t0
         if res.get("error"):
             self.lbl.setText("⚠ " + str(res["error"])[:300])
-            self.logbox.appendPlainText("\nERREUR : " + str(res["error"]))
+            self.logbox.appendPlainText("\n" + _tr("ERREUR : %s") % tr_erreur(res["error"]))
             return
         # On garde le résultat ENTIER : les onglets ESP, Fukui 3D et QTAIM y puisent leurs grilles et le
         # fichier d'orbitales, sans avoir à recopier chaque clé dans un attribut dédié.
@@ -4388,6 +4388,12 @@ class CalcPanel(QWidget):
             # forme, et aucune table de liaisons fixe ne pourrait le suivre image par image.
             if hasattr(view, "dynamic_bonds"):
                 view.dynamic_bonds = True
+                # SANS RÉFÉRENCE, « cette liaison a-t-elle changé ? » n'a pas de réponse, et la
+                # vue garde alors l'ordre inscrit dans la table : les liaisons rompues restent
+                # doubles pendant que les nouvelles se forment. C'est le chemin qui donnait des
+                # carbones à cinq liaisons.
+                if hasattr(view, "poser_reference"):
+                    view.poser_reference(frames[0] if len(frames) else None)
         except Exception:
             pass
 
@@ -4922,9 +4928,25 @@ class CalcPanel(QWidget):
             return
         m = self.get_mol()
         k = self.scan_plot.cur
-        self.get_view().stop_frames()
+        vue = self.get_view()
+        # LES LIAISONS DE L'IMAGE APPLIQUÉE, ET NON CELLES DU DÉPART.
+        #
+        # On les demande AVANT d'arrêter l'animation : c'est elle qui porte la référence d'où se
+        # déduit ce qui a changé. Sans cela, on applique la géométrie de l'arrivée en gardant la
+        # table du départ, et le produit se retrouve avec une double liaison entre deux carbones à
+        # 1,54 Å, en plus de celle qui vient de se former — un carbone à cinq liaisons.
+        liaisons = None
+        try:
+            if hasattr(vue, "liaisons_de_l_image"):
+                liaisons = vue.liaisons_de_l_image(self.scan_frames[k])
+        except Exception:
+            liaisons = None
+        vue.stop_frames()
         m.push_undo()
         m.set_coords(self.scan_frames[k])
+        if liaisons is not None:
+            m.bonds = liaisons
+            m.changed("bonds")
         m.changed("geom")
 
 

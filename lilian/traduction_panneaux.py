@@ -57,7 +57,7 @@ QTAIMMM: Dict[str, str] = {
     "Équation ESOL de Delaney (2004), une régression publiée sur 2 874 composés : logS = 0,16 − 0,63·clogP − 0,0062·MW + 0,066·rotables − 0,74·(fraction d'atomes aromatiques). Quatre descripteurs, pas de modèle appris : estimation grossière, reproductible et vérifiable ligne à ligne.":
         "Delaney's ESOL equation (2004), a regression published on 2,874 compounds: logS = 0.16 − 0.63·clogP − 0.0062·MW + 0.066·rotatable − 0.74·(fraction of aromatic atoms). Four descriptors, no trained model: a rough estimate, reproducible and checkable line by line.",
     "logP corrigé de la charge nette au pH : une unité de log retirée par charge. C'est la correction la plus simple qui soit, et elle ne prétend à rien de plus — elle évite seulement de présenter le logP d'une forme neutre pour une molécule qui est ionisée au pH du test. Exige la brique « Protonation » en amont pour connaître la charge.":
-        'logP corrected for the net charge at that pH: one log unit removed per charge. It is the simplest correction there is, and claims nothing more — it only avoids presenting the logP of a neutral form for a molecule that is ionised at the pH of the test. Needs the “Protonation” brick upstream to know the charge.',
+        'logP corrected for the net charge at that pH: one log unit removed per charge. It is the simplest correction there is, and claims nothing more — it only avoids presenting the logP of a neutral form for a molecule that is ionised at the pH of the test. Needs the “Protonation” block upstream to know the charge.',
     "Proportion de carbones hybridés sp³ parmi tous les carbones (RDKit). Mesure le caractère « tridimensionnel » d'une molécule : une valeur basse signale un composé plat, souvent moins soluble et plus promiscue.":
         'Proportion of sp³-hybridised carbons among all carbons (RDKit). Measures how “three-dimensional” a molecule is: a low value flags a flat compound, often less soluble and more promiscuous.',
     'Réfractivité molaire de Crippen et Wildman (1999), somme de contributions atomiques. Approche le volume polarisable ; elle figure dans le filtre de Ghose, borné à 40–130.':
@@ -135,7 +135,7 @@ QTAIMMM: Dict[str, str] = {
     "Un SMARTS décrit un <b>motif</b>, pas une molécule : les minuscules désignent un atome aromatique, <code>[OX2H]</code> un oxygène à deux liaisons portant un H, <code>[#7]</code> n'importe quel azote, <code>[r3]</code> un atome dans un cycle à trois.":
         'A SMARTS describes a <b>pattern</b>, not a molecule: lower case means an aromatic atom, <code>[OX2H]</code> an oxygen with two bonds carrying an H, <code>[#7]</code> any nitrogen, <code>[r3]</code> an atom in a three-membered ring.',
     "Coche une grandeur pour la calculer. Coche « filtrer » pour imposer une restriction : les bornes min et max apparaissent alors. Tout ce qui est coché s'écrit sur la brique.":
-        'Tick a quantity to compute it. Tick “filter” to impose a restriction: the min and max bounds then appear. Everything ticked is written on the brick.',
+        'Tick a quantity to compute it. Tick “filter” to impose a restriction: the min and max bounds then appear. Everything ticked is written on the block.',
     'colonne « calculer » :':
         '“compute” column:',
     'colonne « filtrer » :':
@@ -150,7 +150,7 @@ QTAIMMM: Dict[str, str] = {
     "Toutes les molécules, retirées comprises ; les propriétés manquent là où le calcul n'a pas été fait": "Every molecule, dropped ones included; properties are missing where the calculation was not done",
 
     '%d/5\n%d briques':
-        '%d/5\n%d bricks',
+        '%d/5\n%d blocks',
 
     'Masse molaire':
         'Molecular weight',
@@ -294,7 +294,7 @@ QTAIMMM: Dict[str, str] = {
     'Combien en reste-t-il ?':
         'How many compounds are left?',
     "Fait tourner la chaîne jusqu'à cette brique incluse, sur un échantillon, et dit combien de molécules survivent.":
-        'Runs the chain up to and including this brick, on a sample, and says how many molecules survive.',
+        'Runs the chain up to and including this block, on a sample, and says how many molecules survive.',
     'La chaîne doit commencer par une entrée CSV.':
         'The chain must start with a CSV input.',
     "Indique d'abord le fichier CSV d'entrée.":
@@ -3266,6 +3266,56 @@ RAPPORT: Dict[str, str] = {
     "conformère %d : échec (%s)": "conformer %d: failed (%s)",
     "conformère %d : optimisation non convergée": "conformer %d: optimisation did not converge",
     "… %d lignes précédentes non reproduites\n": "… %d earlier lines not reproduced\n",
+    'Code de la chaîne affichée :': 'Code of the chain shown:',
+    'Ce code contient la chaîne complète : les briques, leurs réglages et leurs bornes. Le relire reconstruit exactement le même criblage.': 'This code holds the whole chain: the blocks, their settings and their bounds. Reading it back rebuilds exactly the same screening run.',
+    "Ouvrir une chaîne à partir d'un code :": 'Open a chain from a code:',
+    'colle ici un code LIL1,SCREEN,…': 'paste a LIL1,SCREEN,… code here',
+    'Ouvrir cette chaîne': 'Open this chain',
+    'Copier': 'Copy',
+    'Code copié.': 'Code copied.',
+    'Aucun code saisi.': 'No code entered.',
+    'Code refusé : %s': 'Code rejected: %s',
+    'Ce code décrit un calcul %s, pas un criblage.': 'This code describes a %s calculation, not a screening run.',
+    'Ce code ne contient aucune brique.': 'This code contains no block.',
+    'Chaîne reconstruite : %d brique(s).': 'Chain rebuilt: %d block(s).',
+    'Chaîne posée et liée. Double-clique sur le bloc CSV pour indiquer le fichier.': 'Chain laid out and linked. Double-click the CSV block to point at the file.',
+    "chaînes prêtes à l'emploi…": 'ready-made chains…',
+    'criblage : CSV → standardiser → physico-chimie → Lipinski → PAINS → docking → classement': 'screening: CSV → standardise → physico-chemistry → Lipinski → PAINS → docking → ranking',
+    'Choisis une pose dans le tableau du docking pour voir ses interactions.': 'Pick a pose in the docking table to see its interactions.',
+    'H sur carbone': 'H on carbon',
+    'Enregistrer le diagramme (PNG 600 dpi)': 'Save the diagram (PNG 600 dpi)',
+    'Copier le tableau': 'Copy the table',
+    'Résidu': 'Residue',
+    'Atome du récepteur': 'Receptor atom',
+    'Atome du ligand': 'Ligand atom',
+    'Angle (°) / remarque': 'Angle (°) / note',
+    'Nom           : %s': 'Name          : %s',
+    'Type          : %s': 'Type          : %s',
+    'Date          : %s': 'Date          : %s',
+    '%-*s : %s': '%-*s: %s',
+    '%s : %s': '%s: %s',
+    '• %s : %s': '• %s: %s',
+    'Carte : %s': 'Map: %s',
+    'Code indisponible : %s': 'Code unavailable: %s',
+    ' — meilleur score %s kcal/mol': ' — best score %s kcal/mol',
+    "essais d'import impossibles : %s": 'import attempts failed: %s',
+    'cartes refaites : %s': 'maps rebuilt: %s',
+    '%d exemplaire(s) : %s': '%d copy/copies: %s',
+    'ERREUR :': 'ERROR:',
+    'ERREUR : %s': 'ERROR: %s',
+    'Commande : xtb mol.xyz %s': 'Command: xtb mol.xyz %s',
+    "<span style='color:#0E6FB8'><b>Bleu : %s–%s</b> (%.3f Å)</span>": "<span style='color:#0E6FB8'><b>Blue: %s–%s</b> (%.3f Å)</span>",
+    "<span style='color:#C0392B'><b>Rouge : %s–%s</b> (%.3f Å)</span>": "<span style='color:#C0392B'><b>Red: %s–%s</b> (%.3f Å)</span>",
+    '(illisible : %s)': '(unreadable: %s)',
+    'doublon de %s': 'duplicate of %s',
+    'catalogue inconnu : %s': 'unknown catalogue: %s',
+    'motif obligatoire absent (%s)': 'required pattern missing (%s)',
+    'erreur — %s': 'error — %s',
+    'Code illisible : %s': 'Unreadable code: %s',
+    'Projet de travail impossible : %s': 'Working project failed: %s',
+    'Enregistrement impossible : %s': 'Saving failed: %s',
+    'Tirage %d : force maximale (kJ/mol/nm)': 'Pull %d: maximum force (kJ/mol/nm)',
+    'Tirage %d : travail total (kJ/mol)': 'Pull %d: total work (kJ/mol)',
 }
 
 # ===================================================================================================

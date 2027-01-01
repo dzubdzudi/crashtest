@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (QToolTip, QApplication, QCheckBox, QFileDialog, Q
                                QTableWidgetItem, QVBoxLayout, QWidget)
 
 from lilian.ui import panes
+from lilian.ui.enrouler import Enrouler
 from lilian.dock.interactions import COLORS, LABELS, Interaction
 from lilian.dock.interactions import group_of as I_group
 
@@ -597,12 +598,15 @@ class InteractionsView(QWidget):
         super().__init__(parent)
         self.res: Optional[Dict] = None
         v = QVBoxLayout(self)
-        self.head = QLabel("Choisis une pose dans le tableau du docking pour voir ses interactions.")
+        self.head = QLabel(_tr("Choisis une pose dans le tableau du docking pour voir ses interactions."))
         self.head.setWordWrap(True)
         v.addWidget(self.head)
         self.diagram = DiagramWidget()
         v.addWidget(self.diagram, 1)
-        row = QHBoxLayout()
+        # ENROULÉE, ET NON EN RANGÉE FIXE : une QHBoxLayout prend la SOMME des largeurs de ses
+        # cases comme largeur minimale, ce qui interdisait de rétrécir la fenêtre (voir
+        # `lilian.ui.enrouler`). Enroulée, la fenêtre descend jusqu'à la plus large des cases.
+        row = Enrouler()
         self.boxes: Dict[str, QCheckBox] = {}
         for kind, label in LABELS.items():
             # LES LIBELLÉS VIENNENT D'UN DICTIONNAIRE D'UN AUTRE MODULE.
@@ -620,32 +624,30 @@ class InteractionsView(QWidget):
         # Les hydrogènes portés par un carbone ne figurent pas dans le fichier du docking : le format PDBQT
         # suit le modèle « atomes unis » et ne conserve que les H polaires. On les reconstruit donc pour le
         # dessin. Décochable, parce qu'ils chargent le diagramme.
-        self.chk_ch = QCheckBox("H sur carbone")
+        self.chk_ch = QCheckBox(_tr("H sur carbone"))
         self.chk_ch.setChecked(False)
-        self.chk_ch.setToolTip("Reconstruit les hydrogènes portés par les carbones, absents du fichier de "
+        self.chk_ch.setToolTip(_tr("Reconstruit les hydrogènes portés par les carbones, absents du fichier de "
                                "docking (le format PDBQT ne garde que les H polaires). Décocher allège le "
-                               "diagramme.")
+                               "diagramme."))
         self.chk_ch.toggled.connect(self._toggle_ch)
         row.addWidget(self.chk_ch)
-        row.addStretch()
         v.addLayout(row)
         self.table = QTableWidget(0, 6)
-        self.table.setHorizontalHeaderLabels(["Type", "Résidu", "Atome du récepteur", "Atome du ligand",
-                                              "Distance (Å)", "Angle (°) / remarque"])
+        self.table.setHorizontalHeaderLabels([_tr(x) for x in ("Type", "Résidu", "Atome du récepteur",
+                                      "Atome du ligand", "Distance (Å)", "Angle (°) / remarque")])
         self.table.setSelectionBehavior(QTableWidget.SelectRows)
         self.table.setMinimumHeight(0)
         v.addWidget(self.table, 1)
         # Le diagramme était à égalité de hauteur avec le tableau, donc tassé dans la moitié de la vue. Il
         # reçoit maintenant le triple, et la poignée entre les deux reste réglable à la souris.
         self.panes = panes.split_vertical(v, [self.diagram, self.table], stretch=(3, 1), minimums=(180, 0))
-        row2 = QHBoxLayout()
-        b1 = QPushButton("Enregistrer le diagramme (PNG 600 dpi)")
+        row2 = Enrouler()
+        b1 = QPushButton(_tr("Enregistrer le diagramme (PNG 600 dpi)"))
         b1.clicked.connect(self._save)
-        b2 = QPushButton("Copier le tableau")
+        b2 = QPushButton(_tr("Copier le tableau"))
         b2.clicked.connect(self._copy)
         row2.addWidget(b1)
         row2.addWidget(b2)
-        row2.addStretch()
         v.addLayout(row2)
         self.foot = QLabel("")
         self.foot.setWordWrap(True)

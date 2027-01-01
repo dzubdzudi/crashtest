@@ -673,7 +673,7 @@ class MainWindow(QMainWindow):
             self.dirty = False
             self.setWindowTitle("%s %s — %s" % (APP_NAME, __version__, _tr("Sans titre")))
         except Exception as e:
-            QMessageBox.warning(self, APP_NAME, f"Projet de travail impossible : {e}")
+            QMessageBox.warning(self, APP_NAME, _tr("Projet de travail impossible : %s") % tr_erreur(e))
             self._set_project(None)
 
     # ------------------------------------------------------------ enregistrement du projet
@@ -711,7 +711,7 @@ class MainWindow(QMainWindow):
             # fichier de l'utilisateur. `commit` n'écrit que dans la copie.
             self.project.enregistrer()
         except Exception as e:
-            QMessageBox.warning(self, APP_NAME, f"Enregistrement impossible : {e}")
+            QMessageBox.warning(self, APP_NAME, _tr("Enregistrement impossible : %s") % tr_erreur(e))
             return False
         self.dirty = False
         self._update_title()
@@ -745,7 +745,7 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(_tr("Projet enregistré : %s" )% f, 6000)
             return True
         except Exception as e:
-            QMessageBox.warning(self, APP_NAME, f"Enregistrement impossible : {e}")
+            QMessageBox.warning(self, APP_NAME, _tr("Enregistrement impossible : %s") % tr_erreur(e))
             return False
 
     def _nettoyer_brouillon(self, ancien: Path):

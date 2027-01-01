@@ -256,6 +256,10 @@ def report() -> str:
                              % (f.majorVersion(), f.minorVersion(), prof))
                 lines.append(_tr("Échantillons (lissage) : %d  |  profondeur : %d bits")
                              % (f.samples(), f.depthBufferSize()))
+                # CE QUI A SERVI À MASQUER LES ATOMES. Sans cette ligne, « l'orbitale traverse
+                # encore les atomes » ne dit pas QUEL chemin a tourné, et on corrige à l'aveugle
+                # du code qui ne s'exécute pas chez la personne qui le signale.
+                lines.append(_tr("Occultation des atomes : %s") % LAST_OCC[0])
                 if TIMES:
                     lines.append(_tr("Dernière image : envoi de la géométrie %.1f ms, dessin %.1f ms, "
                                  "relecture de l'image %.1f ms")
@@ -264,7 +268,7 @@ def report() -> str:
                 try:
                     fn = ctx.functions()
                     lines.append(_tr("Pilote : %s") % (bytes(fn.glGetString(0x1F01) or b"?").decode("latin-1")))
-                    lines.append("Carte : %s" % (bytes(fn.glGetString(0x1F00) or b"?").decode("latin-1")))
+                    lines.append(_tr("Carte : %s") % (bytes(fn.glGetString(0x1F00) or b"?").decode("latin-1")))
                 except Exception:
                     pass
                 ctx.doneCurrent()
@@ -390,6 +394,72 @@ void main() {
 # Les quatre coins d'un quadrilatère, en deux triangles.
 _CORNERS = np.array([[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0],
                      [-1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]], np.float32)
+
+
+#: Occulteur en VRAIE GÉOMÉTRIE. Aucun `gl_FragDepth`, aucune extension : des triangles, et la
+#: profondeur que la carte interpole elle-même. C'est le seul moyen qui ne dépende de rien.
+OCC_MESH_VERT = """
+attribute highp vec3 pos;
+uniform highp mat4 mvp;
+void main() { gl_Position = mvp * vec4(pos, 1.0); }
+"""
+
+OCC_MESH_FRAG = """
+void main() { gl_FragColor = vec4(0.0, 0.0, 0.0, 0.0); }
+"""
+
+#: Au-delà, on repasse au panneau : la géométrie des sphères deviendrait plus lourde que la surface
+#: qu'elle sert à masquer. Une orbitale se regarde sur une molécule, pas sur une protéine entière.
+MAX_ATOMES_SPHERES = 400
+
+_SPHERE_CACHE: dict = {}
+
+
+def sphere_unite(subdivisions: int = 2) -> np.ndarray:
+    """Triangles d'une sphère de rayon 1, centrée à l'origine : (N, 3, 3).
+
+    Un octaèdre subdivisé deux fois donne 128 triangles — assez pour que la silhouette ne se voie
+    pas à la taille d'un atome, assez peu pour que quelques centaines d'atomes restent légers.
+
+    UNE SPHÈRE INSCRITE OCCULTE MOINS QUE LA VRAIE : ses facettes passent EN DEÇÀ de la surface,
+    et un lobe qui rase l'atome se glisserait dans l'écart. On dilate donc du facteur qui remet les
+    centres de facettes sur la sphère, de sorte que la surface facettée contienne la vraie.
+    """
+    if subdivisions in _SPHERE_CACHE:
+        return _SPHERE_CACHE[subdivisions]
+    sommets = [(1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)]
+    faces = [(0, 2, 4), (2, 1, 4), (1, 3, 4), (3, 0, 4),
+             (2, 0, 5), (1, 2, 5), (3, 1, 5), (0, 3, 5)]
+    tris = [np.array([sommets[i] for i in f], float) for f in faces]
+    for _ in range(max(0, int(subdivisions))):
+        suite = []
+        for tr in tris:
+            a, b, c = tr
+            ab, bc, ca = (a + b), (b + c), (c + a)
+            ab, bc, ca = [v / np.linalg.norm(v) for v in (ab, bc, ca)]
+            suite += [np.array([a, ab, ca]), np.array([ab, b, bc]),
+                      np.array([ca, bc, c]), np.array([ab, bc, ca])]
+        tris = suite
+    tri = np.asarray(tris, np.float32)
+    # Rayon du cercle inscrit d'une facette : le centre d'une facette est à `cos` du centre.
+    centres = tri.mean(axis=1)
+    plus_bas = float(np.linalg.norm(centres, axis=1).min())
+    tri = tri / max(plus_bas, 1e-6)
+    _SPHERE_CACHE[subdivisions] = tri
+    return tri
+
+
+def spheres_des_atomes(occ: np.ndarray) -> np.ndarray:
+    """Les sphères de tous les atomes, en triangles, dans le repère de la molécule.
+
+    `occ` est (N, 5) : x, y, z, rayon en pixels, rayon dans le repère de la molécule.
+    """
+    o = np.asarray(occ, np.float64)
+    unite = sphere_unite().astype(np.float64)                 # (T, 3, 3)
+    centres = o[:, None, None, :3]                            # (N, 1, 1, 3)
+    rayons = o[:, None, None, 4:5]                            # (N, 1, 1, 1)
+    tout = centres + unite[None, :, :, :] * rayons            # (N, T, 3, 3)
+    return np.ascontiguousarray(tout.reshape(-1, 3), np.float32)
 
 
 def render(meshes: List[dict], mvp: np.ndarray, normal_mat: np.ndarray, w: int, h: int,
@@ -595,6 +665,55 @@ def render(meshes: List[dict], mvp: np.ndarray, normal_mat: np.ndarray, w: int, 
         return None
 
 
+#: Ce que la dernière image a fait pour masquer les atomes. Lisible dans le diagnostic de la vue :
+#: sans cela, « l'orbitale traverse encore les atomes » ne dit pas QUEL chemin a servi, et on
+#: corrige à l'aveugle le code qui ne tourne pas chez la personne qui le signale.
+LAST_OCC = ["aucun"]
+
+
+def _draw_occluders_mesh(c, f, occ, M, QOpenGLBuffer, QOpenGLShader, QOpenGLShaderProgram):
+    """Écrit la profondeur des atomes en dessinant de VRAIES SPHÈRES, en profondeur seule."""
+    if getattr(c, "occ_mesh_prog", None) is None:
+        pr = QOpenGLShaderProgram()
+        if not (pr.addShaderFromSourceCode(QOpenGLShader.Vertex, OCC_MESH_VERT)
+                and pr.addShaderFromSourceCode(QOpenGLShader.Fragment, OCC_MESH_FRAG)
+                and pr.link()):
+            raise RuntimeError(_tr("nuanceur de sphères : %s") % pr.log())
+        c.occ_mesh_prog = pr
+        c.occ_mesh_buf = None
+    pr = c.occ_mesh_prog
+    pr.bind()
+    _set(pr, "mvp", M)
+    sommets = spheres_des_atomes(occ)
+    if getattr(c, "occ_mesh_buf", None) is None:
+        b = QOpenGLBuffer(QOpenGLBuffer.VertexBuffer)
+        b.create()
+        c.occ_mesh_buf = b
+    c.occ_mesh_buf.bind()
+    c.occ_mesh_buf.allocate(sommets.tobytes(), int(sommets.nbytes))
+    a = _loc(pr, "pos")
+    if a is None or int(a) < 0:
+        pr.release()
+        raise RuntimeError(_tr("attribut « pos » introuvable"))
+    pr.enableAttributeArray(a)
+    pr.setAttributeBuffer(a, 0x1406, 0, 3, 0)
+    f.glDepthMask(True)
+    # Mêmes deux verrous que le chemin du panneau : le masque de couleur, et un mélange qui ne peut
+    # rien écrire même si un pilote ignorait le masque.
+    f.glColorMask(False, False, False, False)
+    f.glBlendFunc(0, 1)                                 # GL_ZERO, GL_ONE
+    f.glDrawArrays(0x0004, 0, int(len(sommets)))        # GL_TRIANGLES
+    f.glColorMask(True, True, True, True)
+    try:
+        f.glBlendFuncSeparate(0x0302, 0x0303, 1, 0x0303)
+    except Exception:
+        f.glBlendFunc(0x0302, 0x0303)
+    pr.disableAttributeArray(a)
+    pr.release()
+    LAST_OCC[0] = _tr("sphères en triangles (%d atomes, %d triangles)") % (
+        len(occ), len(sommets) // 3)
+
+
 def _draw_occluders(c, ctx, f, occ, M, QOpenGLBuffer, QOpenGLShader, QOpenGLShaderProgram,
                     w: int, h: int, mvp_np=None):
     """Écrit la profondeur des atomes, sans toucher à la couleur.
@@ -605,6 +724,26 @@ def _draw_occluders(c, ctx, f, occ, M, QOpenGLBuffer, QOpenGLShader, QOpenGLShad
     molécule déjà peinte.
     """
     from PySide6.QtGui import QVector3D
+    # ---- D'ABORD DE VRAIS TRIANGLES, QUI NE DEMANDENT RIEN À PERSONNE.
+    #
+    # Les deux nuanceurs ci-dessous dessinent un CARRÉ par atome et y peignent un disque. Le premier
+    # reconstruit la profondeur de la sphère avec `gl_FragDepth` ; le second, qui sert quand la carte
+    # refuse `gl_FragDepth`, ne peut écrire que la profondeur du carré — c'est-à-dire celle du CENTRE
+    # de l'atome. Tout lobe passant dans la moitié AVANT de la boule est alors plus proche que ce
+    # plan, franchit le test et se dessine par-dessus : l'atome paraît teinté par une orbitale qui
+    # est pourtant derrière lui. C'est exactement le défaut qu'on croyait corrigé, et il revient
+    # entier dès que `gl_FragDepth` manque — ce qui est courant sur une carte intégrée.
+    #
+    # Une sphère en triangles n'a besoin d'aucune extension : la carte interpole la profondeur
+    # elle-même, comme pour n'importe quelle géométrie. C'est donc le chemin par défaut.
+    o_np = np.asarray(occ, float)
+    if len(o_np) <= MAX_ATOMES_SPHERES and o_np.shape[1] > 4 and float(o_np[:, 4].max()) > 1e-6:
+        try:
+            _draw_occluders_mesh(c, f, o_np, M, QOpenGLBuffer, QOpenGLShader,
+                                 QOpenGLShaderProgram)
+            return
+        except Exception as exc:
+            LAST_OCC[0] = _tr("sphères refusées (%s) ; repli sur le panneau") % exc
     if c.occ_prog is None:
         # On tente d'abord la sphère ; le disque plat ne sert que si la carte refuse gl_FragDepth.
         for frag, spherique in ((OCC_FRAG_SPHERE, True), (OCC_FRAG, False)):
@@ -667,6 +806,9 @@ def _draw_occluders(c, ctx, f, occ, M, QOpenGLBuffer, QOpenGLShader, QOpenGLShad
     # bleu. Un masque partiel est la seule chose qui produise cela. On ajoute donc un mélange qui, lui,
     # ne peut rien écrire quoi qu'il arrive : ZERO × source + UN × destination laisse le tampon
     # inchangé même si le masque était ignoré.
+    LAST_OCC[0] = (_tr("panneaux, profondeur de la SURFACE") if c.occ_sphere
+                   else _tr("panneaux, profondeur du CENTRE (gl_FragDepth refusé) — "
+                            "une orbitale peut traverser la moitié avant d'un atome"))
     f.glColorMask(False, False, False, False)
     f.glBlendFunc(0, 1)                                 # GL_ZERO, GL_ONE : la couleur ne bouge pas
     f.glDrawArrays(0x0004, 0, int(n * 6))               # GL_TRIANGLES

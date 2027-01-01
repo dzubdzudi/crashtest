@@ -653,7 +653,7 @@ class MdPanel(QWidget):
         bad = {n: e for n, e in probe.items() if e}
         self.lbl.setText("Prêt.")
         if bad:
-            detail = "\n".join("• %s : %s" % (n, e) for n, e in bad.items())
+            detail = "\n".join(_tr("• %s : %s") % (n, e) for n, e in bad.items())
             # Si l'échec vient du chargement des bibliothèques, Windows ne dit pas lesquelles manquent. On
             # joint donc le relevé : où se trouve la bibliothèque d'OpenMM, et quels dossiers ont été cherchés.
             extra = ""
@@ -1208,7 +1208,7 @@ class MdPanel(QWidget):
         self.result = res
         if not res.get("ok"):
             self.lbl.setText("⚠ " + mdrun.explain(res.get("error")))
-            self.logbox.appendPlainText("\nERREUR :\n" + str(res.get("error")))
+            self.logbox.appendPlainText("\n" + _tr("ERREUR :") + "\n" + tr_erreur(res.get("error")))
             # UN ÉCHEC SUR UN RÉSIDU NON PARAMÉTRÉ N'EST PAS UNE IMPASSE.
             #
             # « No template found » laissait le chercheur devant un calcul mort, sans savoir sur
@@ -1297,8 +1297,8 @@ class MdPanel(QWidget):
             for k, r in enumerate(rep.get("smd_runs", [])):
                 series.append({"x": r["distance_nm"], "y": r["force"], "color": cols[k % len(cols)],
                                "name": f"tirage {k + 1}"})
-                rows.append((f"Tirage {k + 1} : force maximale (kJ/mol/nm)", f"{r['max_force']:.0f}"))
-                rows.append((f"Tirage {k + 1} : travail total (kJ/mol)", f"{r['total_work']:.1f}"))
+                rows.append((_tr("Tirage %d : force maximale (kJ/mol/nm)") % (k + 1), f"{r['max_force']:.0f}"))
+                rows.append((_tr("Tirage %d : travail total (kJ/mol)") % (k + 1), f"{r['total_work']:.1f}"))
             self.curve.set_series(series, "distance entre centres de masse (nm)", "force (kJ/mol/nm)")
             if rep.get("jarzynski_dG") is not None:
                 rows.append(("ΔG estimé (Jarzynski, kJ/mol)", f"{rep['jarzynski_dG']:.1f}"))

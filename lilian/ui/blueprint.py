@@ -441,9 +441,16 @@ class BlueprintCanvas(QWidget):
             if y + LINE_H * zoom > r.bottom() - 2 * zoom:
                 break
             p.setPen(QColor(90, 92, 104) if txt.startswith(("☐", "☑")) else QColor(40, 42, 50))
-            if txt.startswith("filtre"):
+            # LE PRÉFIXE EST COMPARÉ DANS LA LANGUE AFFICHÉE, PAS EN FRANÇAIS.
+            #
+            # Ces deux lignes testaient « filtre » et « calcule » en dur. Tant que les briques
+            # parlaient français, cela marchait par accident. Une fois leurs intitulés traduits,
+            # la ligne anglaise commence par « filters: » ou « computes: » : aucun des deux tests
+            # ne reconnaissait plus rien et les deux couleurs disparaissaient — une faute que la
+            # traduction elle-même venait d'introduire, invisible à tout contrôle de langue.
+            if txt.startswith(_tr("filtre :").split()[0]):
                 p.setPen(QColor(150, 60, 10))
-            elif txt.startswith("calcule"):
+            elif txt.startswith(_tr("calcule :").split()[0]):
                 p.setPen(QColor(20, 90, 60))
             p.drawText(QRectF(r.left() + lpad, y, avail0, LINE_H * zoom), Qt.AlignLeft | Qt.AlignVCenter,
                        txt if fm.horizontalAdvance(txt) <= avail0 else fm.elidedText(txt, Qt.ElideRight, avail0))
@@ -491,48 +498,18 @@ class BlueprintCanvas(QWidget):
             self.update()
 
     def drag_group(self, i: int) -> List[int]:
-        """Briques qui suivent la brique `i` quand on la glisse.
+        """Briques qui suivent la brique `i` quand on la glisse : **elle seule**.
 
-        Deux critères, dans cet ordre :
+        Cette méthode emportait autrefois deux choses de plus — tout l'aval par les fils, et les
+        briques posées à droite sur la même ligne. L'intention était d'épargner le rangement d'une
+        chaîne entière. Le résultat vécu était l'inverse : on prenait une brique pour la décaler de
+        deux centimètres et la moitié du plan partait avec elle, **y compris des briques qu'aucun
+        fil ne reliait** — le critère « à droite sur la même ligne » n'a jamais demandé de lien.
 
-        1. tout ce qui est **en aval par les fils** — c'est la chaîne qu'on déplace en bloc ;
-        2. à défaut de fil, une brique strictement **à droite** ET qui **chevauche la même ligne**.
-
-        Le deuxième critère a été resserré : « tout ce qui est à droite » emportait une brique posée juste
-        au-dessus dès qu'elle débordait de quelques pixels vers la droite, ce qui donnait l'impression que
-        déplacer une brique en déplaçait une autre sans raison. Exiger un chevauchement vertical supprime le
-        cas : une brique au-dessus ou en dessous n'est jamais sur la même ligne.
+        Un déplacement doit faire ce qu'il annonce. Ce qui est relié reste relié : les fils sont
+        redessinés, pas rompus. Déplacer une chaîne entière se fait en sélectionnant ses briques.
         """
-        ids = [str(b.get("id", k)) for k, b in enumerate(self.blocks)]
-        bid = ids[i]
-        out = {i}
-        if self.links:
-            stack = [bid]
-            seen = set()
-            while stack:
-                cur = stack.pop()
-                if cur in seen:
-                    continue
-                seen.add(cur)
-                for a, b in self.links:
-                    if a == cur and b not in seen:
-                        stack.append(b)
-            for k, x in enumerate(ids):
-                if x in seen:
-                    out.add(k)
-        x0 = float(self.blocks[i]["pos"][0])
-        y0 = float(self.blocks[i]["pos"][1])
-        h0 = self._height(self.blocks[i])
-        for k, b in enumerate(self.blocks):
-            if k == i:
-                continue
-            x, y = float(b["pos"][0]), float(b["pos"][1])
-            if x <= x0 + GRID / 2:
-                continue
-            if y + self._height(b) <= y0 + GRID / 2 or y >= y0 + h0 - GRID / 2:
-                continue                                 # au-dessus ou en dessous : pas la même ligne
-            out.add(k)
-        return sorted(out)
+        return [i]
 
     def mouseMoveEvent(self, e):
         if self._wire_from is not None:
@@ -603,6 +580,21 @@ class BlueprintCanvas(QWidget):
     def keyPressEvent(self, e):
         if e.key() in (Qt.Key_Delete, Qt.Key_Backspace) and self.blocks:
             self.removed.emit(self.current)
+        elif e.key() == Qt.Key_F11:
+            # FILET POUR F11, EN PLUS DU RACCOURCI DE LA FENÊTRE.
+            #
+            # La fenêtre de criblage installe bien un QShortcut F11, et je le vois fonctionner ici.
+            # Mais l'utilisateur rapporte qu'il ne marche pas chez lui, et un raccourci de fenêtre
+            # dépend du contexte : fenêtre réellement active, absence d'un autre F11 ailleurs dans
+            # l'application ou pris par le gestionnaire de fenêtres. Le canevas est l'endroit où
+            # l'on travaille, donc celui qui a le focus quand on appuie : traiter la touche ici
+            # aussi rend le raccourci indépendant de tout cela. `basculer_canevas_seul` est posé
+            # par la fenêtre ; sans elle, la touche retombe simplement au parent.
+            bascule = getattr(self, "basculer_canevas_seul", None)
+            if callable(bascule):
+                bascule()
+            else:
+                super().keyPressEvent(e)
         elif e.key() == Qt.Key_F:
             self.fit()
         elif e.key() == Qt.Key_Plus:
