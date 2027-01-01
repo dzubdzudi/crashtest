@@ -2782,7 +2782,7 @@ MORCEAUX_JOURNAUX: Dict[str, str] = {
         "white by default: the colour of the points already says the same thing.",
     "Ce résultat ne garde ni dossier de calcul ni code de reproductibilité : il n'y a rien à "
     "rouvrir.":
-        "This result keeps neither a run folder nor a reproducibility code: there is nothing to "
+        "This result keeps neither a calculation folder nor a reproducibility code: there is nothing to "
         "reopen.",
     "Le dossier de cette campagne ne contient aucune figure à relire.\n\nSon code de "
     "reproductibilité reste disponible par le clic droit, pour la refaire.":
@@ -2790,7 +2790,7 @@ MORCEAUX_JOURNAUX: Dict[str, str] = {
         "still available from the right-click menu, to run it again.",
     "Les dossiers de calcul de cette séance restent sur le disque dans les deux cas : quitter sans "
     "enregistrer ne perd aucun calcul, seulement le projet qui les référence.":
-        "This session's run folders stay on disk either way: quitting without saving loses no "
+        "This session's calculation folders stay on disk either way: quitting without saving loses no "
         "calculation, only the project that references them.",
     "Renommer le résultat": "Rename the result",
     "Rouvrir le résultat": "Reopen the result",
@@ -3336,7 +3336,22 @@ from lilian.traduction_litteraux import LITTERAUX  # noqa: E402
 # Noms chimiques, explications savantes et messages de moteur : hors de `lilian/ui`, mais affichés.
 from lilian.traduction_noms import NOMS  # noqa: E402
 
+# DEUX TABLES ÉTAIENT DANS LE MAUVAIS DICTIONNAIRE.
+#
+# `MORCEAUX_PANNEAUX` et `MORCEAUX_JOURNAUX` étaient bien chargées — mais dans `MORCEAUX`, le
+# dictionnaire des FRAGMENTS, celui qu'interroge `tr_riche` pour remplacer des morceaux de
+# phrase. Or les points d'affichage concernés appellent `tr_texte`, qui fait une correspondance
+# EXACTE sur les tables de `TOUS`. La traduction existait donc, à la bonne place pour un
+# traducteur et à la mauvaise pour celui qu'on employait.
+#
+# C'est ce qui a fait resurgir « CAT ajouté au dessin. » trois fois de suite : l'entrée était
+# là, parfaitement juste, et introuvable par le traducteur qui la demandait. On cherche la
+# chaîne, on la trouve au dictionnaire, on conclut que le bogue est ailleurs, et on recommence
+# la fois suivante. Ces tables sont maintenant dans les DEUX : exacte et fragmentaire.
+#
+# Un test (`tests/test_lot94.py`) vérifie désormais que chaque table de chaque fichier
+# `traduction*.py` est joignable par AU MOINS un des deux traducteurs.
 TOUS = [DESSIN_2D, QUANTIQUE, DOCKING, DYNAMIQUE, CRIBLAGE, DIVERS, FICHIERS,
         REGLAGES_FIGURES, QTAIMMM, DERNIERS, PEINTS, JOURNAUX, LOT57,
-        CRIBLAGE_DONNEES, CRIBLAGE_AIDES,
+        CRIBLAGE_DONNEES, CRIBLAGE_AIDES, MORCEAUX_PANNEAUX, MORCEAUX_JOURNAUX,
         RAPPORT, LOT59, REPRO, MOTEURS, MD, QTAIM, LITTERAUX, NOMS]

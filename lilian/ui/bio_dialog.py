@@ -18,6 +18,15 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, 
 
 from lilian.chem import library as LIB
 
+def tr_erreur(e) -> str:
+    """Traduit le texte d'une exception levée par la bibliothèque.
+
+    Les messages de `lilian.chem.library` sont écrits en français (« Lettre(s) impossible(s) en
+    %s : %s ») : affichés bruts, ils traversaient l'interface anglaise sans être traduits.
+    """
+    return _tr(str(e))
+
+
 def _tr(s: str) -> str:
     """Traduit une chaîne de FORMAT avant que `%` ne la remplisse : le texte
     rempli est différent à chaque appel et ne peut pas figurer au dictionnaire."""
@@ -80,9 +89,9 @@ class _Peptide(QWidget):
             smi, name = self.build()
             n = len(LIB.parse_sequence(self.seq.toPlainText(), self.three.isChecked()))
             self.preview.setText(_tr("<b>%s</b> — %d résidu(s)<br><code>%s</code>")
-                                 % (name, n, smi if len(smi) < 420 else smi[:420] + "…"))
+                                 % (_tr(name), n, smi if len(smi) < 420 else smi[:420] + "…"))
         except ValueError as e:
-            self.preview.setText("<span style='color:#FF8A80'>%s</span>" % e)
+            self.preview.setText("<span style='color:#FF8A80'>%s</span>" % tr_erreur(e))
 
     def build(self) -> Tuple[str, str]:
         return LIB.peptide_smiles(self.seq.toPlainText(), self.three.isChecked(),
@@ -131,9 +140,9 @@ class _Fatty(QWidget):
     def _update(self):
         try:
             smi, name = self.build()
-            self.preview.setText("<b>%s</b><br><code>%s</code>" % (name, smi))
+            self.preview.setText("<b>%s</b><br><code>%s</code>" % (_tr(name), smi))
         except ValueError as e:
-            self.preview.setText("<span style='color:#FF8A80'>%s</span>" % e)
+            self.preview.setText("<span style='color:#FF8A80'>%s</span>" % tr_erreur(e))
 
     def build(self) -> Tuple[str, str]:
         return LIB.fatty_acid_smiles(self.nc.value(), self.nd.value(), self.om.currentData(),
@@ -168,9 +177,9 @@ class _Nucleic(QWidget):
         try:
             smi, name = self.build()
             self.preview.setText("<b>%s</b><br><code>%s</code>"
-                                 % (name, smi if len(smi) < 420 else smi[:420] + "…"))
+                                 % (_tr(name), smi if len(smi) < 420 else smi[:420] + "…"))
         except ValueError as e:
-            self.preview.setText("<span style='color:#FF8A80'>%s</span>" % e)
+            self.preview.setText("<span style='color:#FF8A80'>%s</span>" % tr_erreur(e))
 
     def build(self) -> Tuple[str, str]:
         return LIB.nucleic_smiles(self.seq.toPlainText(), self.dna.isChecked())
@@ -185,17 +194,17 @@ class _Sugar(QWidget):
         g.addWidget(QLabel(_tr("Squelette :")), 0, 0)
         self.base = QComboBox()
         for name in LIB.SUGAR_BASES:
-            self.base.addItem(name, name)
+            self.base.addItem(_tr(name), name)
         g.addWidget(self.base, 0, 1)
-        g.addWidget(QLabel("Position 2 :"), 1, 0)
+        g.addWidget(QLabel(_tr("Position 2 :")), 1, 0)
         self.c2 = QComboBox()
         for label, key in LIB.SUGAR_C2.items():
-            self.c2.addItem(label, key)
+            self.c2.addItem(_tr(label), key)
         g.addWidget(self.c2, 1, 1)
-        g.addWidget(QLabel("Position 6 :"), 2, 0)
+        g.addWidget(QLabel(_tr("Position 6 :")), 2, 0)
         self.c6 = QComboBox()
         for label, key in LIB.SUGAR_C6.items():
-            self.c6.addItem(label, key)
+            self.c6.addItem(_tr(label), key)
         g.addWidget(self.c6, 2, 1)
         self.preview = QLabel("")
         self.preview.setWordWrap(True)
@@ -209,9 +218,9 @@ class _Sugar(QWidget):
     def _update(self):
         try:
             smi, name = self.build()
-            self.preview.setText("<b>%s</b><br><code>%s</code>" % (name, smi))
+            self.preview.setText("<b>%s</b><br><code>%s</code>" % (_tr(name), smi))
         except ValueError as e:
-            self.preview.setText("<span style='color:#FF8A80'>%s</span>" % e)
+            self.preview.setText("<span style='color:#FF8A80'>%s</span>" % tr_erreur(e))
 
     def build(self) -> Tuple[str, str]:
         return LIB.sugar_smiles(self.base.currentData(), self.c6.currentData(), self.c2.currentData())
@@ -246,18 +255,27 @@ class BioDialog(QDialog):
         self.tree.currentItemChanged.connect(lambda *_a: self._show_builder())
         bold = QFont()
         bold.setBold(True)
+        # TOUT L'ARBRE PASSE PAR LE TRADUCTEUR : catégories, sous-catégories, noms ET notes.
+        #
+        # Il n'en traversait aucun. Les traductions existaient pourtant — « Acide muramique »,
+        # « paroi bactérienne » et des dizaines d'autres sont au dictionnaire depuis longtemps —
+        # mais personne ne les demandait : le catalogue posait les chaînes de la bibliothèque
+        # telles quelles dans les éléments de l'arbre. C'est la même faute que « CAT ajouté au
+        # dessin », sous une autre forme : une traduction écrite n'est pas une traduction
+        # affichée, et seule l'interface construite dans la langue cible le montre.
         for cat, subs in LIB.TREE.items():
-            top = QTreeWidgetItem([cat, ""])
+            top = QTreeWidgetItem([_tr(cat), ""])
             top.setFont(0, bold)
             top.setData(0, ROLE, ("cat", cat))
             n = 0
             for sub, frags in subs.items():
                 if not frags:
                     continue
-                node = QTreeWidgetItem([sub, "%d" % len(frags)])
+                node = QTreeWidgetItem([_tr(sub), "%d" % len(frags)])
                 node.setData(0, ROLE, ("sub", cat))
                 for f in frags:
-                    it = QTreeWidgetItem([f.name + (("   — " + f.note) if f.note else ""), f.code])
+                    etiquette = _tr(f.name) + (("   — " + _tr(f.note)) if f.note else "")
+                    it = QTreeWidgetItem([etiquette, f.code])
                     it.setData(0, ROLE, ("frag", f))
                     it.setToolTip(0, f.smiles)
                     node.addChild(it)
@@ -270,7 +288,7 @@ class BioDialog(QDialog):
         self.builders = {}
         self.boxes = {}
         for key, cls in BUILDER_CLASSES.items():
-            box = QGroupBox(BUILDER_TITLES[key])
+            box = QGroupBox(_tr(BUILDER_TITLES[key]))
             lay = QVBoxLayout(box)
             w = cls()
             lay.addWidget(w)

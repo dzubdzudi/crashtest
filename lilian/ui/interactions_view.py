@@ -95,7 +95,14 @@ class DiagramWidget(QWidget):
         super().__init__()
         self.res = res
         self.hidden_kinds = set()
+        #: Décalage imposé à la main pour chaque résidu, en pixels, par rapport à la place que le
+        #: placement automatique lui donne. Il est gardé par NOM et non par indice : masquer un
+        #: type d'interaction change la liste des résidus dessinés, et un décalage rangé par
+        #: indice se retrouverait alors sur le voisin.
+        self._decalages: Dict[str, QPointF] = {}
+        self._tire = None
         self.setMinimumHeight(420)
+        self.setMouseTracking(True)
 
     def set_result(self, res: Dict):
         self.res = res
@@ -177,6 +184,67 @@ class DiagramWidget(QWidget):
         digits = "".join(ch for ch in name if ch.isdigit())
         return int(digits) - 1 if digits else None
 
+    # -------------------------------------------------- déplacement des pastilles
+    def _pastille_sous(self, q):
+        """Le nom du résidu dont la pastille contient `q`, ou None."""
+        for nom, c in (getattr(self, "_last_pos", None) or {}).items():
+            if (q.x() - c.x()) ** 2 + (q.y() - c.y()) ** 2 <= CHIP_R * CHIP_R:
+                return nom
+        return None
+
+    def mousePressEvent(self, e):
+        """Prend la pastille sous le curseur. Les traits la suivent d'eux-mêmes.
+
+        C'est tout l'intérêt : ils sont tracés de la pastille vers l'atome du ligand avec lequel
+        le résidu interagit, à chaque repeinture. Déplacer la pastille déplace donc l'origine du
+        trait sans rien casser — on écarte un résidu d'une zone encombrée et l'on VOIT toujours
+        ce à quoi il se lie.
+        """
+        nom = self._pastille_sous(e.position() if hasattr(e, "position") else e.pos())
+        if nom is not None:
+            q = e.position() if hasattr(e, "position") else e.pos()
+            d = self._decalages.get(nom, QPointF(0.0, 0.0))
+            self._tire = (nom, q.x() - d.x(), q.y() - d.y())
+            self.setCursor(Qt.ClosedHandCursor)
+            e.accept()
+            return
+        super().mousePressEvent(e)
+
+    def mouseMoveEvent(self, e):
+        q = e.position() if hasattr(e, "position") else e.pos()
+        if self._tire is not None:
+            nom, ax, ay = self._tire
+            self._decalages[nom] = QPointF(q.x() - ax, q.y() - ay)
+            self.update()
+            e.accept()
+            return
+        self.setCursor(Qt.OpenHandCursor if self._pastille_sous(q) else Qt.ArrowCursor)
+        super().mouseMoveEvent(e)
+
+    def mouseReleaseEvent(self, e):
+        if self._tire is not None:
+            self._tire = None
+            self.setCursor(Qt.ArrowCursor)
+            e.accept()
+            return
+        super().mouseReleaseEvent(e)
+
+    def mouseDoubleClickEvent(self, e):
+        """Double-clic : le résidu sous le curseur retrouve sa place, ou tous si l'on clique à côté."""
+        q = e.position() if hasattr(e, "position") else e.pos()
+        nom = self._pastille_sous(q)
+        if nom is not None:
+            self._decalages.pop(nom, None)
+        else:
+            self._decalages.clear()
+        self.update()
+        e.accept()
+
+    def remettre_en_place(self):
+        """Annule tous les déplacements manuels."""
+        self._decalages.clear()
+        self.update()
+
     # -------------------------------------------------- dessin
     def event(self, e):
         """Infobulle sur une pastille : c'est là que vit le détail retiré du dessin."""
@@ -195,7 +263,7 @@ class DiagramWidget(QWidget):
                                         (" (%s)" % grp) if grp else "", it.distance))
                     d = (self.res.get("residue_dist") or {}).get(name)
                     head = "<b>%s</b>" % name + ("" if d is None else _tr(" — à %.2f Å du ligand") % d)
-                    body = "<br>".join(lines) if lines else "aucune interaction retenue (résidu de bordure)"
+                    body = "<br>".join(lines) if lines else _tr("aucune interaction retenue (résidu de bordure)")
                     QToolTip.showText(e.globalPos(), head + "<br>" + body, self)
                     return True
             QToolTip.hideText()
@@ -421,6 +489,16 @@ class DiagramWidget(QWidget):
         if pale:
             every_kind.append("vdw")
         pos = self._place(allr, w, h, cx, cy, scale, pts, self._legend_rect(every_kind, w, h))
+        # LE DÉCALAGE IMPOSÉ À LA MAIN S'AJOUTE AU PLACEMENT AUTOMATIQUE, il ne le remplace pas.
+        #
+        # Ainsi un résidu qu'on n'a pas touché continue de suivre le placement — qui dépend de la
+        # taille de la fenêtre et de la légende —, tandis qu'un résidu déplacé garde l'écart qu'on
+        # lui a donné même si la fenêtre change de taille. Mémoriser une position ABSOLUE ferait
+        # l'inverse : au premier redimensionnement, les résidus déplacés resteraient cloués sur
+        # place pendant que les autres s'écartent, et le dessin se déchirerait en deux.
+        for nom, d in self._decalages.items():
+            if nom in pos:
+                pos[nom] = QPointF(pos[nom].x() + d.x(), pos[nom].y() + d.y())
         self._last_pos = dict(pos)        # relu par les tests : les places ne doivent pas bouger
         f = QFont(self.font().family())
         f.setPixelSize(11)
@@ -642,6 +720,11 @@ class InteractionsView(QWidget):
         # reçoit maintenant le triple, et la poignée entre les deux reste réglable à la souris.
         self.panes = panes.split_vertical(v, [self.diagram, self.table], stretch=(3, 1), minimums=(180, 0))
         row2 = Enrouler()
+        b_place = QPushButton(_tr("Remettre les résidus en place"))
+        b_place.setToolTip(_tr("Annule les déplacements faits à la main. On peut aussi "
+                               "double-cliquer un résidu pour lui seul, ou le fond pour tous."))
+        b_place.clicked.connect(lambda: self.diagram.remettre_en_place())
+        row2.addWidget(b_place)
         b1 = QPushButton(_tr("Enregistrer le diagramme (PNG 600 dpi)"))
         b1.clicked.connect(self._save)
         b2 = QPushButton(_tr("Copier le tableau"))

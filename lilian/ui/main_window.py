@@ -76,6 +76,7 @@ class MainWindow(QMainWindow):
         bg = QColor(self.s.value("bg3d", default_bg))
         self.mol = Molecule()
         self.mol.listeners.append(self.mark_dirty)     # toute modification du dessin rend le projet « non enregistré »
+        self.mol.listeners.append(self._prevenir_le_chat)
         self.view3d, self.view2d = View3D(bg, self.mol), View2D(self.mol)
         self.split = QSplitter(Qt.Horizontal)
         self.split.addWidget(self.view3d)
@@ -388,6 +389,7 @@ class MainWindow(QMainWindow):
         # MUSIQUE D'AMBIANCE, à l'arrêt par défaut. Un logiciel qui se met à jouer tout seul au
         # premier lancement, dans un bureau ou une bibliothèque, ne fait pas une bonne surprise.
         a_mus = sm.addAction(_tr("Musique d'ambiance…"), self._reglage_musique)
+        sm.addAction(_tr("Le chat…"), self._reglage_chat)
         a_mus.setToolTip(_tr("Un fond sonore, à l'arrêt par défaut : l'ouverture de la sonate au "
                              "clair de lune, que Lilian synthétise lui-même à partir des notes."))
         from lilian.ui import reperes as _rep
@@ -440,6 +442,34 @@ class MainWindow(QMainWindow):
         if getattr(self, "_ambiance", None) is None:
             self._ambiance = Ambiance(self)
         FenetreMusique(self._ambiance, self).exec()
+
+    def _prevenir_le_chat(self, _genre="topo"):
+        """Dit au chat qu'il se passe quelque chose, et OÙ.
+
+        C'est le fil qui relie l'animal au logiciel : sans lui, il n'est qu'un décor qui bouge.
+        On lui donne le centre de la vue 2D à l'écran, c'est-à-dire l'endroit où la molécule
+        vient de changer ; il lève la tête dans cette direction.
+
+        La fonction est branchée sur les écouteurs de la molécule, donc appelée à CHAQUE trait
+        de crayon. Elle doit rester sans effet quand le chat est éteint, et ne jamais lever :
+        un écouteur de molécule qui lève interromprait le dessin lui-même.
+        """
+        try:
+            from lilian.ui import chat_fenetre as cf
+            if not cf.actif():
+                return
+            vue = getattr(self, "view2d", None)
+            if vue is None or not vue.isVisible():
+                return
+            c = vue.mapToGlobal(vue.rect().center())
+            cf.fenetre().signaler(float(c.x()), float(c.y()))
+        except Exception:
+            pass
+
+    def _reglage_chat(self):
+        """Ouvre le réglage du chat. Il est éteint par défaut, comme la musique."""
+        from lilian.ui.chat_fenetre import FenetreReglageChat
+        FenetreReglageChat(self).exec()
 
     def _diagnostic_rendu(self):
         """Ouvre le diagnostic du rendu des surfaces, qui vit dans la vue 3D."""
