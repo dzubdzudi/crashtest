@@ -84,6 +84,20 @@ def devant() -> bool:
     return _bool(CLE_DEVANT, True)
 
 
+def cote_pour(chaton: bool) -> int:
+    """Le côté de la fenêtre d'un chat, en pixels. Un chaton en fait la MOITIÉ.
+
+    POURQUOI LA TAILLE ET NON LES PROPORTIONS
+    -----------------------------------------
+    Le chaton se distinguait jusqu'ici par ses seules proportions : grosse tête, corps tassé,
+    pattes courtes — dessiné dans une fenêtre de la même taille que l'adulte. À côté d'un
+    adulte, on voyait donc deux chats de même stature dont l'un avait un gros crâne, ce qui se
+    lit comme une race, pas comme un âge. Un chaton est d'abord PETIT ; les proportions ne font
+    que confirmer. Les deux ensemble, et l'âge se lit d'un coup d'œil.
+    """
+    return max(24, int(taille() * (0.5 if chaton else 1.0)))
+
+
 def taille() -> int:
     """Côté du sprite, en pixels."""
     try:
@@ -121,7 +135,7 @@ class FenetreChat(QWidget):
         self.anim = CS.Anim(t=0.0, graine=self._rng.randrange(1000))
         self.cerveau = Cerveau(mode=mode(), _rng=self._rng)
         self.pose = "assis"
-        self._cote = taille()
+        self._cote = cote_pour(self.chaton)
         self._porte = False
         self._appui = None                # instant du dernier appui, pour le miaulement à 10 s
         self._derniere_souris = None      # dernière position du curseur SUR le corps
@@ -166,7 +180,7 @@ class FenetreChat(QWidget):
             self.hide()
         self._poser_les_drapeaux()
         self.cerveau.mode = mode()       # relu ici, sinon changer de mode ne fait rien
-        self._cote = taille()
+        self._cote = cote_pour(self.chaton)
         self.resize(self._cote, self._cote)
         if actif():
             self.montrer()
@@ -280,9 +294,11 @@ class FenetreChat(QWidget):
         self.anim.t += dt
         self._boutons_age -= dt
         if self._porte:
-            self._suivre_le_curseur()
-            self._peut_etre_miauler()
-        else:
+            self._verifier_la_prise()
+            if self._porte:
+                self._suivre_le_curseur()
+                self._peut_etre_miauler()
+        if not self._porte:
             monde = self._monde()
             self.cerveau.avancer(dt, monde)
             self.pose = self.cerveau.pose()
@@ -303,11 +319,15 @@ class FenetreChat(QWidget):
         if self._miaule_jusqu_a and monotonic() < self._miaule_jusqu_a:
             self.pose = "miaule"
             return
+        # IL NE MIAULE PLUS PARCE QU'ON LE TIENT.
+        #
+        # Le chat tenu depuis plus de dix secondes miaulait et prenait la pose correspondante.
+        # À l'usage, le geste le plus courant est de l'attraper pour le DÉPLACER quelque part,
+        # et le déplacement prend facilement dix secondes : le miaulement se déclenchait donc
+        # presque à chaque fois, sans rien dire de ce que faisait l'utilisateur. Un signal qui
+        # se répète à chaque geste ordinaire cesse d'être un signal. Il reste le miaulement du
+        # relâchement, qui, lui, marque un vrai changement.
         self.pose = "porte"
-        if self._appui is not None and monotonic() - self._appui > 10.0:
-            self._miaule_jusqu_a = monotonic() + 1.5
-            self._appui = monotonic() + 6.0      # il se tait un moment avant de recommencer
-            self.miauler()
 
     def miauler(self):
         """Fait entendre le miaulement. Sans son, « il miaule » n'est qu'un dessin de gueule."""
@@ -350,19 +370,37 @@ class FenetreChat(QWidget):
         self.move(QPoint(int(q.x() - ax), int(q.y() - ay)))
 
     def prendre(self):
-        """Soulève le chat par la nuque."""
+        """Soulève le chat par la nuque.
+
+        LA SOURIS EST CAPTURÉE, et c'est ce qui rend le relâchement fiable.
+        Sans capture, les événements vont à la fenêtre qui se trouve sous le curseur. Or la
+        fenêtre du chat se REPLACE sous le curseur à chaque image : au moment du second clic,
+        elle vient de bouger, et le clic part parfois à la fenêtre d'en dessous — d'où
+        « relâcher les chats est galère et souvent ça marche pas ». Avec `grabMouse`, tous les
+        événements de souris viennent ici tant que le chat est tenu, quoi qu'il y ait dessous.
+        """
         from time import monotonic
         self._porte = True
         self._appui = monotonic()
         self.cerveau.prendre()
         self.pose = "porte"
         self._suivre_le_curseur()
+        try:
+            self.grabMouse()
+        except Exception:
+            pass                 # la capture est un confort : sans elle on retombe sur l'ancien
         self.update()
 
     def poser(self):
         """Le repose. S'il est en l'air, il tombe ; au sol, il se rassoit."""
+        if not self._porte:
+            return               # reposer un chat qu'on ne tient pas n'a pas de sens
         self._porte = False
         self._appui = None
+        try:
+            self.releaseMouse()
+        except Exception:
+            pass
         monde = self._monde()
         self.cerveau.x, self.cerveau.y = float(self.x()), float(self.y())
         self.cerveau.poser(monde)
@@ -386,6 +424,8 @@ class FenetreChat(QWidget):
         suffit — un simple passage en ligne droite ne doit pas déclencher de ronronnement.
         """
         q = e.position() if hasattr(e, "position") else e.pos()
+        if self._porte:
+            self._a_glisse = True        # un cliquer-glisser : le lâcher reposera le chat
         if self._derniere_souris is not None and not self._porte:
             self.cerveau.frotter(q.x() - self._derniere_souris[0],
                                  q.y() - self._derniere_souris[1],
@@ -412,17 +452,54 @@ class FenetreChat(QWidget):
             else:
                 self.prendre()
                 self._pris_a = __import__("time").monotonic()
+                self._a_glisse = False
             e.accept()
             return
         super().mousePressEvent(e)
 
     def mouseReleaseEvent(self, e):
-        if (e.button() == Qt.LeftButton and self._porte
-                and __import__("time").monotonic() - getattr(self, "_pris_a", 0.0) > 0.45):
-            self.poser()
-            e.accept()
-            return
+        """Lâcher le bouton repose le chat, SAUF juste après l'avoir pris.
+
+        Les deux gestes doivent marcher, parce que les deux sont naturels : cliquer pour
+        prendre puis cliquer pour reposer, et cliquer-glisser-lâcher. Le délai distingue les
+        deux — en deçà d'un quart de seconde sans avoir bougé, c'est le premier clic d'un
+        cliquer-pour-prendre, et le chat reste en main.
+        """
+        from time import monotonic
+        if e.button() == Qt.LeftButton and self._porte:
+            assez_long = monotonic() - getattr(self, "_pris_a", 0.0) > 0.25
+            if assez_long or getattr(self, "_a_glisse", False):
+                self.poser()
+                e.accept()
+                return
         super().mouseReleaseEvent(e)
+
+    def _verifier_la_prise(self):
+        """Filet de sécurité, appelé à chaque image : on ne reste pas accroché pour rien.
+
+        Un événement de relâchement peut se perdre — fenêtre qui disparaît, capture volée par
+        le système, clic parti pendant un gel de l'interface. Le chat restait alors collé au
+        curseur sans moyen de s'en défaire, ce qui est le pire des deux défauts possibles. On
+        regarde donc l'état RÉEL des boutons : si l'on croit tenir le chat depuis plus d'une
+        demi-seconde alors qu'aucun bouton n'est enfoncé et que le curseur s'est éloigné de la
+        nuque, c'est qu'on ne le tient plus.
+        """
+        if not self._porte:
+            return
+        from time import monotonic
+        if monotonic() - getattr(self, "_pris_a", 0.0) < 0.5:
+            return
+        try:
+            from PySide6.QtWidgets import QApplication
+            if QApplication.mouseButtons() != Qt.NoButton:
+                return
+            ax, ay = CS.ancrage("porte", self._cote)
+            q = QCursor.pos()
+            loin = abs(q.x() - (self.x() + ax)) + abs(q.y() - (self.y() + ay))
+            if loin > max(40, self._cote * 0.75):
+                self.poser()
+        except Exception:
+            pass
 
     # ------------------------------------------------------------------ dessin
     def paintEvent(self, _e):
@@ -529,10 +606,11 @@ class FenetreReglageChat(QDialog):
         rang0 = QHBoxLayout()
         rang0.addWidget(QLabel(_tr("Nombre de chats :")))
         self.nombre = QSpinBox()
-        self.nombre.setRange(0, 8)
+        self.nombre.setRange(0, 20)
         self.nombre.setValue(nombre())
-        self.nombre.setToolTip(_tr("Zéro par défaut. Chaque chat est indépendant : sa robe, son "
-                                   "âge et ce qu'il fait lui appartiennent."))
+        self.nombre.setToolTip(_tr("Zéro par défaut, vingt au plus. Chaque chat est "
+                                   "indépendant : sa robe, son âge et ce qu'il fait lui "
+                                   "appartiennent."))
         rang0.addWidget(self.nombre)
         rang0.addStretch(1)
         lay.addLayout(rang0)
@@ -544,7 +622,7 @@ class FenetreReglageChat(QDialog):
         rang = QHBoxLayout()
         rang.addWidget(QLabel(_tr("Taille :")))
         self.taille = QSpinBox()
-        self.taille.setRange(40, 200)
+        self.taille.setRange(40, 1000)
         self.taille.setSuffix(" px")
         self.taille.setValue(taille())
         rang.addWidget(self.taille)
@@ -575,10 +653,30 @@ class FenetreReglageChat(QDialog):
         b = QPushButton(_tr("Fermer"))
         b.clicked.connect(self.accept)
         lay.addWidget(b, 0, Qt.AlignRight)
+        # LE NOMBRE ET LA TAILLE PASSENT PAR UN DÉLAI, LES CASES À COCHER NON.
+        #
+        # LE DÉFAUT : « le bouton pour augmenter le nombre bug, il passe de 1 à 8 tout seul ».
+        # Ce n'est pas le compteur qui s'emballe, c'est l'application qui est lente. Chaque cran
+        # créait aussitôt une fenêtre sans cadre, translucide et toujours au-dessus ; pendant
+        # que le fil d'interface était occupé à cela, l'AUTO-RÉPÉTITION de Qt continuait
+        # d'empiler des clics sur la flèche, et tous étaient traités au retour. Un appui d'une
+        # demi-seconde valait donc sept crans.
+        #
+        # Le remède n'est pas de créer les fenêtres plus vite — sept fenêtres coûteront toujours
+        # cher — mais de ne pas les créer à chaque cran. On attend que le compteur se soit
+        # arrêté de bouger, et l'on applique une seule fois la valeur finale.
+        self._attente = QTimer(self)
+        self._attente.setSingleShot(True)
+        self._attente.setInterval(220)
+        self._attente.timeout.connect(self._appliquer)
         self.chk_devant.toggled.connect(self._appliquer)
-        self.nombre.valueChanged.connect(self._appliquer)
-        self.taille.valueChanged.connect(self._appliquer)
+        self.nombre.valueChanged.connect(self._plus_tard)
+        self.taille.valueChanged.connect(self._plus_tard)
         self._appliquer()
+
+    def _plus_tard(self, *_a):
+        """Remet l'application à plus tard, et repousse l'échéance à chaque nouveau cran."""
+        self._attente.start()
 
     def _changer_les_chats(self):
         """Le SEUL endroit qui change l'apparence des chats."""
@@ -594,11 +692,16 @@ class FenetreReglageChat(QDialog):
             for f in vivants))
 
     def _appliquer(self, *_a):
+        self._attente.stop()
         poser_nombre(self.nombre.value())
         poser_actif(self.nombre.value() > 0)
         poser_devant(self.chk_devant.isChecked())
         poser_mode(self.mode.currentData())
-        fenetre().cerveau.mode = mode()
+        # `fenetre()` CRÉE UN CHAT quand il n'y en a aucun : l'appeler ici pour poser le mode
+        # ressuscitait un chat juste après qu'on eut demandé zéro. On pose le mode sur les chats
+        # QUI EXISTENT, ce qui ne ramène personne.
+        for f in chats():
+            f.cerveau.mode = mode()
         _reglages().setValue(CLE_TAILLE, int(self.taille.value()))
         appliquer(self.parent())
         vivants = chats()

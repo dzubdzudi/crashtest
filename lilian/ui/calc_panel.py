@@ -1843,6 +1843,11 @@ class CalcPanel(QWidget):
         rowp = QHBoxLayout()
         rowp.addWidget(self.b_pick); rowp.addWidget(self.b_cancel_pick); rowp.addWidget(self.b_csv)
         self.scan_plot = ScanWidget(); self.scan_plot.picked.connect(self._scan_pick)
+        # UN PLAFOND, PAS SEULEMENT UN PLANCHER. Sans maximum, le graphe prend toute la hauteur
+        # que l'étirement lui accorde et repousse tout ce qui le suit. Quatre cent quatre-vingts
+        # pixels suffisent largement à lire une courbe d'énergie d'une dizaine d'images, et ce
+        # qui reste profite à la surface d'énergie et aux boutons.
+        self.scan_plot.setMaximumHeight(480)
         self.scan_slider = QSlider(Qt.Horizontal); self.scan_slider.valueChanged.connect(self._scan_pick)
         hb = QHBoxLayout()
         self.b_play = BoutonEtroit("▶ Animer"); self.b_play.clicked.connect(self._scan_play)
@@ -2010,7 +2015,7 @@ class CalcPanel(QWidget):
         pv.addLayout(rowx)
         self.pes_box.setVisible(False)
         l.addWidget(self.pes_box, 2)
-        l.addWidget(self.scan_slider); l.addLayout(hb)
+        # LES COMMANDES D'ANIMATION NE DÉFILENT PAS. Voir l'assemblage juste en dessous.
         # ---- L'onglet Scan DÉFILE.
         #
         # Sans cela, sa hauteur minimale est la somme de tout ce qu'il contient, et Qt prend la place
@@ -2022,9 +2027,37 @@ class CalcPanel(QWidget):
         scan_scroll.setFrameShape(QFrame.NoFrame)
         scan_scroll.setWidget(w)
         scan_scroll.setMinimumHeight(0)
-        self._scan_w = scan_scroll          # repère de l'onglet Scan : son INDEX change, pas le widget
-        self._scan_scroll = scan_scroll
-        self.tabs.addTab(scan_scroll, _tr("Scan"))
+        self._scan_scroll = scan_scroll     # la partie qui DÉFILE, pour y remonter après coup
+        # ---- LES COMMANDES D'ANIMATION SONT ÉPINGLÉES SOUS LA ZONE DÉFILANTE.
+        #
+        # LE DÉFAUT : « le graphe est trop grand, je vois pas le bouton animer, et je peux pas
+        # scroll ». Le curseur d'images et les boutons d'animation étaient À L'INTÉRIEUR de la
+        # zone qui défile, tout en bas, après le graphe du scan et après la surface d'énergie.
+        # Or ces deux-là s'étirent — le graphe avec un facteur 1, la surface avec un facteur 2 —
+        # et ils occupent donc toute la hauteur disponible. Les commandes se retrouvaient
+        # repoussées sous le bord, atteignables en théorie par le défilement, et introuvables en
+        # pratique puisque rien n'indique qu'il y a quelque chose plus bas.
+        #
+        # Ce sont des commandes de TRANSPORT : on s'en sert en REGARDANT le graphe et la
+        # molécule bouger. Les mettre dans la zone défilante obligeait à choisir entre voir le
+        # résultat et pouvoir l'animer. Elles sortent donc du défilement et restent collées en
+        # bas, exactement comme le bouton « Lancer » du calcul ordinaire, pour la même raison.
+        page_scan = QWidget()
+        ps = QVBoxLayout(page_scan)
+        ps.setContentsMargins(0, 0, 0, 0)
+        ps.setSpacing(3)
+        ps.addWidget(scan_scroll, 1)
+        ps.addWidget(self.scan_slider)
+        ps.addLayout(hb)
+        # LE REPÈRE DÉSIGNE LE WIDGET POSÉ DANS L'ONGLET, et c'est maintenant le conteneur.
+        #
+        # `SCAN_TAB` se calcule par `indexOf(self._scan_w)` précisément pour ne pas dépendre
+        # d'un index écrit à la main. Le laisser pointer sur la zone défilante, qui n'est plus
+        # le widget de l'onglet mais son contenu, aurait rendu −1 : tout ce qui veut aller au
+        # scan — l'ouverture, la désignation des atomes, le lancement, la fin du calcul — serait
+        # parti nulle part. Le remède à un index en dur ne vaut que si le repère suit.
+        self._scan_w = page_scan
+        self.tabs.addTab(page_scan, _tr("Scan"))
         # Les fichiers du calcul, en dernier : on y va quand on veut vérifier ou emporter, pas
         # quand on regarde le résultat.
         from lilian.ui.fichiers import PanneauFichiers
@@ -3315,6 +3348,21 @@ class CalcPanel(QWidget):
         tomber ce que l'application était en train de faire par ailleurs. On ne fait donc rien d'un
         panneau en train de disparaître.
         """
+        # LA ZONE DE LANCEMENT DU CALCUL ORDINAIRE DISPARAÎT SUR L'ONGLET SCAN.
+        #
+        # Les deux coexistaient : en haut « ▶ Lancer » et « ■ Arrêter », qui lancent le calcul
+        # quantique ORDINAIRE sur la molécule entière, et en bas « ▶ Lancer le scan relaxé ».
+        # Deux boutons verts nommés « Lancer » dans la même fenêtre, dont un seul fait ce qu'on
+        # est venu faire, et l'autre part pour un calcul long et sans rapport. C'est une faute
+        # d'interface, pas une préférence : le bouton qui ne s'applique pas à la page affichée
+        # ne doit pas y être. On masque, on ne désactive pas — un bouton grisé laisse croire
+        # qu'il existe une condition à remplir pour s'en servir, alors qu'il n'a ici aucun sens.
+        try:
+            sur_le_scan = (index == self.SCAN_TAB)
+            if getattr(self, "launch", None) is not None:
+                self.launch.setVisible(not sur_le_scan)
+        except RuntimeError:
+            return
         try:
             if index < 0 or index != self.SCAN_TAB:
                 return

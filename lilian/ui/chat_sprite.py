@@ -156,7 +156,7 @@ TRAIT = QColor(58, 42, 34)
 #: queue dans `_QUEUES` et ses marques dans `_RAYURES`, faute de quoi elle sera dessinée sans.
 POSES = ("assis", "debout", "marche", "course", "saut", "chasse", "affut",
          "dort", "boule", "etire", "toilette", "regarde", "miaule",
-         "grimpe", "accroche", "tombe", "atterrit", "caresse", "porte",
+         "tombe", "atterrit", "caresse", "porte",
          "freine", "baille", "patte", "rate", "attrape", "joie", "surprise",
          "agace", "reveil")
 STYLES = ("A", "B", "C")
@@ -234,7 +234,13 @@ def _ligne(p, pts, coul, ep):
 _QUEUES = {
     "assis": [(66, 84), (88, 82), (86, 54), (74, 58)],
     "caresse": [(66, 84), (90, 80), (84, 52), (74, 58)],
-    "chasse": [(82, 66), (98, 58), (96, 34), (86, 40)],
+    # Rentré de quatre unités : le trajet atteignait 98 sur une géométrie de référence qui va
+    # de 0 à 100, ce qui ne laissait rien pour l'ÉPAISSEUR du trait. Une queue touffue — le
+    # manul, le maine coon — est tracée plus large que les autres et sortait de la case,
+    # d'autant plus que le balancement la déporte encore. Un trajet doit laisser la place de sa
+    # propre épaisseur ; c'est la troisième fois que ce genre d'oubli se paie, après la
+    # dilatation depuis l'origine et la queue de grimpe.
+    "chasse": [(80, 66), (94, 58), (92, 34), (83, 40)],
     "dort": [(80, 74), (98, 66), (92, 88), (58, 84)],
     "marche": [(82, 58), (98, 50), (94, 30), (84, 36)],
     "porte": [(58, 62), (74, 70), (80, 86), (66, 90)],
@@ -244,8 +250,6 @@ _QUEUES = {
     "toilette": [(66, 84), (88, 84), (90, 58), (78, 62)],
     "boule": [(72, 76), (82, 64), (60, 54), (42, 60)],
     "regarde": [(66, 84), (88, 80), (86, 50), (74, 56)],
-    "grimpe": [(58, 78), (74, 84), (82, 68), (72, 64)],
-    "accroche": [(26, 48), (12, 40), (10, 22), (20, 26)],
     "tombe": [(50, 74), (52, 86), (46, 96), (38, 92)],
     "atterrit": [(76, 76), (92, 72), (92, 54), (82, 58)],
     "miaule": [(66, 84), (88, 80), (86, 50), (74, 56)],
@@ -301,7 +305,11 @@ def _anneaux_de_queue(p, rb, pose, degres=0.0):
     p.setPen(QPen(rb.marques, 2.4, Qt.SolidLine, Qt.RoundCap))
     p.setBrush(Qt.NoBrush)
     for f in fractions:
-        r = _point_sur_la_queue(pose, f)
+        # `degres` ÉTAIT OUBLIÉ ICI, et passé plus bas pour le bout noir. Les anneaux se
+        # plaçaient donc sur la queue au repos pendant que le bout suivait la queue balancée :
+        # dès que le chat bougeait, les traits se détachaient de la queue et s'alignaient en
+        # travers, ce qui donnait le « peigne » visible quand on le tient par la nuque.
+        r = _point_sur_la_queue(pose, f, degres)
         if r is None:
             continue
         x, y, nx, ny = r
@@ -338,8 +346,6 @@ _RAYURES = {
     "boule": [((40, 66), (44, 78)), ((52, 62), (54, 78)), ((64, 64), (64, 78))],
     "regarde": [((42, 54), (58, 54)), ((40, 64), (60, 64)), ((42, 74), (58, 74))],
     "miaule": [((42, 56), (58, 56)), ((40, 66), (60, 66)), ((42, 76), (58, 76))],
-    "grimpe": [((42, 46), (58, 46)), ((41, 56), (59, 56)), ((42, 66), (58, 66))],
-    "accroche": [((40, 44), (40, 56)), ((50, 43), (50, 56)), ((60, 44), (60, 56))],
     "tombe": [((44, 54), (44, 66)), ((52, 53), (52, 67)), ((60, 54), (60, 66))],
     "atterrit": [((40, 72), (40, 80)), ((50, 71), (50, 81)), ((60, 72), (60, 80))],
     "affut": [((42, 74), (44, 82)), ((54, 70), (56, 80)), ((66, 66), (68, 76))],
@@ -395,7 +401,7 @@ def _marques_du_corps(p, rb, pose):
     p.setBrush(Qt.NoBrush)
 
 
-def _oreille(p, rb, cx, cy, r, s, couche, plume, frem=0.0):
+def _oreille(p, rb, cx, cy, r, s, couche, plume, frem=0.0, demi_largeur=None):
     """Une oreille. Sa FORME dépend de la race, et c'est ce qui se voit en premier.
 
     `normales` : le triangle du chat domestique. `grandes` : plus hautes et plus écartées
@@ -409,26 +415,70 @@ def _oreille(p, rb, cx, cy, r, s, couche, plume, frem=0.0):
         p.rotate(frem * s)
         p.translate(-(cx + s * r * 0.55), -(cy - r * 0.35))
     if rb.oreilles == "basses":
-        # Posée sur le FLANC du crâne, presque à hauteur des yeux, et arrondie.
-        ox = cx + s * (r * 0.92)
-        oy = cy - r * 0.10
+        # Posée sur le BORD du crâne, à hauteur des yeux, et bien arrondie. L'abscisse part de
+        # la demi-largeur réelle du crâne : sur une face large, 0,92 fois le RAYON tombait en
+        # plein dans le visage, et l'oreille disparaissait sous lui.
+        # PLUS HAUT QUE LE MILIEU DU CRÂNE, ET PEU DE ROSE.
+        #
+        # Premier placement : à hauteur des yeux et largement remplies d'oreille interne. Le
+        # résultat se lisait comme deux JOUES ROSES et non comme des oreilles — la couleur
+        # attirait l'œil au mauvais endroit, et la hauteur ne disait rien. Une oreille, même
+        # basse, se tient au-dessus de la ligne des yeux ; et le rose n'en occupe qu'un tiers.
+        # L'ENVERGURE TOTALE RESTE CELLE D'AVANT, ET C'EST UNE CONTRAINTE RÉELLE.
+        #
+        # La marge du sprite (`MARGE`) a été mesurée sur l'ancienne silhouette : l'oreille
+        # partait alors à 0,92 rayon et mesurait 0,30, soit 1,22 rayon en tout. Mon premier
+        # placement corrigé atteignait 1,31, et la pose de traque du manul débordait d'un pixel
+        # par la droite — ce qu'un test de cadre a relevé aussitôt. Élargir une silhouette sans
+        # reprendre la marge revient à rogner le dessin par son propre bord, défaut déjà
+        # rencontré et corrigé une fois. On reste donc sous 1,22.
+        dl = demi_largeur if demi_largeur else r
+        ox = cx + s * (dl * 0.74)
+        oy = cy - r * 0.34
         p.setPen(plume)
         p.setBrush(rb.corps)
-        p.drawPath(_e(ox, oy, r * 0.30, r * 0.26))
+        p.drawPath(_e(ox, oy, r * 0.36, r * 0.32))
         p.setPen(Qt.NoPen)
         p.setBrush(rb.oreille_interne)
-        p.drawPath(_e(ox + s * 0.6, oy + 0.4, r * 0.17, r * 0.14))
+        p.drawPath(_e(ox + s * 1.6, oy + 1.2, r * 0.15, r * 0.13))
         if frem:
             p.restore()
         return
-    haut = {"normales": 24.0, "grandes": 29.0, "touffues": 26.0}[rb.oreilles]
+    # LES OREILLES RACCOURCIES D'UN QUART.
+    #
+    # « les chats ont des oreilles aussi trop longues, ça fait lapin ». C'est la LONGUEUR qui
+    # compte, pas la hauteur du sommet : l'oreille part de la base, à neuf unités au-dessus du
+    # centre du crâne, et monte jusqu'à `haut`. Sa longueur vaut donc `haut − 9`, et c'est
+    # cette différence qu'il faut réduire d'un quart — diviser `haut` lui-même aurait enfoncé
+    # l'oreille dans le crâne au lieu de la raccourcir.
+    #   normales : 24 → 9 + 0,75 × 15 = 20,25
+    #   grandes  : 29 → 9 + 0,75 × 20 = 24,00
+    #   touffues : 26 → 9 + 0,75 × 17 = 21,75
+    haut = {"normales": 20.25, "grandes": 24.0, "touffues": 21.75}[rb.oreilles]
     ecart = {"normales": 13.0, "grandes": 15.0, "touffues": 14.0}[rb.oreilles]
     base = QPointF(cx + s * 9, cy - 9)
     pointe = QPointF(cx + s * (ecart - 5 * couche), cy - haut + (haut * 0.5) * couche)
     bord = QPointF(cx + s * 2, cy - 14)
+    # LE BOUT EST ARRONDI, ET NON EN POINTE.
+    #
+    # Trois segments droits font un triangle, et un triangle fait une oreille de renard ou de
+    # diable, pas de chat — « ils ont en général tous des oreilles trop pointues ». Une oreille
+    # de chat a un sommet NET mais légèrement émoussé, et des bords très légèrement convexes.
+    # On remplace donc le sommet par une courte courbe passant par la pointe, ce qui émousse
+    # sans raccourcir : la silhouette reste celle d'une oreille dressée.
+    vx, vy = pointe.x() - base.x(), pointe.y() - base.y()
+    lv = max(1e-6, (vx * vx + vy * vy) ** 0.5)
+    vx, vy = vx / lv, vy / lv
+    wx, wy = pointe.x() - bord.x(), pointe.y() - bord.y()
+    lw = max(1e-6, (wx * wx + wy * wy) ** 0.5)
+    wx, wy = wx / lw, wy / lw
+    emousse = lv * 0.18
+    a1 = QPointF(pointe.x() - vx * emousse, pointe.y() - vy * emousse)
+    a2 = QPointF(pointe.x() - wx * emousse, pointe.y() - wy * emousse)
     o = QPainterPath()
     o.moveTo(base)
-    o.lineTo(pointe)
+    o.lineTo(a1)
+    o.quadTo(pointe, a2)
     o.lineTo(bord)
     o.closeSubpath()
     p.setPen(plume)
@@ -568,16 +618,34 @@ def _tete(p, rb, cx, cy, r=15.0, contour=None, endormi=False, bouche=None,
         r *= 1.34                       # la grosse tête, seul signe fiable du jeune âge
     cx += float(regard[0]) * r * 0.22
     cy += float(regard[1]) * r * 0.22
-    rx = r * (1.0 + 0.26 * rb.joues)
-    ry = r * (0.92 - 0.10 * rb.joues)
+    # DE 1,26 × 0,82 À 1,16 × 0,89, soit un rapport qui tombe de 1,54 à 1,30. La face du manul
+    # est large, elle n'est pas écrasée : au premier réglage l'utilisateur l'a trouvée
+    # « beaucoup trop aplatie », et il avait raison — une tête une fois et demie plus large que
+    # haute ne se lit plus comme un crâne de chat.
+    rx = r * (1.0 + 0.16 * rb.joues)
+    ry = r * (0.92 - 0.03 * rb.joues)
     frem = anim.oreille() if anim is not None else 0.0
-    for s in (-1, 1):
-        # Une SEULE oreille frémit à la fois — celle du côté droit ici. Les deux ensemble
-        # donnent un chat qui secoue la tête ; une seule donne un chat qui écoute.
-        _oreille(p, rb, cx, cy, r, s, oreilles, plume, frem if s > 0 else 0.0)
+    # L'ORDRE DE DESSIN DÉPEND DE LA FORME DE L'OREILLE, et c'est ce qui manquait.
+    #
+    # Les oreilles dressées se dessinent AVANT le crâne : elles dépassent largement et doivent
+    # passer derrière. Les oreilles BASSES du manul, elles, sont posées sur le flanc du crâne —
+    # et le crâne du manul est justement le plus LARGE de tous. Dessinées avant, elles étaient
+    # intégralement recouvertes : le manul n'avait pas d'oreilles du tout, ce que l'utilisateur
+    # a vu avant moi. Elles passent donc après, et leur abscisse se calcule sur `rx`, la
+    # demi-largeur RÉELLE du crâne, et non sur `r`.
+    basses = (rb.oreilles == "basses")
+    if not basses:
+        for s in (-1, 1):
+            # Une SEULE oreille frémit à la fois — celle du côté droit ici. Les deux ensemble
+            # donnent un chat qui secoue la tête ; une seule donne un chat qui écoute.
+            _oreille(p, rb, cx, cy, r, s, oreilles, plume, frem if s > 0 else 0.0)
     p.setPen(plume)
     p.setBrush(rb.corps)
     p.drawPath(_e(cx, cy, rx, ry))
+    if basses:
+        for s in (-1, 1):
+            _oreille(p, rb, cx, cy, r, s, oreilles, plume, frem if s > 0 else 0.0,
+                     demi_largeur=rx)
     if rb.joues > 0.5:                      # la collerette du manul : deux touffes sur les côtés
         p.setPen(Qt.NoPen)
         p.setBrush(rb.ventre)
@@ -873,13 +941,14 @@ def _corps(p, rb, pose, contour=None, anim=None, regard=(0.0, 0.0)):
         # garde une fente ouverte, et c'est la différence entre « il dort » et « il aime ça ».
         _tete(p, rb, 50 + frot, 42 - abs(frot) * 0.25, 15, contour, anim=anim,
               yeux="mi-clos", bouche="content", regard=regard)
-        # LE RONRONNEMENT, en trois arcs qui s'éloignent de la gorge. On ne peut pas dessiner un
-        # son : on dessine sa propagation, comme pour une antenne. Les arcs sont tracés à des
-        # rayons croissants et leur épaisseur décroît, ce qui donne le sens de la sortie.
-        p.setBrush(Qt.NoBrush)
-        for k, rr in enumerate((7.0, 11.0, 15.0)):
-            p.setPen(QPen(TRAIT, 1.5 - 0.35 * k, Qt.SolidLine, Qt.RoundCap))
-            p.drawArc(QRectF(26 + frot - rr, 50 - rr, 2 * rr, 2 * rr), 140 * 16, 80 * 16)
+        # PAS D'ONDES SONORES.
+        #
+        # Il y en avait : trois arcs partant de la gorge, censés figurer le ronronnement. L'idée
+        # était de rendre audible ce qu'on ne peut pas entendre. L'utilisateur les a fait
+        # retirer, et il a raison sur le fond : ce sprite est un petit animal dessiné, pas une
+        # bande dessinée, et des symboles de son posés à côté de lui cassent ce registre. Le
+        # plaisir se lit déjà aux yeux mi-clos et à la tête qui pousse contre la main — des
+        # signes que le chat DONNE, là où une onde est une annotation du dessinateur.
         # petits cœurs
         p.setPen(Qt.NoPen)
         p.setBrush(rb.oreille_interne)
@@ -1014,53 +1083,6 @@ def _corps(p, rb, pose, contour=None, anim=None, regard=(0.0, 0.0)):
         p.setBrush(Qt.NoBrush)
         _ligne(p, _queue_balancee(_QUEUES["course"], _sway), q_coul, 7 * q_ep)
         _tete(p, rb, 24, 52, 14, contour, anim=anim, oreilles=0.35, regard=regard)
-
-    elif pose == "grimpe":
-        # À LA VERTICALE, CONTRE UN BORD. Le corps est debout, les pattes avant AU-DESSUS de la
-        # tête — c'est ainsi qu'un chat s'accroche : il plante ses griffes plus haut que lui et
-        # se tire. Des pattes le long du corps donneraient un chat dressé, pas un grimpeur.
-        p.setBrush(Qt.NoBrush)
-        for y0, y1, dx in ((34, 18, -4), (40, 22, 4)):
-            if contour is not None:
-                _ligne(p, [(50 + dx, y0), (50 + dx * 1.6, (y0 + y1) / 2), (50 + dx * 2, y1)], contour, 6.8)
-            _ligne(p, [(50 + dx, y0), (50 + dx * 1.6, (y0 + y1) / 2), (50 + dx * 2, y1)], rb.corps, 4.4)
-        p.setPen(plume)
-        p.setBrush(rb.corps)
-        corps = QPainterPath()
-        corps.moveTo(38, 36)
-        corps.cubicTo(32, 58, 36, 80, 50, 80)
-        corps.cubicTo(64, 80, 68, 58, 62, 36)
-        corps.closeSubpath()
-        p.drawPath(corps)
-        for x, d in ((42, -3), (58, 3)):
-            if contour is not None:
-                _ligne(p, [(x, 66), (x + d, 78), (x + d * 1.5, 88)], contour, 6.8)
-            _ligne(p, [(x, 66), (x + d, 78), (x + d * 1.5, 88)], rb.corps, 4.4)
-        p.setBrush(Qt.NoBrush)
-        _ligne(p, _queue_balancee(_QUEUES["grimpe"], _sway), q_coul, 7 * q_ep)
-        _tete(p, rb, 50, 30, 14, contour, anim=anim, regard=(regard[0], -0.6))
-
-    elif pose == "accroche":
-        # ACCROCHÉ LA TÊTE EN BAS. Les quatre pattes montent vers le plafond, le corps pend, la
-        # tête est EN BAS — donc les oreilles pointent vers le bas de l'image et les yeux sont
-        # sous le museau. C'est le dessin entier qui est retourné, pas seulement la tête : un
-        # corps à l'endroit sous des pattes levées se lit comme un chat qui s'étire.
-        p.save()
-        p.translate(REFERENCE / 2.0, REFERENCE / 2.0)
-        p.rotate(180.0)
-        p.translate(-REFERENCE / 2.0, -REFERENCE / 2.0)
-        p.setBrush(Qt.NoBrush)
-        for x in (36, 46, 56, 66):
-            if contour is not None:
-                _ligne(p, [(x, 56), (x, 72), (x - 2, 84)], contour, 6.4)
-            _ligne(p, [(x, 56), (x, 72), (x - 2, 84)], rb.corps, 4.2)
-        p.setPen(plume)
-        p.setBrush(rb.corps)
-        p.drawPath(_e(50, 50, 24, 13))
-        p.setBrush(Qt.NoBrush)
-        _ligne(p, _queue_balancee([(26, 48), (12, 40), (10, 22), (20, 26)], _sway), q_coul, 7 * q_ep)
-        _tete(p, rb, 76, 42, 14, contour, anim=anim, oreilles=0.2)
-        p.restore()
 
     elif pose == "tombe":
         # LA CHUTE. Pattes écartées, queue droite, oreilles rabattues. Un chat qui tombe n'est
@@ -1474,7 +1496,19 @@ def dessiner(p: QPainter, rb: Robe, style: str = "C", pose: str = "assis",
     # La valeur 0,88 est mesurée sur les 462 combinaisons à 80 px, style B compris — son cerne
     # est un trait de plume, qui déborde de la moitié de son épaisseur. Un test garde le
     # résultat : une robe future qui déborde le dira.
-    MARGE = 0.88
+    # LA MARGE TIENT COMPTE DE L'ÉPAISSEUR DE LA QUEUE.
+    #
+    # 0,88 a été mesuré sur une queue ORDINAIRE. Une queue touffue — le manul, le maine coon,
+    # le ragdoll — est tracée avec un trait sensiblement plus large, et ce surcroît déborde
+    # d'un côté du trajet : sur un balayage complet de vingt-deux robes, vingt-huit poses et
+    # huit instants de balancement, vingt-sept images sortaient de leur case, TOUTES à queue
+    # touffue. Rentrer les trajets un par un ne traite que les cas qu'on a vus, et la prochaine
+    # pose ajoutée rouvrirait le défaut ; c'est la marge qui doit connaître l'épaisseur.
+    # Le corps TRAPU entre dans le calcul pour la même raison : il est élargi de onze pour cent
+    # juste en dessous, et le chaton l'élargit encore. Le balayage complet — vingt-deux mille
+    # images, toutes robes, poses, styles, instants et âges — ne laissait plus qu'un seul
+    # débordement, celui du chaton british, dont les deux élargissements se composaient.
+    MARGE = 0.88 - 0.035 * rb.queue_touffue - 0.030 * rb.trapu
     sx = 1.0 + 0.11 * rb.trapu
     sy = 1.0 - 0.06 * rb.trapu
     if chaton:
@@ -1523,7 +1557,7 @@ def dessiner(p: QPainter, rb: Robe, style: str = "C", pose: str = "assis",
     # fonctionne aussi bien sur un fond sombre, où elle ne se voit simplement pas. On l'omet
     # pour les poses qui ne touchent pas le sol — un chat accroché au plafond ou en pleine chute
     # n'a pas d'ombre à ses pieds.
-    if pose not in ("accroche", "tombe", "porte", "saut", "grimpe"):
+    if pose not in ("tombe", "porte", "saut"):
         p.setPen(Qt.NoPen)
         p.setBrush(QColor(0, 0, 0, 26))
         p.drawPath(_e(50, 88, 26, 5.0))

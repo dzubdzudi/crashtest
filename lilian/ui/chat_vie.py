@@ -171,7 +171,16 @@ class Cerveau:
     _saut_d: float = 0.5
     _saut_t: float = 0.0
     _rng: random.Random = field(default_factory=random.Random)
-    _depuis_grimpe: float = 0.0
+
+    def __post_init__(self):
+        # LE TEMPÉRAMENT EST TIRÉ ICI, ET IL DOIT L'ÊTRE.
+        #
+        # `vivacite` vaut zéro par défaut, et la vitesse la MULTIPLIE : sans ce tirage, tout
+        # chat resterait cloué sur place. Un champ dont la valeur par défaut est inutilisable
+        # doit être rempli à la construction, sans quoi il ne rend service qu'à ceux qui
+        # pensent à le poser — ce qui revient à ne pas l'avoir.
+        if not self.vivacite:
+            self.vivacite = self._rng.uniform(0.72, 1.34)
     _dernier: str = ""
     #: Un bond lancé hors chasse : il ne vise personne et ne peut donc ni réussir ni rater.
     _saut_sans_proie: bool = False
@@ -180,6 +189,15 @@ class Cerveau:
     #: Distance au curseur relevée à la dernière image de chasse. Sert à choisir entre traquer
     #: et foncer : `pose()` ne peut pas voir le monde, donc la valeur est retenue ici.
     _ecart_au_curseur: float = 0.0
+    #: Le TEMPÉRAMENT de ce chat-ci : un facteur sur sa vitesse, tiré une fois pour toutes.
+    #:
+    #: Deux chats côte à côte qui traversent l'écran exactement à la même allure se dénoncent
+    #: comme deux exemplaires du même automate. Un facteur par individu suffit à les séparer,
+    #: et il est tiré à la NAISSANCE plutôt qu'à chaque trajet : un chat vif reste vif, ce qui
+    #: lui donne un caractère au lieu d'une humeur changeante.
+    vivacite: float = 0.0
+    #: Le facteur retiré à chaque trajet, lui, varie : même un chat vif flâne parfois.
+    _allure: float = 1.0
 
     # ------------------------------------------------------------------ extérieur
     def phase_du_saut(self) -> float:
@@ -263,8 +281,7 @@ class Cerveau:
                 self._changer("agace", self._duree("agace"))
             return
         self._caresse_cumul = 0.0
-        if self.agitation >= CARESSE_SEUIL and self.etat not in ("caresse", "tombe", "grimpe",
-                                                                 "accroche", "agace"):
+        if self.agitation >= CARESSE_SEUIL and self.etat not in ("caresse", "tombe", "agace"):
             self.agitation = 0.0
             self._changer("caresse", self._duree("caresse"))
 
@@ -309,10 +326,6 @@ class Cerveau:
             return
         if self.etat == "tombe":
             self._chuter(dt, monde)
-        elif self.etat == "grimpe":
-            self._monter(dt, monde)
-        elif self.etat == "accroche":
-            self._traverser_le_plafond(dt, monde)
         elif self.etat in ("marche", "course"):
             self._aller(dt, monde)
         elif self.etat == "saut":
@@ -328,7 +341,7 @@ class Cerveau:
             self._bondir(dt, monde)
             self._borner(monde)
             return
-        if self.reste <= 0.0 and self.etat not in ("tombe", "grimpe", "accroche"):
+        if self.reste <= 0.0 and self.etat != "tombe":
             self._decider(monde)
         self._borner(monde)
 
@@ -367,21 +380,16 @@ class Cerveau:
         if self.chasse:
             self._etape_chasse_suivante(abs(monde.curseur[0] - self.x), monde)
             return
-        # Grimper : rare, et jamais deux fois coup sur coup. Le compteur garantit un long
-        # moment au sol entre deux escalades, sans quoi le chat passerait sa vie au plafond.
-        self._depuis_grimpe += self.reste if self.reste > 0 else 0.0
-        # LA GRIMPE VAUT POUR LES DEUX MODES. Elle était réservée au mode « bas », où elle est
-        # la seule façon de quitter le sol ; mais c'est justement en mode libre qu'un chat
-        # accroché au plafond a le plus de sens, puisqu'il y va déjà de son propre chef.
-        # DE 45 SECONDES ET 18 % À 26 SECONDES ET 30 %. L'utilisateur a regardé le chat
-        # plusieurs minutes sans jamais le voir grimper — « la grimpe j'en ai pas vu ». Les
-        # deux verrous se multipliaient : il fallait d'abord attendre trois quarts de minute,
-        # puis gagner un tirage à moins d'une chance sur cinq, et seulement aux instants où le
-        # chat change d'activité. L'escalade devenait un événement de plusieurs minutes.
-        if self._depuis_grimpe > 26.0 and self._rng.random() < 0.30:
-            self._depuis_grimpe = 0.0
-            self._lancer_la_grimpe(monde)
-            return
+        # L'ESCALADE A ÉTÉ RETIRÉE.
+        #
+        # Elle demandait un chat qui monte le long d'un bord, traverse le plafond la tête en
+        # bas, puis se laisse tomber. Deux versions y sont passées : à la première, les pattes
+        # avant étaient recouvertes par le corps et l'on ne voyait qu'un chat debout de face ;
+        # à la seconde, redessinée, la montée se lisait mais l'ensemble restait une acrobatie
+        # qui n'allait avec rien d'autre. L'utilisateur l'a fait retirer, et c'est la bonne
+        # décision : une animation qu'il faut expliquer ne marche pas. Ce qui disparaît ici,
+        # ce sont les états « grimpe » et « accroche » ; la chute et la réception restent, car
+        # elles servent quand on relâche le chat en l'air.
         # LE RÉVEIL N'EST PAS UN INTERRUPTEUR.
         #
         # Jusqu'ici, le chat passait du sommeil à l'activité suivante d'une image à l'autre : on
@@ -404,6 +412,7 @@ class Cerveau:
             self._aller_dormir_sur_un_bouton(e, monde)
             return
         if e in ("marche", "course"):
+            self._tirer_une_allure()
             self._viser_au_hasard(monde)
             self._changer(e, 30.0)               # le trajet finit en ARRIVANT, pas au temps
         elif e == "saut":
@@ -415,7 +424,10 @@ class Cerveau:
             self._lancer_un_saut()
         else:
             self._changer(e, self._duree(e))
-        self._depuis_grimpe += 1.0
+
+    def _tirer_une_allure(self):
+        """L'humeur de CE trajet-ci. Voir `vivacite` pour la part qui ne change pas."""
+        self._allure = self._rng.uniform(0.78, 1.26)
 
     def _viser_au_hasard(self, monde: Monde):
         """Choisit où aller. En mode libre, la destination a aussi une hauteur."""
@@ -475,7 +487,14 @@ class Cerveau:
         if self.cible_x is None and self.cible_y is None:
             self._arriver()
             return
-        v = V_COURSE if self.etat == "course" else V_MARCHE
+        # LA VITESSE COMBINE LE TEMPÉRAMENT DU CHAT ET L'HUMEUR DU TRAJET.
+        #
+        # Une constante unique donnait à tous les chats, et à tous leurs déplacements, la même
+        # allure au pixel près. Le tempérament (tiré à la naissance) les distingue les uns des
+        # autres ; l'allure (tirée à chaque trajet) fait qu'un même chat ne traverse pas deux
+        # fois l'écran de la même façon. Les bornes restent serrées : au-delà, une course devient
+        # un glissement et une marche une reptation.
+        v = (V_COURSE if self.etat == "course" else V_MARCHE) * self.vivacite * self._allure
         dx = (self.cible_x - self.x) if self.cible_x is not None else 0.0
         dy = (self.cible_y - self.y) if self.cible_y is not None else 0.0
         dist = math.hypot(dx, dy)
@@ -602,7 +621,14 @@ class Cerveau:
     def _lancer_un_saut(self):
         self._etape_chasse = "saut"
         self.etat = "saut"
-        self._saut_h, self._saut_d = self._rng.choice(self.SAUTS)
+        # LA HAUTEUR DU BOND EST TIRÉE DANS UN INTERVALLE, et non choisie dans une liste de
+        # trois valeurs. Trois hauteurs se reconnaissent à l'œil au bout d'une minute ; un
+        # continuum, non. La durée suit la hauteur — un bond plus haut dure plus longtemps,
+        # faute de quoi le chat monte à la verticale comme un bouchon.
+        h, d = self._rng.choice(self.SAUTS)
+        f = self._rng.uniform(0.62, 1.45) * (0.85 + 0.30 * self.vivacite)
+        self._saut_h = h * f
+        self._saut_d = d * (0.80 + 0.26 * f)
         self._saut_t = 0.0
         self.reste = self._saut_d
 
@@ -667,31 +693,9 @@ class Cerveau:
             self._etape_chasse = "rate"
             self._changer("rate", self._duree("rate"))
 
-    # ------------------------------------------------------------------ la grimpe
-    def _lancer_la_grimpe(self, monde: Monde):
-        """Prépare la séquence complète : bord, montée, plafond, lâcher, chute, atterrissage."""
-        bord = monde.gauche if self._rng.random() < 0.5 else monde.droite
-        self.cible_x = bord
-        # On rejoint le SOL avant de monter, même en mode libre : une escalade qui commence à
-        # mi-hauteur ne se lit pas comme une escalade.
-        self.cible_y = monde.sol if self.mode == "libre" else None
-        self.apres_le_trajet = ""
-        self.tourner_vers(bord - self.x)
-        self.sequence = ["grimpe", "accroche", "tombe", "atterrit"]
-        self._changer("marche", 30.0)
-
     def _etape_suivante(self, monde: Monde):
         etape = self.sequence.pop(0)
-        if etape == "grimpe":
-            self._changer("grimpe", 30.0)
-        elif etape == "accroche":
-            self.y = monde.plafond
-            # Il traverse vers l'AUTRE bord : partir du bord gauche pour y revenir ne montrerait
-            # rien. La distance parcourue fait tout l'intérêt du moment.
-            self.cible_x = monde.droite if self.x <= (monde.gauche + monde.droite) / 2 else monde.gauche
-            self.tourner_vers(self.cible_x - self.x)
-            self._changer("accroche", 60.0)
-        elif etape == "tombe":
+        if etape == "tombe":
             self.vy = 0.0
             self._changer("tombe", 30.0)
         else:
@@ -702,27 +706,6 @@ class Cerveau:
             # « réveil → étirement → bâillement → assis » s'écrit en une ligne, et c'est ce qui
             # permet d'enchaîner les réactions au lieu de sauter d'une pose à l'autre.
             self._changer(etape, self._duree(etape))
-
-    def _monter(self, dt: float, monde: Monde):
-        self.y -= V_GRIMPE * dt
-        if self.y <= monde.plafond:
-            self.y = monde.plafond
-            self.reste = 0.0
-            self._etape_suivante(monde)
-
-    def _traverser_le_plafond(self, dt: float, monde: Monde):
-        if self.cible_x is None:
-            self.reste = 0.0
-            self._etape_suivante(monde)
-            return
-        d = self.cible_x - self.x
-        if abs(d) <= V_PLAFOND * dt:
-            self.x = self.cible_x
-            self.cible_x = None
-            self._etape_suivante(monde)
-            return
-        self.x += math.copysign(V_PLAFOND * dt, d)
-        self.tourner_vers(d)
 
     def _chuter(self, dt: float, monde: Monde):
         self.vy = min(V_CHUTE_MAX, self.vy + PESANTEUR * dt)
@@ -744,7 +727,7 @@ class Cerveau:
         """
         self.x = max(monde.gauche, min(monde.droite, self.x))
         self.y = max(monde.plafond, min(monde.sol, self.y))
-        if self.mode == "bas" and self.etat not in ("grimpe", "accroche", "tombe", "saut"):
+        if self.mode == "bas" and self.etat not in ("tombe", "saut"):
             self.y = monde.sol
 
     # ------------------------------------------------------------------ rendu
@@ -760,9 +743,8 @@ class Cerveau:
         if (self.chasse and self.etat == "course" and self._etape_chasse == "course"
                 and abs(self._ecart_au_curseur) > 170.0):
             return "chasse"
-        if self.etat in ("marche", "course") and self.cible_y is not None:
-            dy = abs(self.cible_y - self.y)
-            dx = abs((self.cible_x - self.x) if self.cible_x is not None else 0.0)
-            if dy > dx * 1.3:
-                return "grimpe"
+        # La pose « grimpe » était choisie ici quand un trajet montait plus qu'il n'avançait.
+        # Elle a été retirée avec l'escalade ; en mode libre, un déplacement vertical se dessine
+        # maintenant comme une marche ordinaire, ce qui suffit — le chat se déplace, il ne fait
+        # pas d'acrobatie.
         return self.etat

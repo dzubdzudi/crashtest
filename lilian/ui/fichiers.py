@@ -25,6 +25,8 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QFileDialog, QHBoxLayout, QHeaderView, QLabel, QMessageBox,
                                QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
+from lilian.ui.enrouler import Enrouler
+
 def tr_erreur(e) -> str:
     """Traduit le texte d'une exception avant de le montrer (voir traduction.py)."""
     from lilian.traduction import tr_erreur as _f
@@ -322,7 +324,10 @@ class PanneauFichiers(QWidget):
         self.table.itemDoubleClicked.connect(lambda *_: self._enregistrer_un())
         lay.addWidget(self.table, 1)
 
-        r = QHBoxLayout()
+        # Rangée ENROULÉE : trois boutons aux intitulés explicites font 431 pixels, qu'une
+        # rangée ordinaire exigerait comme largeur minimale du panneau entier. Ils passent à la
+        # ligne quand la place manque, ce qui laisse l'utilisateur rétrécir la fenêtre.
+        r = Enrouler(ecart=6)
         self.b_un = QPushButton("Enregistrer le fichier choisi…")
         self.b_un.clicked.connect(self._enregistrer_un)
         r.addWidget(self.b_un)
@@ -333,7 +338,6 @@ class PanneauFichiers(QWidget):
         self.b_dossier = QPushButton("Ouvrir le dossier")
         self.b_dossier.clicked.connect(self._ouvrir_dossier)
         r.addWidget(self.b_dossier)
-        r.addStretch(1)
         lay.addLayout(r)
 
     # ------------------------------------------------------------------ données

@@ -172,7 +172,18 @@ def _liste_des_morceaux(langue: str) -> str:
         from lilian.traduction import tr_texte
         titre = tr_texte(m.titre) if langue == "en" else m.titre
         quoi = tr_texte(m.quoi) if langue == "en" else m.quoi
-        lignes.append("<li><b>%s</b> — %s, %d. %s</li>" % (titre, m.compositeur, m.annee, quoi))
+        # L'INTERPRÈTE EST CITÉ À PART DU COMPOSITEUR, quand le morceau est livré joué plutôt
+        # que calculé. Ce sont deux travaux distincts : Mozart a écrit le Lacrimosa en 1791,
+        # d'autres l'ont joué en 1956. Ne nommer que le compositeur ferait disparaître des
+        # musiciens derrière un fichier, ce qui est exactement ce que la règle de citation de ce
+        # logiciel interdit.
+        joue = ""
+        if getattr(m, "enregistrement", "") and getattr(m, "interpretes", ""):
+            interpretes = (tr_texte(m.interpretes) if langue == "en" else m.interpretes)
+            joue = " <i>%s</i> %s." % (
+                _d("Recording played as is:", "Enregistrement joué tel quel :"), interpretes)
+        lignes.append("<li><b>%s</b> — %s, %d. %s%s</li>"
+                      % (titre, m.compositeur, m.annee, quoi, joue))
     return "<ul>" + "".join(lignes) + "</ul>"
 
 
@@ -237,12 +248,27 @@ def credits_html(versions=None) -> str:
         "<code>THIRD-PARTY-LICENSES.md</code> du dépôt, et dans "
         "<code>engines/THIRD_PARTY_LICENSES.txt</code> à côté des moteurs.</p>"
         "<h3>Musique d'ambiance</h3>"
-        "<p>Le fond sonore facultatif est un ensemble de pièces courtes, toutes dans le "
-        "<b>domaine public</b>. Ce que vous entendez n'est <b>pas un enregistrement</b> : une "
-        "interprétation porte des droits propres, ceux de l'interprète et du producteur, que "
-        "Lilian ne pourrait pas redistribuer en restant libre. Lilian synthétise donc chaque "
-        "pièce à partir des notes, sur votre machine. <b>Aucun fichier sonore n'est livré dans "
-        "ce paquet</b>, et un contrôle le vérifie.</p>"
+        # CE PARAGRAPHE A DÛ ÊTRE RÉÉCRIT, ET C'EST LE POINT IMPORTANT.
+        #
+        # Il affirmait : « ce que vous entendez n'est pas un enregistrement » et « aucun
+        # fichier sonore n'est livré dans ce paquet ». C'était vrai, et deux morceaux livrés
+        # joués l'ont rendu FAUX. Une page de crédits qui se trompe est pire qu'une page de
+        # crédits absente : on s'y fie pour savoir ce qu'on redistribue. Un test vérifiait
+        # justement la cohérence entre ce texte et ce que le catalogue contient, et c'est lui
+        # qui a relevé la contradiction.
+        "<p>Le fond sonore est facultatif, et ses œuvres sont toutes dans le <b>domaine "
+        "public</b>. Une œuvre libre ne rend pas pour autant libre une INTERPRÉTATION : jouer "
+        "une partition est un travail à part, et l'enregistrement qui en résulte porte des "
+        "droits propres, ceux des musiciens et du producteur, qui durent des décennies après "
+        "la mort du compositeur.</p>"
+        "<p>Deux pièces sont livrées sous forme d'<b>enregistrements</b>, dont les droits sont "
+        "éteints ; les interprètes sont nommés ci-dessous, et le détail de leur statut figure "
+        "dans <code>assets/musique/CREDITS.md</code>. Toutes les autres sont <b>synthétisées "
+        "par Lilian à partir des notes</b>, sur votre machine. Les deux enregistrements ont "
+        "eux aussi leur version calculée, qui sert de secours si votre système ne sait pas "
+        "décoder l'Ogg.</p>"
+        "<p>Vous pouvez remplacer tout cela par vos propres fichiers : <i>Réglages → Musique → "
+        "Choisir un fichier</i> accepte n'importe quel format audio ou vidéo.</p>"
         + _liste_des_morceaux("fr"))
 
 
