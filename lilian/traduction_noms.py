@@ -580,4 +580,14 @@ NOMS: Dict[str, str] = {
     "restent affichées.":
         "Wedge and hash bonds become ordinary lines IN THE DRAWING. The 3D geometry is left "
         "alone: the R/S and E/Z labels, which are read from it, stay as they are.",
+    ' (%d)': ' (%d)',
+    'Aucune liaison orientée dans ce dessin.': 'No directed bond in this drawing.',
+    "valeur tirée d'environnements très proches : estimation sûre": 'value taken from very close environments: reliable estimate',
+    "valeur tirée d'environnements voisins : estimation indicative": 'value taken from neighbouring environments: indicative estimate',
+    'aucun environnement comparable : valeur par défaut de la famille': 'no comparable environment: default value for the family',
+    'Aucun chat.': 'No cat.',
+    'Nombre de chats :': 'Number of cats:',
+    "Zéro par défaut. Chaque chat est indépendant : sa robe, son âge et ce qu'il fait lui appartiennent.": 'Zero by default. Each cat is independent: its coat, its age and what it does are its own.',
+    '%s (style %s)%s': '%s (style %s)%s',
+    ', chaton': ', kitten',
 }

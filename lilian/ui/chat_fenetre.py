@@ -26,7 +26,7 @@ dix secondes de maintien, et le mode chasse sur la touche X.
 from __future__ import annotations
 
 import random
-from typing import Optional
+from typing import List, Optional
 
 from PySide6.QtCore import QPoint, QSettings, Qt, QTimer
 from PySide6.QtGui import QCursor, QPainter
@@ -49,6 +49,7 @@ CLE_ACTIF = "chat_actif"
 CLE_DEVANT = "chat_devant"
 CLE_TAILLE = "chat_taille"
 CLE_MODE = "chat_mode"
+CLE_NOMBRE = "chat_nombre"
 
 #: Cadence de rafraîchissement. Trente images par seconde suffisent largement pour un
 #: balancement de queue, et coûtent assez peu pour ne pas se voir dans l'usage du processeur
@@ -68,7 +69,13 @@ def _bool(cle: str, defaut: bool) -> bool:
 
 
 def actif() -> bool:
-    """Le chat est-il demandé ? ÉTEINT par défaut, comme la musique."""
+    """Y a-t-il des chats ? ÉTEINT par défaut, comme la musique.
+
+    Le réglage historique `chat_actif` reste lu pour ne pas perdre le choix de ceux qui l'avaient
+    déjà activé, mais c'est le NOMBRE qui décide : zéro chat, c'est éteint.
+    """
+    if _reglages().value(CLE_NOMBRE, None) is not None:
+        return nombre() > 0
     return _bool(CLE_ACTIF, False)
 
 
@@ -110,6 +117,7 @@ class FenetreChat(QWidget):
         super().__init__(None)           # SANS PARENT : une fenêtre enfant ne passe pas devant
         self._rng = rng or random.Random()
         self.robe, self.style = CS.au_hasard(self._rng)
+        self.chaton = self._rng.random() < 0.3
         self.anim = CS.Anim(t=0.0, graine=self._rng.randrange(1000))
         self.cerveau = Cerveau(mode=mode(), _rng=self._rng)
         self.pose = "assis"
@@ -117,9 +125,17 @@ class FenetreChat(QWidget):
         self._porte = False
         self._appui = None                # instant du dernier appui, pour le miaulement à 10 s
         self._derniere_souris = None      # dernière position du curseur SUR le corps
+        self._miaule_jusqu_a = 0.0
+        self._miaou = None
         self._hote = None                 # la fenêtre principale, pour y trouver des boutons
         self._boutons = []
         self._boutons_age = 0.0
+        # SANS CECI, LA CARESSE NE PEUT PAS FONCTIONNER.
+        #
+        # Qt n'envoie `mouseMoveEvent` que pendant un clic maintenu, sauf si le suivi de souris
+        # est demandé explicitement. La caresse était donc branchée sur un événement qui
+        # n'arrivait jamais : passer le curseur sur le chat ne produisait rien du tout.
+        self.setMouseTracking(True)
         self.setAttribute(Qt.WA_TranslucentBackground, True)
         self.setAttribute(Qt.WA_ShowWithoutActivating, True)
         self._poser_les_drapeaux()
@@ -149,11 +165,12 @@ class FenetreChat(QWidget):
         if visible:
             self.hide()
         self._poser_les_drapeaux()
+        self.cerveau.mode = mode()       # relu ici, sinon changer de mode ne fait rien
         self._cote = taille()
         self.resize(self._cote, self._cote)
         if actif():
             self.montrer()
-        elif visible:
+        else:
             self.cacher()
 
     def montrer(self):
@@ -167,8 +184,15 @@ class FenetreChat(QWidget):
         self.hide()
 
     def changer_de_chat(self):
-        """Retire une robe et un style au sort — ce qui arrive à chaque fois qu'on le montre."""
+        """Retire une robe, un style et un âge au sort.
+
+        N'EST APPELÉ QUE PAR LE BOUTON « UN AUTRE CHAT ». Cette méthode était aussi appelée par
+        `appliquer()`, donc à chaque ouverture du réglage et à chaque changement de taille : le
+        chat changeait de couleur sous les yeux de l'utilisateur, sans qu'il ait rien demandé.
+        Un compagnon qu'on ne reconnaît plus d'une fois sur l'autre n'est pas un compagnon.
+        """
         self.robe, self.style = CS.au_hasard(self._rng)
+        self.chaton = self._rng.random() < 0.3
         self.anim.graine = self._rng.randrange(1000)
         self.update()
 
@@ -189,14 +213,53 @@ class FenetreChat(QWidget):
         """
         if self._hote is None:
             return []
-        from PySide6.QtWidgets import QAbstractButton
+        from PySide6.QtWidgets import QAbstractButton, QPushButton, QToolBar
         out = []
         for b in self._hote.findChildren(QAbstractButton):
             if not b.isVisible() or b.width() < 24 or b.height() < 14:
                 continue
             c = b.mapToGlobal(b.rect().topLeft())
-            out.append((float(c.x()), float(c.y()), float(b.width()), float(b.height())))
+            out.append((float(c.x()), float(c.y()), float(b.width()), float(b.height()),
+                        self._importance(b, QPushButton, QToolBar)))
+        # Les plus importants d'abord : si la liste est tronquée, ce sont les boutons utiles
+        # qui survivent, et non les cent vingt premiers de l'arbre des widgets.
+        out.sort(key=lambda r: -r[4])
         return out[:120]
+
+    @staticmethod
+    def _importance(b, QPushButton, QToolBar) -> float:
+        """À quel point ce bouton compte. Sert à choisir sur LEQUEL aller dormir.
+
+        POURQUOI UNE NOTE ET NON UNE LISTE DE NOMS
+        -------------------------------------------
+        La tentation était d'écrire les noms des boutons qui comptent — « Lancer », « Docker »,
+        « Optimiser ». C'eût été faux de trois façons : la liste vieillit à chaque bouton
+        ajouté, elle ne marche que dans une langue, et elle ne dit rien des boutons des
+        fenêtres que l'on ouvre. On note donc ce qui se mesure sur le widget lui-même, ce qui
+        reste juste quoi qu'on ajoute au logiciel :
+
+          * le bouton PAR DÉFAUT d'une fenêtre est celui que la touche Entrée déclenche, donc
+            l'action principale : c'est le signal le plus fort et il vaut un facteur trois ;
+          * la SURFACE dit l'intention du concepteur — on fait grand ce qui est important ;
+          * un bouton DÉSACTIVÉ ne gêne personne, puisqu'on ne peut pas cliquer dessus ;
+          * une case à cocher ou un bouton radio n'est presque jamais l'action principale ;
+          * un bouton de BARRE D'OUTILS est une action fréquente, donc une bonne cible.
+        """
+        note = 1.0
+        if isinstance(b, QPushButton) and b.isDefault():
+            note *= 3.0
+        aire = b.width() * b.height()
+        note *= max(0.45, min(2.6, (aire / 2600.0) ** 0.5))
+        if not b.isEnabled():
+            note *= 0.25
+        if b.isCheckable() and not isinstance(b, QPushButton):
+            note *= 0.4
+        try:
+            if b.parent() is not None and isinstance(b.parent(), QToolBar):
+                note *= 1.6
+        except Exception:
+            pass
+        return note
 
     def _monde(self) -> Monde:
         """Ce que le cerveau sait de l'écran. `availableGeometry` et non `geometry` : la barre
@@ -223,17 +286,43 @@ class FenetreChat(QWidget):
             monde = self._monde()
             self.cerveau.avancer(dt, monde)
             self.pose = self.cerveau.pose()
+            # LA PHASE DU BOND, transmise au dessin. Sans elle, la pose « saut » est la même
+            # image du décollage à la réception et le chat glisse en l'air au lieu de bondir.
+            self.anim.saut = self.cerveau.phase_du_saut()
             self.move(int(self.cerveau.x), int(self.cerveau.y))
         self.update()
 
     def _peut_etre_miauler(self):
-        """Tenu dix secondes sans être lâché, il proteste."""
-        if self._appui is None:
-            return
+        """Tenu dix secondes sans être lâché, il proteste — PUIS REPREND LA POSE PORTÉE.
+
+        Il restait en pose « miaule » jusqu'au relâchement : un chat tenu par la nuque, assis en
+        l'air, la gueule ouverte en permanence. Le miaulement est un ÉVÉNEMENT, il dure une
+        seconde et demie et l'on revient à ce qu'on faisait.
+        """
         from time import monotonic
-        if monotonic() - self._appui > 10.0:
-            self._appui = monotonic() + 3.0      # il miaule, puis se tait un moment
+        if self._miaule_jusqu_a and monotonic() < self._miaule_jusqu_a:
             self.pose = "miaule"
+            return
+        self.pose = "porte"
+        if self._appui is not None and monotonic() - self._appui > 10.0:
+            self._miaule_jusqu_a = monotonic() + 1.5
+            self._appui = monotonic() + 6.0      # il se tait un moment avant de recommencer
+            self.miauler()
+
+    def miauler(self):
+        """Fait entendre le miaulement. Sans son, « il miaule » n'est qu'un dessin de gueule."""
+        try:
+            from PySide6.QtMultimedia import QSoundEffect
+            from PySide6.QtCore import QUrl
+            from lilian import ambiance
+            if self._miaou is None:
+                self._miaou = QSoundEffect(self)
+                self._miaou.setSource(QUrl.fromLocalFile(
+                    str(ambiance.fichier_de_miaou(chaton=self.chaton))))
+                self._miaou.setVolume(0.55)
+            self._miaou.play()
+        except Exception:
+            pass                       # pas de son disponible : le dessin reste
 
     def signaler(self, px: float, py: float, duree: float = 2.4):
         """« Il se passe quelque chose à cet endroit de l'écran. »
@@ -309,11 +398,31 @@ class FenetreChat(QWidget):
         super().leaveEvent(e)
 
     def mousePressEvent(self, e):
+        """Un clic le prend, un autre le repose.
+
+        Le relâchement ne marchait pas, et la cause est bête : en pose « porté », la fenêtre
+        suit le curseur à chaque image. Le second clic tombait donc sur une fenêtre qui venait
+        de se déplacer sous lui, et Qt ne le reliait pas toujours au même widget. On repose
+        maintenant aussi sur le RELÂCHEMENT du bouton, ce qui donne deux occasions plutôt qu'une
+        et rend le geste sûr : cliquer, ou cliquer-glisser-lâcher, reposent tous deux le chat.
+        """
         if e.button() == Qt.LeftButton:
-            self.poser() if self._porte else self.prendre()
+            if self._porte:
+                self.poser()
+            else:
+                self.prendre()
+                self._pris_a = __import__("time").monotonic()
             e.accept()
             return
         super().mousePressEvent(e)
+
+    def mouseReleaseEvent(self, e):
+        if (e.button() == Qt.LeftButton and self._porte
+                and __import__("time").monotonic() - getattr(self, "_pris_a", 0.0) > 0.45):
+            self.poser()
+            e.accept()
+            return
+        super().mouseReleaseEvent(e)
 
     # ------------------------------------------------------------------ dessin
     def paintEvent(self, _e):
@@ -321,41 +430,89 @@ class FenetreChat(QWidget):
         try:
             p.setRenderHint(QPainter.Antialiasing, True)
             CS.dessiner(p, self.robe, self.style, self.pose, self._cote, 0.0, 0.0, self.anim,
-                        miroir=self.cerveau.miroir, regard=self.cerveau.regard)
+                        miroir=self.cerveau.miroir, regard=self.cerveau.regard,
+                        chaton=self.chaton)
         finally:
             p.end()
 
 
-_FENETRE: Optional[FenetreChat] = None
+#: Les chats vivants. Plusieurs, et chacun indépendant : sa robe, son âge, son cerveau et ses
+#: phases d'animation lui appartiennent. C'est la raison de la graine par chat — deux chats qui
+#: battraient de la queue à l'unisson se verraient immédiatement comme un seul chat dupliqué.
+_CHATS: List["FenetreChat"] = []
 
 
-def fenetre(parent=None) -> FenetreChat:
-    """La fenêtre du chat, créée au premier appel.
+def nombre() -> int:
+    """Combien de chats. ZÉRO par défaut."""
+    try:
+        return max(0, min(8, int(_reglages().value(CLE_NOMBRE, 0))))
+    except (TypeError, ValueError):
+        return 0
 
-    Une seule : deux fenêtres « toujours devant » se disputeraient le dessus de l'écran, et le
-    gestionnaire de fenêtres les ferait clignoter l'une par-dessus l'autre.
+
+def poser_nombre(n: int):
+    _reglages().setValue(CLE_NOMBRE, max(0, min(8, int(n))))
+
+
+def chats() -> List["FenetreChat"]:
+    """Les chats actuellement vivants."""
+    return list(_CHATS)
+
+
+def fenetre(parent=None) -> "FenetreChat":
+    """Le premier chat, créé au besoin. Gardée pour les appels qui n'en veulent qu'un."""
+    if not _CHATS:
+        _CHATS.append(FenetreChat(parent))
+    return _CHATS[0]
+
+
+def _ajuster_le_nombre(n: int, parent=None):
+    """Crée ou retire des chats pour en avoir exactement `n`.
+
+    Les chats EXISTANTS ne sont pas touchés : on n'ajoute qu'à la fin et on ne retire que par la
+    fin. Recréer toute la troupe à chaque changement ferait changer de robe ceux qui étaient
+    déjà là, ce qui est précisément le défaut qu'on vient de corriger ailleurs.
     """
-    global _FENETRE
-    if _FENETRE is None:
-        _FENETRE = FenetreChat(parent)
-    return _FENETRE
+    while len(_CHATS) > n:
+        f = _CHATS.pop()
+        f.cacher()
+        f.deleteLater()
+    while len(_CHATS) < n:
+        f = FenetreChat(parent)
+        if parent is not None:
+            f.poser_l_hote(parent.window() if hasattr(parent, "window") else parent)
+        _CHATS.append(f)
 
 
 def appliquer(parent=None):
     """À appeler au démarrage et après un changement de réglage."""
-    f = fenetre(parent)
-    if parent is not None:
-        f.poser_l_hote(parent.window() if hasattr(parent, "window") else parent)
-    if actif():
-        f.changer_de_chat()
+    voulu = nombre() if actif() else 0
+    _ajuster_le_nombre(voulu, parent)
+    ecran = QApplication.primaryScreen()
+    for k, f in enumerate(_CHATS):
+        if parent is not None:
+            f.poser_l_hote(parent.window() if hasattr(parent, "window") else parent)
         f.appliquer_les_reglages()
-        ecran = QApplication.primaryScreen()
         if ecran is not None and f.pos().isNull():
             r = ecran.availableGeometry()
-            f.move(r.right() - f.width() - 40, r.bottom() - f.height() - 40)
-    else:
-        f.cacher()
-    return f
+            f.move(r.right() - f.width() - 40 - k * (f.width() + 30),
+                   r.bottom() - f.height() - 40)
+    return _CHATS[0] if _CHATS else None
+
+
+def chasser_tout(on: bool):
+    """Bascule le mode chasse pour TOUS les chats — c'est ce que fait la touche X."""
+    for f in _CHATS:
+        f.chasser(on)
+
+
+def en_chasse() -> bool:
+    return any(f.cerveau.chasse for f in _CHATS)
+
+
+def signaler_a_tous(px: float, py: float, duree: float = 2.4):
+    for f in _CHATS:
+        f.signaler(px, py, duree)
 
 
 class FenetreReglageChat(QDialog):
@@ -369,11 +526,16 @@ class FenetreReglageChat(QDialog):
         super().__init__(parent)
         self.setWindowTitle(_tr("Le chat"))
         lay = QVBoxLayout(self)
-        self.chk_actif = QCheckBox(_tr("Montrer le chat"))
-        self.chk_actif.setChecked(actif())
-        self.chk_actif.setToolTip(_tr("Éteint par défaut. Le chat apparaît dans un coin de "
-                                      "l'écran et vit sa vie."))
-        lay.addWidget(self.chk_actif)
+        rang0 = QHBoxLayout()
+        rang0.addWidget(QLabel(_tr("Nombre de chats :")))
+        self.nombre = QSpinBox()
+        self.nombre.setRange(0, 8)
+        self.nombre.setValue(nombre())
+        self.nombre.setToolTip(_tr("Zéro par défaut. Chaque chat est indépendant : sa robe, son "
+                                   "âge et ce qu'il fait lui appartiennent."))
+        rang0.addWidget(self.nombre)
+        rang0.addStretch(1)
+        lay.addLayout(rang0)
         self.chk_devant = QCheckBox(_tr("Toujours devant les autres fenêtres"))
         self.chk_devant.setChecked(devant())
         self.chk_devant.setToolTip(_tr("Rien ne le cache, pas même une fenêtre d'un autre "
@@ -390,7 +552,7 @@ class FenetreReglageChat(QDialog):
         b_autre = QPushButton(_tr("Un autre chat"))
         b_autre.setToolTip(_tr("Retire une robe et un style au sort parmi les %d robes.")
                            % len(CS.ROBES))
-        b_autre.clicked.connect(lambda: fenetre().changer_de_chat())
+        b_autre.clicked.connect(self._changer_les_chats)
         rang.addWidget(b_autre)
         lay.addLayout(rang)
         rang2 = QHBoxLayout()
@@ -413,17 +575,37 @@ class FenetreReglageChat(QDialog):
         b = QPushButton(_tr("Fermer"))
         b.clicked.connect(self.accept)
         lay.addWidget(b, 0, Qt.AlignRight)
-        for w in (self.chk_actif, self.chk_devant):
-            w.toggled.connect(self._appliquer)
+        self.chk_devant.toggled.connect(self._appliquer)
+        self.nombre.valueChanged.connect(self._appliquer)
         self.taille.valueChanged.connect(self._appliquer)
         self._appliquer()
 
+    def _changer_les_chats(self):
+        """Le SEUL endroit qui change l'apparence des chats."""
+        for f in chats():
+            f.changer_de_chat()
+        self._rafraichir_l_etat()
+
+    def _rafraichir_l_etat(self):
+        vivants = chats()
+        self.etat.setText(_tr("Aucun chat.") if not vivants else " · ".join(
+            _tr("%s (style %s)%s") % (_tr(f.robe.nom), f.style,
+                                      _tr(", chaton") if f.chaton else "")
+            for f in vivants))
+
     def _appliquer(self, *_a):
-        poser_actif(self.chk_actif.isChecked())
+        poser_nombre(self.nombre.value())
+        poser_actif(self.nombre.value() > 0)
         poser_devant(self.chk_devant.isChecked())
         poser_mode(self.mode.currentData())
         fenetre().cerveau.mode = mode()
         _reglages().setValue(CLE_TAILLE, int(self.taille.value()))
-        f = appliquer(self.parent())
-        self.etat.setText(_tr("Robe tirée : %s (style %s).") % (_tr(f.robe.nom), f.style)
-                          if actif() else _tr("Le chat est éteint."))
+        appliquer(self.parent())
+        vivants = chats()
+        if not vivants:
+            self.etat.setText(_tr("Aucun chat."))
+        else:
+            self.etat.setText(" · ".join(
+                _tr("%s (style %s)%s") % (_tr(f.robe.nom), f.style,
+                                          _tr(", chaton") if f.chaton else "")
+                for f in vivants))

@@ -77,6 +77,7 @@ class MainWindow(QMainWindow):
         self.mol = Molecule()
         self.mol.listeners.append(self.mark_dirty)     # toute modification du dessin rend le projet « non enregistré »
         self.mol.listeners.append(self._prevenir_le_chat)
+        QShortcut(QKeySequence("X"), self, self._bascule_chasse)
         self.view3d, self.view2d = View3D(bg, self.mol), View2D(self.mol)
         self.split = QSplitter(Qt.Horizontal)
         self.split.addWidget(self.view3d)
@@ -462,9 +463,21 @@ class MainWindow(QMainWindow):
             if vue is None or not vue.isVisible():
                 return
             c = vue.mapToGlobal(vue.rect().center())
-            cf.fenetre().signaler(float(c.x()), float(c.y()))
+            cf.signaler_a_tous(float(c.x()), float(c.y()))
         except Exception:
             pass
+
+    def _bascule_chasse(self):
+        """Touche X : les chats poursuivent le curseur.
+
+        LE RACCOURCI EST POSÉ SUR LA FENÊTRE PRINCIPALE, ET NON SUR CELLE DU CHAT. Celle du chat
+        porte `WA_ShowWithoutActivating` et le drapeau `Tool` : elle ne prend JAMAIS le focus
+        clavier — c'est voulu, sans quoi le chat volerait le curseur de saisie à chaque passage.
+        Un `keyPressEvent` sur cette fenêtre ne pouvait donc jamais se déclencher, et la touche X
+        ne faisait rien du tout.
+        """
+        from lilian.ui import chat_fenetre as cf
+        cf.chasser_tout(not cf.en_chasse())
 
     def _reglage_chat(self):
         """Ouvre le réglage du chat. Il est éteint par défaut, comme la musique."""
@@ -1282,6 +1295,19 @@ class MainWindow(QMainWindow):
                 self.project.close()
             except Exception:
                 pass
+        # ON NE QUITTE PAS PENDANT QU'UNE SYNTHÈSE ÉCRIT UN FICHIER.
+        #
+        # La synthèse d'un morceau se fait dans un fil et peut durer quelques secondes. Couper
+        # le logiciel au milieu laisse un .wav TRONQUÉ dans le cache, que le lancement suivant
+        # prendra pour un fichier valide : la musique se coupera alors en plein milieu, et le
+        # défaut se reproduira à chaque démarrage jusqu'à ce qu'on pense à vider le cache à la
+        # main. L'attente est plafonnée pour qu'une synthèse bloquée n'empêche jamais de
+        # fermer : au pire on quitte, ce qui est toujours préférable à une fenêtre qui refuse.
+        try:
+            from lilian.ui.musique import attendre_les_syntheses
+            attendre_les_syntheses(4000)
+        except Exception:
+            pass
         super().closeEvent(e)
 
     # ---- glisser-déposer ----

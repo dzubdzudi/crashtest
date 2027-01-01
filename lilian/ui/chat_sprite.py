@@ -65,6 +65,11 @@ class Anim:
 
     t: float = 0.0
     graine: int = 0
+    #: Où en est le bond, de 0 (décollage) à 1 (réception). Posé par la fenêtre à chaque image.
+    #: Sans lui, la pose « saut » est une image FIXE : le chat traverse l'air dans la même
+    #: position du début à la fin, ce qui se lit comme une silhouette allongée qui glisse — et
+    #: c'est exactement ce que l'utilisateur a décrit.
+    saut: float = 0.0
 
     def _ph(self, periode: float, decalage: float = 0.0) -> float:
         """Phase dans [0,1) pour une période donnée, décalée par la graine."""
@@ -94,6 +99,19 @@ class Anim:
         """Les yeux sont-ils fermés à cet instant ? Un clin dure environ 120 ms."""
         return self._ph(5.9, 0.37) < 0.022
 
+    def pas(self, vite: bool = False) -> float:
+        """Phase du pas, dans [0, 1). C'est l'horloge de la marche.
+
+        Sans elle, un chat qui se déplace garde les pattes figées et l'on voit une image qui
+        GLISSE. L'utilisateur l'a dit d'un mot : « il glisse en moonwalk ». Une cadence suffit à
+        tout changer, parce que l'œil lit le mouvement des pattes bien avant la silhouette.
+
+        La course est deux fois plus rapide que la marche, ce qui est à peu près le rapport réel,
+        et surtout ce qui empêche de confondre les deux à l'écran.
+        """
+        periode = 0.34 if vite else 0.62
+        return (self.t / periode) % 1.0
+
     def balance(self) -> float:
         """Balancement de la pose « porté », en degrés autour de la nuque.
 
@@ -119,6 +137,11 @@ def ancrage(pose: str, taille: int = 80) -> Tuple[float, float]:
     return ax * taille / REFERENCE, ay * taille / REFERENCE
 
 
+#: Drapeau interne : la tête en cours de dessin est-elle celle d'un chaton ? Posé par
+#: `dessiner` le temps du tracé, parce que la géométrie des poses appelle `_tete` à
+#: huit endroits et qu'ajouter un paramètre à chacun ferait huit occasions de l'oublier.
+_CHATON = False
+
 #: Taille d'affichage demandée : 80 px de côté.
 TAILLE = 80
 
@@ -133,7 +156,9 @@ TRAIT = QColor(58, 42, 34)
 #: queue dans `_QUEUES` et ses marques dans `_RAYURES`, faute de quoi elle sera dessinée sans.
 POSES = ("assis", "debout", "marche", "course", "saut", "chasse", "affut",
          "dort", "boule", "etire", "toilette", "regarde", "miaule",
-         "grimpe", "accroche", "tombe", "atterrit", "caresse", "porte")
+         "grimpe", "accroche", "tombe", "atterrit", "caresse", "porte",
+         "freine", "baille", "patte", "rate", "attrape", "joie", "surprise",
+         "agace", "reveil")
 STYLES = ("A", "B", "C")
 
 
@@ -226,6 +251,20 @@ _QUEUES = {
     "miaule": [(66, 84), (88, 80), (86, 50), (74, 56)],
     "affut": [(76, 62), (94, 58), (96, 36), (86, 42)],
     "saut": [(72, 54), (92, 44), (92, 22), (80, 28)],
+    "freine": [(74, 60), (92, 64), (98, 46), (88, 42)],
+    "baille": [(66, 84), (88, 82), (86, 54), (74, 58)],
+    "patte": [(66, 84), (90, 78), (88, 52), (76, 56)],
+    "rate": [(70, 66), (88, 74), (96, 58), (86, 52)],
+    "attrape": [(76, 72), (94, 66), (92, 44), (82, 48)],
+    # LA QUEUE DE LA JOIE EST DROITE ET HAUTE. C'est le signe le plus lisible du chat content,
+    # bien plus que la tête ou les oreilles — un chat qui arrive la queue en l'air est content,
+    # et aucune autre pose ne met la queue à la verticale.
+    "joie": [(64, 82), (70, 58), (68, 30), (66, 18)],
+    # LA QUEUE DE LA SURPRISE est droite aussi, mais RAIDE et hérissée, et le dos est rond :
+    # c'est la combinaison qui distingue la frayeur de la joie.
+    "surprise": [(70, 70), (84, 52), (86, 26), (82, 14)],
+    "agace": [(66, 84), (92, 86), (96, 62), (84, 66)],
+    "reveil": [(74, 78), (94, 76), (92, 54), (80, 58)],
 }
 
 
@@ -304,6 +343,18 @@ _RAYURES = {
     "tombe": [((44, 54), (44, 66)), ((52, 53), (52, 67)), ((60, 54), (60, 66))],
     "atterrit": [((40, 72), (40, 80)), ((50, 71), (50, 81)), ((60, 72), (60, 80))],
     "affut": [((42, 74), (44, 82)), ((54, 70), (56, 80)), ((66, 66), (68, 76))],
+    # Les neuf poses ajoutées. Chaque trait suit le FLANC de la silhouette correspondante : un
+    # jeu de rayures recopié d'une autre pose se retrouve dans le vide ou en travers du corps,
+    # et un chat tigré dont les rayures flottent à côté de lui se voit immédiatement.
+    "freine": [((36, 60), (34, 70)), ((46, 56), (44, 70)), ((58, 56), (58, 70))],
+    "baille": [((42, 56), (58, 56)), ((40, 64), (60, 64)), ((42, 72), (58, 72))],
+    "patte": [((44, 58), (60, 58)), ((42, 66), (62, 66)), ((44, 74), (60, 74))],
+    "rate": [((44, 56), (42, 68)), ((54, 54), (52, 68)), ((64, 56), (62, 68))],
+    "attrape": [((42, 62), (40, 76)), ((54, 58), (52, 74)), ((66, 56), (66, 72))],
+    "joie": [((42, 56), (58, 56)), ((40, 64), (60, 64)), ((42, 72), (58, 72))],
+    "surprise": [((38, 52), (36, 66)), ((50, 44), (50, 60)), ((62, 50), (64, 64))],
+    "agace": [((42, 58), (58, 58)), ((40, 66), (60, 66)), ((42, 74), (58, 74))],
+    "reveil": [((44, 62), (44, 76)), ((56, 60), (56, 78)), ((68, 62), (68, 76))],
 }
 
 
@@ -401,8 +452,18 @@ def _oreille(p, rb, cx, cy, r, s, couche, plume, frem=0.0):
         p.restore()
 
 
-def _oeil(p, rb, x, y, endormi, regard=(0.0, 0.0)):
-    """Un œil. La PUPILLE distingue le manul : ronde, là où le chat domestique a une fente."""
+def _oeil(p, rb, x, y, endormi, regard=(0.0, 0.0), ouverture="normal"):
+    """Un œil. La PUPILLE distingue le manul : ronde, là où le chat domestique a une fente.
+
+    `ouverture` dit l'HUMEUR, et c'est le signal le plus fort du petit visage :
+      * « grands »  — la frayeur : l'iris occupe tout l'œil et la pupille se dilate. Même un
+        chat domestique a la pupille ronde quand il a peur, donc la fente disparaît ici.
+      * « fendus »  — l'agacement : les paupières se referment horizontalement. Le chat
+        mécontent plisse les yeux avant de griffer, et c'est ce plissement qu'on lit.
+      * « mi-clos » — le plaisir : la paupière supérieure descend à moitié. C'est l'œil du chat
+        qui ronronne, et il ne faut surtout pas le confondre avec l'œil fermé du sommeil, qui
+        est un simple arc.
+    """
     if endormi:
         p.setPen(QPen(TRAIT, 2.0, Qt.SolidLine, Qt.RoundCap))
         p.setBrush(Qt.NoBrush)
@@ -416,6 +477,14 @@ def _oeil(p, rb, x, y, endormi, regard=(0.0, 0.0)):
     # LA PUPILLE SUIT LE REGARD, l'iris non : c'est la pupille qui bouge dans l'œil, et le
     # déplacement est petit — un tiers du rayon de l'iris. Davantage et le chat louche.
     rx, ry = float(regard[0]), float(regard[1])
+    if ouverture == "grands":
+        p.setBrush(rb.yeux)
+        p.drawPath(_e(x, y, 4.2, 4.6))
+        p.setBrush(TRAIT)
+        p.drawPath(_e(x + rx * 1.1, y + ry * 1.2, 2.6, 2.8))   # la pupille dilatée par la peur
+        p.setBrush(QColor(255, 255, 255))
+        p.drawPath(_e(x + 1.4, y - 2.0, 1.0, 1.2))
+        return
     if rb.pupille == "ronde":
         p.setBrush(rb.yeux)
         p.drawPath(_e(x, y, 3.4, 3.4))
@@ -428,6 +497,21 @@ def _oeil(p, rb, x, y, endormi, regard=(0.0, 0.0)):
         p.drawPath(_e(x + rx * 1.2, y + ry * 1.4, 1.2, 3.1))
     p.setBrush(QColor(255, 255, 255))
     p.drawPath(_e(x + 1.1 + rx * 0.8, y - 1.5 + ry * 0.8, 0.9, 1.1))
+    # LES PAUPIÈRES. Elles sont peintes de la couleur du CORPS par-dessus l'œil fini : c'est la
+    # façon la plus simple de refermer un œil sans redessiner l'iris, et elle reste juste quelle
+    # que soit la robe, puisque la paupière d'un chat est de la couleur de son poil.
+    if ouverture in ("fendus", "mi-clos"):
+        p.setBrush(rb.corps)
+        if ouverture == "fendus":
+            p.drawPath(_e(x, y - 3.4, 4.6, 2.6))
+            p.drawPath(_e(x, y + 3.4, 4.6, 2.6))
+        else:
+            p.drawPath(_e(x, y - 3.0, 4.6, 3.0))
+        p.setPen(QPen(TRAIT, 1.2, Qt.SolidLine, Qt.RoundCap))
+        p.setBrush(Qt.NoBrush)
+        haut = y - (1.0 if ouverture == "fendus" else 0.2)
+        p.drawLine(QPointF(x - 3.8, haut), QPointF(x + 3.8, haut))
+        p.setPen(Qt.NoPen)
 
 
 def _marques_du_visage(p, rb, cx, cy, r):
@@ -470,7 +554,7 @@ def _marques_du_visage(p, rb, cx, cy, r):
 
 
 def _tete(p, rb, cx, cy, r=15.0, contour=None, endormi=False, bouche=None,
-          oreilles=0.0, anim=None, regard=(0.0, 0.0)):
+          oreilles=0.0, anim=None, regard=(0.0, 0.0), yeux="normal"):
     """Tête commune à tous les styles ronds. `oreilles` : 0 dressées, 1 couchées.
 
     `rb.joues` élargit le crâne sans le grandir : le manul et le british ont une face LARGE et
@@ -480,6 +564,8 @@ def _tete(p, rb, cx, cy, r=15.0, contour=None, endormi=False, bouche=None,
     # LA TÊTE SUIT LE REGARD, d'un quart de son rayon. C'est ce qui fait qu'on voit le chat
     # « lever la tête vers » quelque chose au lieu de simplement rouler des yeux : le crâne se
     # déplace, les oreilles avec, et le cou se devine.
+    if _CHATON:
+        r *= 1.34                       # la grosse tête, seul signe fiable du jeune âge
     cx += float(regard[0]) * r * 0.22
     cy += float(regard[1]) * r * 0.22
     rx = r * (1.0 + 0.26 * rb.joues)
@@ -504,7 +590,7 @@ def _tete(p, rb, cx, cy, r=15.0, contour=None, endormi=False, bouche=None,
     ecart = 6.0 + 1.6 * rb.joues
     ferme = endormi or (anim.clin() if anim is not None else False)
     for s in (-1, 1):
-        _oeil(p, rb, cx + s * ecart, cy - 2, ferme, regard)
+        _oeil(p, rb, cx + s * ecart, cy - 2, ferme, regard, yeux)
     p.setBrush(rb.nez)
     p.setPen(Qt.NoPen)
     n = QPainterPath()
@@ -516,6 +602,38 @@ def _tete(p, rb, cx, cy, r=15.0, contour=None, endormi=False, bouche=None,
     if bouche == "miaou":
         p.setBrush(QColor(170, 80, 90))
         p.drawPath(_e(cx, cy + ry * 0.66, 3.2, 3.8))
+    elif bouche == "baille":
+        # LE BÂILLEMENT. La gueule est GRANDE — deux fois le miaulement — et on voit la langue
+        # au fond. C'est la taille qui fait lire le bâillement : une petite bouche ouverte est
+        # un miaulement, et un chat qui bâille à mi-ouverture a simplement l'air étonné.
+        # LA GUEULE RESTE DANS LE MENTON. Première version : demi-hauteur 7, centrée à 0,62·ry
+        # — sur un crâne dont le rayon vertical EST ry, elle descendait deux unités sous le
+        # bord du visage et se lisait comme une langue pendante. Le bas de la bouche doit rester
+        # au-dessus du menton, d'où le centre à 0,44·ry et la demi-hauteur 4,6.
+        mb = cy + ry * 0.44
+        p.setBrush(QColor(150, 66, 78))
+        p.drawPath(_e(cx, mb, 4.4, 4.6))
+        p.setBrush(QColor(224, 130, 140))
+        p.drawPath(_e(cx, mb + 1.8, 2.4, 2.4))
+        p.setBrush(QColor(255, 255, 255))
+        for s in (-1, 1):                                     # les deux canines
+            d = QPainterPath()
+            d.moveTo(cx + s * 2.6, mb - 4.0)
+            d.lineTo(cx + s * 1.0, mb - 4.0)
+            d.lineTo(cx + s * 1.8, mb - 1.2)
+            d.closeSubpath()
+            p.drawPath(d)
+    elif bouche == "content":
+        # LA BOUCHE CONTENTE : deux courbes qui remontent. Discrète, mais c'est elle qui sépare
+        # la réaction joyeuse de la pose « regarde ».
+        p.setPen(QPen(TRAIT, 1.3, Qt.SolidLine, Qt.RoundCap))
+        p.setBrush(Qt.NoBrush)
+        for s in (-1, 1):
+            a = QPainterPath()
+            a.moveTo(cx, cy + ry * 0.44)
+            a.quadTo(cx + s * 3.0, cy + ry * 0.60, cx + s * 5.4, cy + ry * 0.40)
+            p.drawPath(a)
+        p.setPen(Qt.NoPen)
     # Les moustaches RACCOURCISSENT sur une face large, au lieu de s'allonger. Un manul n'a pas
     # de longues moustaches de chat siamois : sur sa face aplatie, des traits qui dépassent
     # autant que le crâne est large donnent un insecte plutôt qu'un félin.
@@ -563,33 +681,79 @@ def _corps(p, rb, pose, contour=None, anim=None, regard=(0.0, 0.0)):
         # LES PATTES SONT DU CORPS, PAS DU TRAIT. Tracées en noir plein, elles faisaient quatre
         # bâtons sombres sous un chat clair ; cernées et remplies comme le reste, elles
         # appartiennent à l'animal.
-        for x0, x1 in ((42, 39), (52, 55), (68, 72), (76, 77)):
+        # LES PATTES MARCHENT.
+        #
+        # Elles étaient immobiles : le chat traversait l'écran en glissant. Chaque patte suit la
+        # même oscillation, décalée d'un quart de période par rapport à sa voisine — c'est la
+        # marche en DIAGONALE du chat : avant-gauche et arrière-droite avancent ensemble, puis
+        # les deux autres. Le pied se lève ET avance en même temps, sinon on voit quatre
+        # essuie-glaces.
+        ph = anim.pas() if anim is not None else 0.0
+        for k, (x0, x1) in enumerate(((42, 39), (52, 55), (68, 72), (76, 77))):
+            a = 2.0 * math.pi * (ph + (0.0, 0.5, 0.5, 0.0)[k])
+            avance = 5.5 * math.sin(a)
+            leve = max(0.0, 4.5 * math.sin(a))
             if contour is not None:
                 p.setPen(QPen(contour, 6.8, Qt.SolidLine, Qt.RoundCap))
-                p.drawLine(QPointF(x0, 72), QPointF(x1, 84))
+                p.drawLine(QPointF(x0, 72), QPointF(x1 + avance, 84 - leve))
             p.setPen(QPen(rb.corps, 4.2 if contour is not None else 5.5, Qt.SolidLine, Qt.RoundCap))
-            p.drawLine(QPointF(x0, 72), QPointF(x1, 84))
+            p.drawLine(QPointF(x0, 72), QPointF(x1 + avance, 84 - leve))
         p.setBrush(Qt.NoBrush)
         _ligne(p, _queue_balancee([(82, 58), (98, 50), (94, 30), (84, 36)], _sway), q_coul, 7 * q_ep)
         _tete(p, rb, 30, 52, 15, contour, anim=anim, regard=regard)
 
     elif pose == "saut":
+        # LE BOND SE DÉROULE : il n'est plus une image fixe.
+        #
+        # Trois moments, interpolés par `anim.saut` : au DÉCOLLAGE les pattes poussent encore en
+        # arrière et le corps est ramassé ; au SOMMET tout est tendu, pattes avant en avant ;
+        # à la RÉCEPTION les pattes avant descendent chercher le sol et le corps se redresse.
+        # Un chat qui garde la même silhouette pendant tout son vol ne saute pas, il glisse.
+        u = max(0.0, min(1.0, anim.saut if anim is not None else 0.5))
+        tendu = math.sin(math.pi * u) ** 0.7               # 0 aux deux bouts, 1 au sommet
+        descente = max(0.0, (u - 0.55) / 0.45)             # ce qui tend vers le sol à la fin
+        # LE CORPS BASCULE AVEC LA TRAJECTOIRE.
+        #
+        # C'est le signe le plus lisible du bond, et il manquait : à la montée le chat pointe
+        # le nez vers le HAUT, au sommet il est à plat, à la descente il pique vers le BAS.
+        # Sans cette bascule, l'allongement du corps et le jeu des pattes se voient à peine sur
+        # quatre-vingts pixels, et les images du début et de la fin se ressemblaient trop —
+        # c'est ce que montrait la planche de contrôle. L'angle suit la PENTE de la parabole,
+        # donc il est maximal aux deux bouts et nul au sommet, exactement comme la trajectoire.
+        # Le sprite regardant vers la gauche, une montée vers la gauche est une rotation
+        # horaire, d'où le signe.
+        pente = 1.0 - 2.0 * u                              # +1 à la montée, −1 à la descente
+        p.save()
+        p.translate(50, 58)
+        p.rotate(18.0 * pente)
+        p.translate(-50, -58)
         p.setBrush(Qt.NoBrush)
-        for a, b, c2 in (((62, 62), (78, 70), (88, 62)), ((58, 64), (70, 76), (82, 78)),
-                         ((40, 60), (28, 52), (20, 42)), ((44, 62), (32, 66), (22, 62))):
+        pattes = (((62, 62), (78, 70), (88, 62)), ((58, 64), (70, 76), (82, 78)),
+                  ((40, 60), (28, 52), (20, 42)), ((44, 62), (32, 66), (22, 62)))
+        for k, (a, b, c2) in enumerate(pattes):
+            # Les arrière (k < 2) se tendent au décollage et se replient ensuite ; les avant
+            # font l'inverse et descendent à l'approche du sol.
+            f = (0.45 + 0.75 * (1.0 - u)) if k < 2 else (0.45 + 0.75 * tendu + 0.5 * descente)
+            b2 = (a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f + 6.0 * descente * (k >= 2))
+            c3 = (a[0] + (c2[0] - a[0]) * f, a[1] + (c2[1] - a[1]) * f + 12.0 * descente * (k >= 2))
             if contour is not None:
-                _ligne(p, [a, b, c2], contour, 6.8)
-            _ligne(p, [a, b, c2], rb.corps, 4.2 if contour is not None else 5.5)
+                _ligne(p, [a, b2, c3], contour, 6.8)
+            _ligne(p, [a, b2, c3], rb.corps, 4.2 if contour is not None else 5.5)
         p.setPen(plume)
         p.setBrush(rb.corps)
+        demi = 20.0 + 6.0 * tendu                           # le corps s'allonge au sommet
+        haut = 14.0 - 2.5 * tendu
         c = QPainterPath()
-        c.moveTo(34, 58)
-        c.cubicTo(42, 44, 66, 44, 74, 58)
-        c.cubicTo(66, 70, 42, 70, 34, 58)
+        c.moveTo(54 - demi, 58)
+        c.cubicTo(54 - demi + 8, 58 - haut, 54 + demi - 8, 58 - haut, 54 + demi, 58)
+        c.cubicTo(54 + demi - 8, 58 + haut, 54 - demi + 8, 58 + haut, 54 - demi, 58)
         c.closeSubpath()
         p.drawPath(c)
-        _ligne(p, _queue_balancee([(72, 54), (92, 44), (92, 22), (80, 28)], _sway), q_coul, 7 * q_ep)
-        _tete(p, rb, 28, 44, 14, contour, anim=anim, regard=regard)
+        _ligne(p, _queue_balancee([(72, 54), (92, 44 - 8 * tendu), (92, 22), (80, 28)], _sway),
+               q_coul, 7 * q_ep)
+        _tete(p, rb, 54 - demi - 6, 46 + 5.0 * descente, 14, contour, anim=anim,
+              oreilles=0.25 * (1.0 - tendu), regard=regard)
+        p.restore()
 
     elif pose == "dort":
         p.setPen(plume)
@@ -698,7 +862,24 @@ def _corps(p, rb, pose, contour=None, anim=None, regard=(0.0, 0.0)):
         c.closeSubpath()
         p.drawPath(c)
         _ligne(p, _queue_balancee([(66, 84), (90, 80), (84, 52), (74, 58)], _sway), q_coul, 8 * q_ep)
-        _tete(p, rb, 50, 42, 15, contour, endormi=True, anim=anim, regard=regard)
+        # LA TÊTE QUI SE FROTTE.
+        #
+        # Un chat caressé ne subit pas la main : il POUSSE sa tête contre elle, en va-et-vient
+        # lent. Le mouvement est latéral et ample (trois unités sur cent), à un rythme plus lent
+        # que la respiration pour qu'on ne confonde pas les deux. C'est ce geste, et non les
+        # cœurs, qui fait lire la caresse.
+        frot = 3.0 * math.sin(2.0 * math.pi * (anim.t / 1.7)) if anim is not None else 0.0
+        # Les yeux MI-CLOS, pas fermés : l'œil fermé est celui du sommeil. Le chat qui ronronne
+        # garde une fente ouverte, et c'est la différence entre « il dort » et « il aime ça ».
+        _tete(p, rb, 50 + frot, 42 - abs(frot) * 0.25, 15, contour, anim=anim,
+              yeux="mi-clos", bouche="content", regard=regard)
+        # LE RONRONNEMENT, en trois arcs qui s'éloignent de la gorge. On ne peut pas dessiner un
+        # son : on dessine sa propagation, comme pour une antenne. Les arcs sont tracés à des
+        # rayons croissants et leur épaisseur décroît, ce qui donne le sens de la sortie.
+        p.setBrush(Qt.NoBrush)
+        for k, rr in enumerate((7.0, 11.0, 15.0)):
+            p.setPen(QPen(TRAIT, 1.5 - 0.35 * k, Qt.SolidLine, Qt.RoundCap))
+            p.drawArc(QRectF(26 + frot - rr, 50 - rr, 2 * rr, 2 * rr), 140 * 16, 80 * 16)
         # petits cœurs
         p.setPen(Qt.NoPen)
         p.setBrush(rb.oreille_interne)
@@ -814,11 +995,19 @@ def _corps(p, rb, pose, contour=None, anim=None, regard=(0.0, 0.0)):
         # et c'est ce qui le distingue de la marche : pattes avant tendues devant, arrière
         # rejetées derrière, dos allongé.
         p.setBrush(Qt.NoBrush)
-        for a, b, c2 in (((62, 62), (76, 64), (88, 58)), ((60, 66), (72, 74), (84, 76)),
-                         ((40, 62), (26, 58), (14, 50)), ((42, 66), (30, 72), (18, 70))):
+        # LE GALOP : les pattes se replient puis se détendent, toutes ensemble à l'avant et
+        # toutes ensemble à l'arrière. Ce n'est pas la marche accélérée — un chat qui court
+        # rassemble ses quatre pattes sous lui, puis les projette.
+        phc = anim.pas(vite=True) if anim is not None else 0.0
+        etal = 1.0 + 0.45 * math.sin(2.0 * math.pi * phc)
+        for k, (a, b, c2) in enumerate((((62, 62), (76, 64), (88, 58)), ((60, 66), (72, 74), (84, 76)),
+                                        ((40, 62), (26, 58), (14, 50)), ((42, 66), (30, 72), (18, 70)))):
+            s = etal if k < 2 else (2.0 - etal)
+            b2 = (a[0] + (b[0] - a[0]) * s, a[1] + (b[1] - a[1]) * s)
+            c3 = (a[0] + (c2[0] - a[0]) * s, a[1] + (c2[1] - a[1]) * s)
             if contour is not None:
-                _ligne(p, [a, b, c2], contour, 6.8)
-            _ligne(p, [a, b, c2], rb.corps, 4.4)
+                _ligne(p, [a, b2, c3], contour, 6.8)
+            _ligne(p, [a, b2, c3], rb.corps, 4.4)
         p.setPen(plume)
         p.setBrush(rb.corps)
         p.drawPath(_e(50, 60, 26, 12))
@@ -946,6 +1135,227 @@ def _corps(p, rb, pose, contour=None, anim=None, regard=(0.0, 0.0)):
         _ligne(p, _queue_balancee(_QUEUES["affut"], _sway * 2.2), q_coul, 7 * q_ep)
         _tete(p, rb, 24, 74, 13, contour, anim=anim, oreilles=0.3, regard=regard)
 
+    elif pose == "freine":
+        # L'ARRÊT PROGRESSIF. Le chat ne s'arrête pas net : il plante ses pattes AVANT et son
+        # arrière-train continue, donc le corps se tasse vers l'avant et la tête se relève.
+        # Sans cette image, la course se termine sur une disparition du mouvement, ce qui se lit
+        # comme un bug d'affichage plutôt que comme un arrêt.
+        p.setBrush(Qt.NoBrush)
+        for a, b, c2 in (((62, 64), (74, 74), (80, 86)), ((58, 68), (66, 78), (70, 88)),
+                         ((40, 62), (30, 72), (22, 84)), ((44, 64), (36, 74), (30, 86))):
+            if contour is not None:
+                _ligne(p, [a, b, c2], contour, 6.8)
+            _ligne(p, [a, b, c2], rb.corps, 4.3 if contour is not None else 5.5)
+        p.setPen(plume)
+        p.setBrush(rb.corps)
+        dos = QPainterPath()
+        dos.moveTo(22, 70)
+        dos.cubicTo(34, 54, 60, 52, 76, 58)
+        dos.cubicTo(82, 68, 78, 78, 66, 78)
+        dos.cubicTo(48, 80, 30, 78, 22, 70)
+        dos.closeSubpath()
+        p.drawPath(dos)
+        p.setBrush(Qt.NoBrush)
+        _ligne(p, _queue_balancee(_QUEUES["freine"], _sway * 1.6), q_coul, 7 * q_ep)
+        _tete(p, rb, 22, 56, 14, contour, anim=anim, oreilles=0.45, regard=regard)
+
+    elif pose == "baille":
+        # LE BÂILLEMENT. L'assis, la tête rejetée EN ARRIÈRE et la gueule grande ouverte. Le
+        # rejet de la tête compte autant que la bouche : un chat qui bâille lève le menton.
+        p.setPen(plume)
+        p.setBrush(rb.corps)
+        c = QPainterPath()
+        c.moveTo(34, 86)
+        c.cubicTo(28, 58, 38, 46, 50, 46)
+        c.cubicTo(62, 46, 72, 58, 66, 86)
+        c.closeSubpath()
+        p.drawPath(c)
+        p.setBrush(Qt.NoBrush)
+        _ligne(p, _queue_balancee(_QUEUES["baille"], _sway), q_coul, 8 * q_ep)
+        _tete(p, rb, 52, 32, 15, contour, endormi=True, bouche="baille", anim=anim,
+              oreilles=0.3, regard=(regard[0], -0.4))
+
+    elif pose == "patte":
+        # LE COUP DE PATTE. Assis, une patte avant LANCÉE vers l'avant, griffes sorties. Le
+        # geste doit dépasser franchement la silhouette, sinon on ne voit qu'un chat assis :
+        # c'est l'écart entre la patte et le corps qui porte toute la lecture.
+        p.setPen(plume)
+        p.setBrush(rb.corps)
+        c = QPainterPath()
+        c.moveTo(36, 86)
+        c.cubicTo(30, 62, 40, 50, 52, 50)
+        c.cubicTo(64, 50, 74, 62, 68, 86)
+        c.closeSubpath()
+        p.drawPath(c)
+        p.setBrush(Qt.NoBrush)
+        bras = [(42, 64), (28, 62), (14, 64)]
+        if contour is not None:
+            _ligne(p, bras, contour, 7.4)
+        _ligne(p, bras, rb.corps, 4.8 if contour is not None else 6.0)
+        # LE COUSSINET AU BOUT. Sans lui le bras est un bâton ; avec lui c'est une patte, et
+        # c'est sur ce petit rond qu'on accroche les griffes.
+        p.setPen(plume)
+        p.setBrush(rb.corps)
+        p.drawPath(_e(13, 64, 5.4, 4.8))
+        p.setPen(QPen(TRAIT, 1.3, Qt.SolidLine, Qt.RoundCap))
+        p.setBrush(Qt.NoBrush)
+        for dy in (-2.8, 0.4, 3.6):                                # trois griffes, courtes
+            p.drawLine(QPointF(9.0, 64 + dy * 0.8), QPointF(4.0, 64 + dy * 1.5))
+        p.setPen(Qt.NoPen)
+        _ligne(p, _queue_balancee(_QUEUES["patte"], _sway * 1.8), q_coul, 8 * q_ep)
+        _tete(p, rb, 52, 34, 15, contour, anim=anim, oreilles=0.35, yeux="fendus",
+              regard=(-0.8, 0.2))
+
+    elif pose == "rate":
+        # IL A RATÉ. Le corps part de travers, une patte bat l'air, les oreilles tombent. C'est
+        # le DÉSÉQUILIBRE qui raconte l'échec : un chat droit qui n'a rien attrapé ne se lit
+        # pas, il faut qu'il soit en train de se rattraper.
+        p.setBrush(Qt.NoBrush)
+        for a, b, c2 in (((62, 64), (76, 72), (84, 84)), ((56, 68), (62, 80), (62, 88)),
+                         ((42, 58), (28, 48), (16, 44)), ((44, 66), (34, 76), (26, 86))):
+            if contour is not None:
+                _ligne(p, [a, b, c2], contour, 6.6)
+            _ligne(p, [a, b, c2], rb.corps, 4.2 if contour is not None else 5.4)
+        # LE CORPS ET LA TÊTE BASCULENT ENSEMBLE.
+        #
+        # Première version : seul le corps était tourné, la tête restait posée à l'horizontale
+        # en haut à gauche — on voyait un chat couché avec une tête détachée flottant à côté.
+        # La rotation enveloppe maintenant les deux, donc le cou reste cousu quoi qu'il arrive.
+        p.save()
+        p.translate(52, 64)
+        p.rotate(-16.0)
+        p.translate(-52, -64)
+        p.setPen(plume)
+        p.setBrush(rb.corps)
+        p.drawPath(_e(54, 64, 22, 13))
+        p.setBrush(Qt.NoBrush)
+        _ligne(p, _queue_balancee(_QUEUES["rate"], _sway * 2.4), q_coul, 7 * q_ep)
+        _tete(p, rb, 30, 56, 14, contour, anim=anim, oreilles=0.8, bouche="miaou",
+              yeux="grands", regard=(-0.5, -0.5))
+        p.restore()
+
+    elif pose == "attrape":
+        # IL A ATTRAPÉ. Les deux pattes avant PLAQUENT la proie au sol, la tête descend dessus,
+        # l'arrière-train reste haut. C'est la pose la plus basse du jeu avec l'affût, et ce qui
+        # la distingue est que les pattes avant sont JOINTES et tendues vers l'avant-bas.
+        # L'ARRIÈRE HAUT, LA TÊTE BASSE.
+        #
+        # Première version : dos plat et tête au niveau du corps — c'était un chat couché, pas
+        # un chat qui plaque sa proie. Ce qui raconte la prise, c'est la DIAGONALE : croupe en
+        # haut à droite, épaules au sol à gauche, et les deux pattes avant tendues devant la
+        # tête, jointes, comme deux mains qui retiennent quelque chose.
+        p.setBrush(Qt.NoBrush)
+        for a, b, c2 in (((68, 62), (76, 74), (80, 86)), ((62, 66), (68, 76), (70, 86))):
+            if contour is not None:
+                _ligne(p, [a, b, c2], contour, 6.6)
+            _ligne(p, [a, b, c2], rb.corps, 4.2 if contour is not None else 5.4)
+        p.setPen(plume)
+        p.setBrush(rb.corps)
+        dos = QPainterPath()
+        dos.moveTo(28, 80)
+        dos.cubicTo(40, 62, 62, 52, 78, 56)
+        dos.cubicTo(86, 66, 82, 82, 70, 84)
+        dos.cubicTo(52, 88, 36, 86, 28, 80)
+        dos.closeSubpath()
+        p.drawPath(dos)
+        p.setBrush(Qt.NoBrush)
+        _ligne(p, _queue_balancee(_QUEUES["attrape"], _sway * 1.4), q_coul, 7 * q_ep)
+        _tete(p, rb, 30, 66, 13, contour, anim=anim, oreilles=0.25, yeux="fendus",
+              regard=(-0.4, 0.8))
+        # LES DEUX PATTES AVANT, À PLAT SUR LE SOL, SOUS LA TÊTE.
+        #
+        # Deuxième essai : elles partaient à la hauteur du museau et se mélangeaient à lui —
+        # on lisait un chat à long groin. Elles descendent maintenant au niveau du sol, et la
+        # tête les regarde d'en haut : c'est la superposition verticale (tête AU-DESSUS de ce
+        # qu'elle tient) qui raconte la prise, pas les pattes elles-mêmes.
+        for dy in (0.0, 4.0):
+            patte_av = [(34, 80 + dy), (22, 85 + dy), (12, 86 + dy)]
+            if contour is not None:
+                _ligne(p, patte_av, contour, 7.0)
+            _ligne(p, patte_av, rb.corps, 4.5 if contour is not None else 5.6)
+        p.setPen(plume)
+        p.setBrush(rb.corps)
+        p.drawPath(_e(12, 88, 5.2, 4.2))
+
+    elif pose == "joie":
+        # LA RÉACTION JOYEUSE. Queue droite en l'air, oreilles en avant, corps légèrement
+        # redressé sur les pattes avant. Le signe qui porte est la QUEUE VERTICALE : c'est le
+        # salut du chat content, et aucune autre pose ne la met à la verticale.
+        p.setPen(plume)
+        p.setBrush(rb.corps)
+        c = QPainterPath()
+        c.moveTo(34, 86)
+        c.cubicTo(28, 58, 38, 46, 50, 46)
+        c.cubicTo(62, 46, 72, 58, 66, 86)
+        c.closeSubpath()
+        p.drawPath(c)
+        p.setBrush(rb.ventre)
+        for dx in (-9, 3):
+            p.drawPath(_e(50 + dx + 3, 84, 6, 4.4))
+        p.setBrush(Qt.NoBrush)
+        _ligne(p, _queue_balancee(_QUEUES["joie"], _sway * 0.8), q_coul, 8 * q_ep)
+        _tete(p, rb, 50, 32, 15, contour, bouche="content", anim=anim, regard=regard)
+
+    elif pose == "surprise":
+        # LA SURPRISE. Le dos s'arrondit, les pattes se raidissent, la queue se hérisse et se
+        # dresse, les oreilles partent sur les côtés. C'est la silhouette en ARCHE qui se lit de
+        # loin — la tête effarée toute seule ne se voit pas à quatre-vingts pixels.
+        p.setBrush(Qt.NoBrush)
+        for x in (34, 44, 62, 72):
+            if contour is not None:
+                p.setPen(QPen(contour, 6.6, Qt.SolidLine, Qt.RoundCap))
+                p.drawLine(QPointF(x, 64), QPointF(x, 86))
+            p.setPen(QPen(rb.corps, 4.2 if contour is not None else 5.4, Qt.SolidLine, Qt.RoundCap))
+            p.drawLine(QPointF(x, 64), QPointF(x, 86))
+        p.setPen(plume)
+        p.setBrush(rb.corps)
+        arche = QPainterPath()
+        arche.moveTo(28, 68)
+        arche.cubicTo(32, 38, 68, 38, 72, 68)
+        arche.cubicTo(62, 74, 38, 74, 28, 68)
+        arche.closeSubpath()
+        p.drawPath(arche)
+        p.setBrush(Qt.NoBrush)
+        # La queue hérissée est tracée PLUS ÉPAISSE : le poil qui se dresse double son diamètre,
+        # et c'est un signe qu'on lit sans savoir qu'on le lit.
+        _ligne(p, _queue_balancee(_QUEUES["surprise"], _sway * 0.5), q_coul, 11 * q_ep)
+        # LA TÊTE EST COUSUE À L'AVANT DE L'ARCHE. Première version : posée à (26, 52), elle
+        # flottait à côté du dos rond sans le toucher. Le chat effrayé rentre la tête dans les
+        # épaules : elle vient donc contre le haut de l'arche, pas à côté d'elle.
+        _tete(p, rb, 30, 58, 14, contour, anim=anim, oreilles=0.5, yeux="grands",
+              bouche="miaou", regard=(-0.3, -0.4))
+
+    elif pose == "agace":
+        # AGACÉ. Assis, mais les oreilles RABATTUES en arrière et la queue qui fouette le sol.
+        # Le chat agacé ne bouge presque pas — tout est dans les oreilles couchées, qui sont le
+        # signal que l'animal donne avant de griffer.
+        p.setPen(plume)
+        p.setBrush(rb.corps)
+        c = QPainterPath()
+        c.moveTo(34, 86)
+        c.cubicTo(28, 62, 38, 50, 50, 50)
+        c.cubicTo(62, 50, 72, 62, 66, 86)
+        c.closeSubpath()
+        p.drawPath(c)
+        p.setBrush(Qt.NoBrush)
+        # `_sway` est multiplié par quatre : le fouettement de la queue est nerveux et ample,
+        # c'est lui qui dit l'agacement quand le reste du corps est immobile.
+        _ligne(p, _queue_balancee(_QUEUES["agace"], _sway * 4.0), q_coul, 8 * q_ep)
+        _tete(p, rb, 50, 38, 15, contour, anim=anim, oreilles=1.0, yeux="fendus",
+              regard=regard)
+
+    elif pose == "reveil":
+        # LE RÉVEIL. Encore couché, mais la tête se lève et les yeux s'entrouvrent. C'est
+        # l'image entre « dort » et « assis » : sans elle, le chat passe du sommeil à la station
+        # assise d'une image à l'autre, ce qui donne un sursaut plutôt qu'un réveil.
+        p.setPen(plume)
+        p.setBrush(rb.corps)
+        p.drawPath(_e(54, 72, 29, 16))
+        p.setBrush(Qt.NoBrush)
+        _ligne(p, _queue_balancee(_QUEUES["reveil"], _sway * 0.6), q_coul, 8 * q_ep)
+        _tete(p, rb, 30, 52, 14, contour, endormi=True, anim=anim, oreilles=0.35,
+              regard=regard)
+
 
 
 # --------------------------------------------------------------------------- catalogue des robes
@@ -967,18 +1377,19 @@ ROBES: List[Robe] = [
          oreille_interne=QColor(132, 110, 116)),
     Robe("smoking", "smoking", QColor(70, 70, 78), QColor(50, 50, 58), QColor(250, 250, 252),
          QColor(96, 160, 210), "smoking", nez=QColor(214, 160, 170)),
-    Robe("blanc-tache", "blanc, tache à l'œil", QColor(250, 250, 252), QColor(96, 92, 104),
-         QColor(255, 255, 255), QColor(110, 168, 200), "tache", contour=QColor(96, 92, 106)),
-    Robe("tricolore", "tricolore", QColor(250, 248, 246), QColor(232, 150, 70),
-         QColor(255, 255, 255), QColor(120, 160, 96), "tricolore", contour=QColor(104, 96, 92)),
+    Robe("blanc-tache", "blanc, tache à l'œil", QColor(240, 240, 246), QColor(96, 92, 104),
+         QColor(252, 252, 255), QColor(110, 168, 200), "tache", contour=QColor(84, 80, 94)),
+    Robe("tricolore", "tricolore", QColor(243, 240, 236), QColor(232, 150, 70),
+         QColor(253, 252, 250), QColor(120, 160, 96), "tricolore", contour=QColor(92, 84, 80)),
     Robe("ecaille", "écaille de tortue", QColor(92, 74, 66), QColor(226, 146, 52),
          QColor(214, 186, 150), QColor(196, 150, 70), "ecaille", nez=QColor(150, 110, 104)),
     # ---- races
-    Robe("siamois", "siamois", QColor(238, 224, 196), QColor(104, 86, 78), QColor(250, 242, 226),
-         QColor(96, 168, 212), "colorpoint", oreilles="grandes"),
-    Robe("ragdoll", "ragdoll", QColor(246, 238, 224), QColor(132, 114, 126),
-         QColor(252, 248, 240), QColor(88, 150, 226), "colorpoint", queue_touffue=2.0,
-         contour=QColor(150, 140, 146)),
+    Robe("siamois", "siamois", QColor(234, 219, 189), QColor(104, 86, 78), QColor(247, 238, 219),
+         QColor(96, 168, 212), "colorpoint", oreilles="grandes",
+         contour=QColor(146, 130, 110)),
+    Robe("ragdoll", "ragdoll", QColor(238, 229, 213), QColor(132, 114, 126),
+         QColor(250, 245, 236), QColor(88, 150, 226), "colorpoint", queue_touffue=2.0,
+         contour=QColor(128, 118, 124)),
     Robe("bleu-russe", "bleu russe", QColor(148, 164, 180), QColor(110, 128, 146),
          QColor(214, 226, 238), QColor(120, 186, 120), "uni", oreilles="grandes"),
     Robe("chartreux", "chartreux", QColor(134, 150, 166), QColor(104, 120, 138),
@@ -1000,7 +1411,7 @@ ROBES: List[Robe] = [
          QColor(240, 236, 228), QColor(176, 154, 86), "manul",
          oreilles="basses", joues=1.0, trapu=1.0, queue_touffue=4.0, pupille="ronde",
          cerne_oeil=QColor(250, 248, 242), nez=QColor(74, 68, 62), sauvage=True),
-    Robe("manul-hiver", "manul, pelage d'hiver", QColor(214, 208, 196), QColor(120, 112, 102),
+    Robe("manul-hiver", "manul, pelage d'hiver", QColor(208, 202, 189), QColor(120, 112, 102),
          QColor(250, 248, 244), QColor(184, 162, 92), "manul",
          oreilles="basses", joues=1.0, trapu=1.0, queue_touffue=5.0, pupille="ronde",
          cerne_oeil=QColor(252, 251, 248), nez=QColor(78, 72, 66), sauvage=True),
@@ -1031,7 +1442,7 @@ def au_hasard(rng: Optional[random.Random] = None) -> Tuple[Robe, str]:
 def dessiner(p: QPainter, rb: Robe, style: str = "C", pose: str = "assis",
              taille: int = TAILLE, x: float = 0.0, y: float = 0.0,
              anim: Optional["Anim"] = None, miroir: bool = False,
-             regard: Tuple[float, float] = (0.0, 0.0)) -> None:
+             regard: Tuple[float, float] = (0.0, 0.0), chaton: bool = False) -> None:
     """Dessine le chat dans `p`, coin haut-gauche en (x, y), sur `taille` pixels de côté."""
     if style not in STYLES:
         raise ValueError(_tr("style inconnu : %r (attendus : %s)") % (style, ", ".join(STYLES)))
@@ -1066,6 +1477,15 @@ def dessiner(p: QPainter, rb: Robe, style: str = "C", pose: str = "assis",
     MARGE = 0.88
     sx = 1.0 + 0.11 * rb.trapu
     sy = 1.0 - 0.06 * rb.trapu
+    if chaton:
+        # UN CHATON N'EST PAS UN CHAT RÉDUIT.
+        #
+        # Réduire la taille du sprite donne un chat lointain, pas un petit. Ce qui fait lire
+        # « jeune » est la PROPORTION : la tête est énorme par rapport au corps, les pattes sont
+        # courtes, le corps est rond. On garde donc la même géométrie et l'on grossit la tête
+        # (voir `_tete`), en tassant légèrement le corps.
+        sx *= 1.04
+        sy *= 0.93
     k = taille / REFERENCE * MARGE
     p.translate(taille / 2.0, taille / 2.0)
     p.scale(k * sx, k * sy)
@@ -1096,9 +1516,27 @@ def dessiner(p: QPainter, rb: Robe, style: str = "C", pose: str = "assis",
         p.translate(REFERENCE, 0.0)
         p.scale(-1.0, 1.0)
         regard = (-regard[0], regard[1])
+    # L'OMBRE AU SOL.
+    #
+    # Elle ne dit rien de la robe et change tout au rendu : sans elle, un chat clair sur un fond
+    # clair est un dessin au trait qui flotte. Une tache douce sous les pattes le POSE, et elle
+    # fonctionne aussi bien sur un fond sombre, où elle ne se voit simplement pas. On l'omet
+    # pour les poses qui ne touchent pas le sol — un chat accroché au plafond ou en pleine chute
+    # n'a pas d'ombre à ses pieds.
+    if pose not in ("accroche", "tombe", "porte", "saut", "grimpe"):
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(0, 0, 0, 26))
+        p.drawPath(_e(50, 88, 26, 5.0))
+        p.setBrush(QColor(0, 0, 0, 20))
+        p.drawPath(_e(50, 88, 18, 3.4))
     cerne = TRAIT if style == "B" else rb.contour
     vue = _robe_du_style(rb, style)
-    _corps(p, vue, pose, cerne, anim, regard)
+    global _CHATON
+    _CHATON = bool(chaton)
+    try:
+        _corps(p, vue, pose, cerne, anim, regard)
+    finally:
+        _CHATON = False
     _marques_du_corps(p, vue, pose)
     _anneaux_de_queue(p, vue, pose, anim.queue() if anim is not None else 0.0)
     p.restore()
