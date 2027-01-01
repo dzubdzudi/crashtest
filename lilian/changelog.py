@@ -321,6 +321,44 @@ INSPIRED: List[Tuple[str, str]] = [
 # ----------------------------------------------------------------------------- journal des versions
 CHANGELOG: List[Release] = [
     Release(
+        "0.85.0", "2027-01-01",
+        "La caresse, le sommeil sur les boutons, la chasse avec feintes et sauts — et tout cela "
+        "dans les deux modes ; plus l'aplatissement des liaisons orientées en 2D",
+        added=[
+            "<b>On peut caresser le chat</b> en agitant le curseur sur son corps. Il faut un "
+            "vrai geste : l'agitation est cumulée et s'oublie avec le temps, si bien qu'un "
+            "curseur qui traverse le chat en ligne droite pour aller ailleurs ne déclenche rien.",
+            "<b>Il va dormir sur les boutons</b>, ce qui en bloque l'accès. Les rectangles sont "
+            "ceux des vrais boutons visibles de la fenêtre, relevés toutes les deux secondes : "
+            "un chat endormi À CÔTÉ d'un bouton ne bloque rien et ne fait rire personne. En "
+            "mode « bas », il ne vise que les boutons qu'il peut atteindre en marchant.",
+            "<b>La chasse est faite de pauses.</b> Il guette accroupi, fait un faux départ dans "
+            "la mauvaise direction, détale, puis bondit — avec quatre sortes de sauts, du petit "
+            "bond sur place au grand saut de 95 px. Un chat qui irait droit sur le curseur à "
+            "vitesse constante ne serait qu'un curseur qui en suit un autre.",
+            "<b>Tout vaut aussi en mode libre</b>, y compris la grimpe et l'accrochage au "
+            "plafond — c'est même là qu'ils ont le plus de sens. En mode libre il se déplace "
+            "dans les deux axes, et la pose devient « grimpe » dès que le mouvement est surtout "
+            "vertical : sans cela il aurait l'air de léviter.",
+            "<b>2D, clic droit : « Remplacer toutes les liaisons orientées par des liaisons dans "
+            "le plan ».</b> Les coins et les hachures redeviennent des traits ordinaires. "
+            "L'infobulle précise ce que la commande ne fait PAS : elle ne touche pas la "
+            "géométrie 3D, donc les configurations R/S et E/Z, qui se lisent sur elle, restent "
+            "affichées.",
+        ],
+        fixed=[
+            "<b>Deux pilotes se disputaient l'état du chat pendant la chasse.</b> La chasse "
+            "choisissait son étape, puis le choix d'activité ordinaire la remplaçait par "
+            "« assis » : le chat restait assis pendant que son automate courait.",
+            "<b>Un test de performance tombait sous charge.</b> Il exigeait une repeinture sous "
+            "33 ms en ABSOLU, ce qui mesure autant la machine que le code. Il compare désormais "
+            "le coût à 600 atomes à un étalon mesuré dans le même processus — une machine deux "
+            "fois plus lente rend les deux mesures deux fois plus lentes et le rapport ne bouge "
+            "pas. Un test qui signale une panne là où il n'y en a pas apprend à ne plus le "
+            "croire.",
+        ],
+    ),
+    Release(
         "0.84.0", "2027-01-01",
         "Le chat devient une vraie présence : dix-neuf poses, un comportement, et des réactions "
         "à ce qui se passe dans le logiciel",
