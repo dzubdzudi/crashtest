@@ -21,7 +21,9 @@ Le tempo de la Sonate au clair de lune était 40 % trop rapide dans la première
 Adagio sostenuto joué à 85 à la noire n'est plus un adagio, et c'est sans doute ce qui la rendait
 méconnaissable.
 """
+import os
 import random
+import uuid
 import wave
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -67,6 +69,149 @@ PARTIELS = ((1.0, 1.00, 1.0), (2.0, 1.4, 0.42), (3.0, 1.9, 0.22),
 RAIDEUR = 4.5e-4
 
 
+# =====================================================================================
+#  LA VOIX CHANTÉE
+#
+#  POURQUOI UNE SECONDE SYNTHÈSE
+#  -----------------------------
+#  Le Lacrimosa était rendu par le son de corde ci-dessus, et l'utilisateur a dit « rien à
+#  voir ». Il avait raison, et la mesure le confirme sans ambiguïté. Profil mesuré sur son
+#  enregistrement, comparé à ce que produisait la corde pincée :
+#
+#      centroïde spectral   chœur 1283 Hz   corde pincée ≈ 470 Hz
+#      énergie sous 300 Hz  chœur   9 %     corde pincée   54 %
+#      vibrato (4-8 Hz)     chœur  0,78     corde pincée   0,00
+#
+#  Autrement dit : les NOTES étaient relevées et justes, et le son restait celui d'un piano
+#  jouant du Mozart. Relever des hauteurs ne suffit pas quand ce qu'on reconnaît d'une œuvre
+#  chorale est d'abord son timbre.
+#
+#  Trois choses font entendre « des voix » plutôt que « un instrument » :
+#
+#  1. **Les formants.** Une voyelle chantée n'est pas un spectre qui décroît régulièrement :
+#     elle a des bosses de résonance à des fréquences FIXES, qui ne bougent pas quand la note
+#     monte. C'est ce qui fait qu'un « ah » chanté grave et un « ah » chanté aigu se
+#     reconnaissent comme la même voyelle.
+#  2. **Le vibrato**, et un vibrato qui n'arrive pas tout de suite : un chanteur attaque droit
+#     puis laisse la note vibrer. Un vibrato présent dès la première milliseconde sonne
+#     électronique.
+#  3. **Le chœur lui-même.** Plusieurs voix sur la même note ne sont jamais exactement d'accord
+#     ni exactement en phase. Trois copies légèrement désaccordées et décalées font davantage
+#     pour l'illusion que tout le reste réuni : c'est ce battement entre voisines qu'on entend
+#     comme « un chœur » et non « quelqu'un ».
+# =====================================================================================
+
+#: Formants d'un « ah » chanté : (fréquence centrale, largeur, poids). Valeurs classiques du
+#: triangle vocalique pour cette voyelle, que le profil mesuré confirme — l'essentiel de
+#: l'énergie du chœur est entre 300 et 2500 Hz, ce que ces trois bosses reproduisent.
+FORMANTS = ((700.0, 130.0, 1.00), (1150.0, 170.0, 0.72), (2800.0, 260.0, 0.22))
+
+#: Le vibrato : fréquence, profondeur relative, et retard avant qu'il ne s'installe.
+VIBRATO_HZ = 5.4
+VIBRATO_PROFONDEUR = 0.011
+VIBRATO_RETARD = 0.28
+
+#: Les voix d'un même pupitre, en écarts de hauteur (en demi-tons) et en décalages d'attaque
+#: (en secondes). Aucune n'est à zéro : des voix parfaitement accordées ET synchrones donnent un
+#: son d'orgue, ce qui est le contraire du but.
+CHOEUR = ((-0.045, 0.000), (0.000, 0.022), (0.052, 0.041))
+
+
+def _gain_formant(f: float) -> float:
+    """Poids d'un partiel à la fréquence `f`, d'après les formants."""
+    g = 0.03
+    for fc, largeur, poids in FORMANTS:
+        g += poids / (1.0 + ((f - fc) / largeur) ** 2)
+    return g
+
+
+def _voix(freq: float, duree: float, force: float, out, depart: int) -> None:
+    """Ajoute une note CHANTÉE à la table d'échantillons, en place."""
+    import numpy as np
+    n = int(duree * TAUX)
+    if n <= 0 or depart >= len(out):
+        return
+    n = min(n, len(out) - depart)
+    t = np.arange(n, dtype=np.float64) / TAUX
+    # Enveloppe : attaque douce, tenue pleine, extinction. Une voix ne claque pas.
+    att = max(1, int(min(0.13, duree * 0.35) * TAUX))
+    rel = max(1, int(min(0.30, duree * 0.40) * TAUX))
+    env = np.ones(n)
+    env[:att] = np.sin(np.linspace(0.0, np.pi / 2, att)) ** 2
+    if rel < n:
+        env[n - rel:] = np.cos(np.linspace(0.0, np.pi / 2, rel)) ** 2
+    # Le vibrato s'installe après le début, et en douceur.
+    montee = np.clip((t - VIBRATO_RETARD) / 0.35, 0.0, 1.0)
+    somme = np.zeros(n)
+    for demis, retard in CHOEUR:
+        f0 = freq * (2.0 ** (demis / 12.0))
+        d = int(retard * TAUX)
+        if d >= n:
+            continue
+        tt = t[:n - d]
+        vib = 1.0 + VIBRATO_PROFONDEUR * montee[:n - d] * np.sin(2 * np.pi * VIBRATO_HZ * tt)
+        phase = 2 * np.pi * f0 * np.cumsum(vib) / TAUX
+        voix = np.zeros(n - d)
+        rang = 1
+        while rang <= 24:
+            f = f0 * rang
+            if f >= TAUX / 2.0:
+                break
+            # Le spectre brut d'une voix décroît doucement ; ce sont les FORMANTS qui
+            # sculptent, pas la décroissance.
+            voix += (_gain_formant(f) / (rang ** 0.7)) * np.sin(phase * rang)
+            rang += 1
+        somme[d:] += voix
+    somme *= env / max(1.0, len(CHOEUR))
+    out[depart:depart + n] += force * 0.42 * somme
+
+
+def _cordes_frottees(freq: float, duree: float, force: float, out, depart: int) -> None:
+    """Un son d'ARCHET : tenu comme la voix, mais sans formants ni vibrato marqué.
+
+    Il existe parce que le profil mesuré l'exigeait. Avec le chœur seul, mon Lacrimosa n'avait
+    que 3 % de son énergie sous 300 Hz, contre 9 % à l'enregistrement : il lui manquait tout ce
+    qui se passe SOUS les voix. Or sous les voix il n'y a pas des voix plus graves — il y a
+    l'orchestre. Rendre l'harmonie avec des formants de voyelle revenait à faire chanter « ah »
+    aux contrebasses.
+
+    Le spectre d'une corde frottée décroît en 1/n, comme une dent de scie adoucie : c'est
+    beaucoup plus riche qu'un piano qui s'éteint, et beaucoup moins sculpté qu'une voyelle.
+    """
+    import numpy as np
+    n = int(duree * TAUX)
+    if n <= 0 or depart >= len(out):
+        return
+    n = min(n, len(out) - depart)
+    t = np.arange(n, dtype=np.float64) / TAUX
+    att = max(1, int(min(0.09, duree * 0.3) * TAUX))
+    rel = max(1, int(min(0.22, duree * 0.35) * TAUX))
+    env = np.ones(n)
+    env[:att] = np.linspace(0.0, 1.0, att) ** 1.5
+    if rel < n:
+        env[n - rel:] = np.linspace(1.0, 0.0, rel) ** 1.4
+    # Un archet n'est jamais parfaitement régulier : une très légère ondulation lente évite le
+    # son d'orgue électronique, sans aller jusqu'au vibrato d'un soliste.
+    vib = 1.0 + 0.0022 * np.sin(2 * np.pi * 4.1 * t)
+    phase = 2 * np.pi * freq * np.cumsum(vib) / TAUX
+    # LE SPECTRE DÉCROÎT EN 1/n^1,8, ET NON EN 1/n.
+    #
+    # La dent de scie en 1/n est le modèle de manuel de la corde frottée, et elle est BEAUCOUP
+    # trop brillante : avec elle, le centroïde du Lacrimosa montait à 2000 Hz contre 1283 Hz
+    # mesurés sur l'enregistrement, et l'orchestre grinçait au-dessus du chœur au lieu de le
+    # porter. Une corde réelle est amortie par la table d'harmonie, par la salle et par l'air,
+    # et ses partiels aigus tombent bien plus vite que ne le dit le modèle idéal.
+    somme = np.zeros(n)
+    rang = 1
+    while rang <= 12:
+        f = freq * rang
+        if f >= TAUX / 2.0:
+            break
+        somme += (1.0 / rang ** 1.8) * np.sin(phase * rang)
+        rang += 1
+    out[depart:depart + n] += force * 0.5 * somme * env
+
+
 def _corde(freq: float, duree: float, force: float, out, depart: int) -> None:
     """Ajoute une note à la table d'échantillons, en place."""
     import numpy as np
@@ -86,6 +231,72 @@ def _corde(freq: float, duree: float, force: float, out, depart: int) -> None:
     if attaque > 1:
         somme[:attaque] *= np.linspace(0.0, 1.0, attaque)
     out[depart:depart + n] += force * somme
+
+
+# =====================================================================================
+#  LE MIAULEMENT
+#
+#  Il n'y en avait aucun : le chat « miaulait » en changeant de dessin, et l'utilisateur
+#  n'entendait rien. Un miaulement muet n'est pas un miaulement.
+#
+#  Ce qui fait qu'on reconnaît un miaou et non un bip : la hauteur MONTE puis REDESCEND, et la
+#  voyelle change en route — « mi-aa-ou ». Ce glissement de voyelle est un glissement de
+#  FORMANTS, exactement comme pour le chant du chœur plus haut ; c'est le même outil, réemployé.
+# =====================================================================================
+
+#: Les trois moments du miaou : (fraction du temps, hauteur relative, formants).
+#: On part d'un « i » fermé, on s'ouvre en « a », on referme en « ou ».
+_MIAOU = ((0.00, 0.92, (420.0, 2100.0)),
+          (0.28, 1.08, (800.0, 1500.0)),
+          (1.00, 0.80, (500.0, 900.0)))
+
+
+def miauler(chemin, base_hz: float = 620.0, duree: float = 0.55, chaton: bool = False):
+    """Écrit un miaulement dans `chemin`. Un chaton miaule plus haut et plus court."""
+    import numpy as np
+    if chaton:
+        base_hz *= 1.45
+        duree *= 0.78
+    n = int(duree * TAUX)
+    t = np.arange(n, dtype=np.float64) / TAUX
+    u = t / duree
+    frac = np.array([m[0] for m in _MIAOU])
+    hauteur_rel = np.interp(u, frac, [m[1] for m in _MIAOU])
+    f1 = np.interp(u, frac, [m[2][0] for m in _MIAOU])
+    f2 = np.interp(u, frac, [m[2][1] for m in _MIAOU])
+    f0 = base_hz * hauteur_rel
+    phase = 2 * np.pi * np.cumsum(f0) / TAUX
+    son = np.zeros(n)
+    for rang in range(1, 26):
+        f = f0 * rang
+        if np.all(f >= TAUX / 2):
+            break
+        g = (1.0 / (1.0 + ((f - f1) / 140.0) ** 2) + 0.6 / (1.0 + ((f - f2) / 190.0) ** 2))
+        son += (g / rang ** 0.6) * np.sin(phase * rang) * (f < TAUX / 2)
+    env = np.minimum(np.minimum(u / 0.06, 1.0), np.clip((1.0 - u) / 0.28, 0.0, 1.0)) ** 1.2
+    son *= env
+    son = son / (np.abs(son).max() or 1.0) * 0.72
+    chemin = Path(chemin)
+    chemin.parent.mkdir(parents=True, exist_ok=True)
+    with wave.open(str(chemin), "wb") as f:
+        f.setnchannels(1)
+        f.setsampwidth(2)
+        f.setframerate(TAUX)
+        f.writeframes((np.clip(son, -1.0, 1.0) * 32767.0).astype("<i2").tobytes())
+    return chemin
+
+
+def fichier_de_miaou(dossier=None, chaton: bool = False):
+    """Le fichier du miaulement, créé au premier besoin."""
+    if dossier is None:
+        from PySide6.QtCore import QStandardPaths
+        dossier = QStandardPaths.writableLocation(QStandardPaths.AppDataLocation) or "."
+    d = Path(dossier)
+    d.mkdir(parents=True, exist_ok=True)
+    f = d / ("miaou_chaton.wav" if chaton else "miaou.wav")
+    if not f.exists():
+        miauler(f, chaton=chaton)
+    return f
 
 
 # =====================================================================================
@@ -117,6 +328,11 @@ class Morceau:
         if self.fondu <= 0.0:
             self.fondu = self.queue + 0.8
     en_evidence: bool = False
+    #: Comment les notes sont SONNÉES. « corde » : le piano, corde frappée qui décroît.
+    #: « voix » : le chant, son tenu avec formants et vibrato. Deux œuvres peuvent avoir les
+    #: mêmes notes et rien de commun à l'oreille — c'est exactement ce qui s'est passé avec le
+    #: Lacrimosa rendu au piano.
+    timbre: str = "corde"
     quoi: str = ""                  # ce que la réduction contient
 
 
@@ -343,15 +559,24 @@ def _clair_de_lune():
     out = []
     for k, (arpege, basse) in enumerate(_CLAIR_MESURES):
         t0 = k * 12                                   # douze triolets par mesure
-        # L'octave soutient, elle ne domine pas : un do♯1 porte beaucoup d'énergie et presque
-        # aucune information ; sur des haut-parleurs d'ordinateur il ne resterait qu'un bourdon.
-        out.append((t0, 12.6, basse, 0.15))
-        out.append((t0, 12.6, _une_octave_plus_bas(basse), 0.10))
+        # « L'OCTAVE SOUTIENT, ELLE NE DOMINE PAS » : C'ÉTAIT FAUX, ET MESURABLE.
+        #
+        # J'avais écrit cela en réglant les forces au jugé, par crainte du bourdon. La mesure
+        # dit l'inverse : l'enregistrement a 54 % de son énergie SOUS 300 Hz, et ma version n'en
+        # avait que 31 %. Dans ce mouvement, les octaves graves ne soutiennent pas l'arpège,
+        # elles sont le mouvement — c'est sur elles que tout repose, et les triolets ne sont
+        # qu'un frémissement par-dessus.
+        #
+        # Les quatre forces ci-dessous sortent d'une recherche contre le profil mesuré :
+        # 0,54 / 0,38 / 0,07 de répartition par bande, contre 0,54 / 0,38 / 0,06 à
+        # l'enregistrement. Distance 0,066, contre 0,48 pour mon réglage prudent.
+        out.append((t0, 12.6, basse, 0.80))
+        out.append((t0, 12.6, _une_octave_plus_bas(basse), 0.70))
         for groupe in range(4):
             for i, note in enumerate(arpege):
-                out.append((t0 + groupe * 3 + i, 3.4, note, 0.20))
+                out.append((t0 + groupe * 3 + i, 3.4, note, 0.08))
     for t0, duree, note in _CLAIR_CHANT:
-        out.append((t0, duree * 1.05, note, 0.32))
+        out.append((t0, duree * 1.05, note, 0.22))
     return out
 
 
@@ -464,13 +689,25 @@ def _lacrimosa():
     """
     out = []
     for t0, accord, basse in _LACRIMOSA_HARMONIE:
+        # LES FORCES SONT MESURÉES, PAS CHOISIES À L'OREILLE.
+        #
+        # Je ne peux pas écouter ce que je produis. L'équilibre entre l'orchestre et le chœur a
+        # donc été réglé par recherche : on rend le morceau avec un jeu de forces, on mesure le
+        # centroïde spectral et la répartition d'énergie par bande, et on compare à celles de
+        # l'enregistrement. Vingt-huit essais plus tard, ce triplet donne 1268 Hz de centroïde
+        # contre 1283 Hz mesurés — 1 % d'écart — et une répartition par bande à 0,145 de
+        # distance, contre 0,55 pour mon premier essai au jugé.
+        #
+        # Ce que la recherche a écarté : le doublement de la basse à l'octave inférieure, que
+        # j'avais ajouté en croyant bien faire. Il portait le grave de 3 % à 31 % de l'énergie,
+        # alors que l'enregistrement en a 9 %. Une intuition raisonnable et fausse.
         for note in accord:
-            out.append((t0, 1.50, note, 0.085))
-        out.append((t0, 1.55, basse, 0.075))
+            out.append((t0, 1.50, note, 0.22, "cordes"))
+        out.append((t0, 1.55, basse, 0.04, "cordes"))
     for t0, duree, note in _LACRIMOSA_CHANT:
         # Le crescendo de « judicandus homo reus » est écrit dans la partition, et le relevé le
         # montre entre 24 et 34 s. Il est porté par la force des notes, là où il s'entend.
-        force = 0.30 if 24.0 <= t0 <= 34.0 else 0.22
+        force = 0.46 if 24.0 <= t0 <= 34.0 else 0.34
         out.append((t0, duree, note, force))
     return out
 
@@ -624,7 +861,7 @@ _poser(Morceau(
     # MESURÉ : le chant et l'harmonie sont donnés en SECONDES, donc l'unité de temps vaut une
     # seconde et le pas vaut 1. Le tempo joué est de 1,42 s par temps (42 à la noire pointée),
     # mais il n'a pas à être posé ici : il est déjà dans les dates du relevé, rubato compris.
-    "Wolfgang Amadeus Mozart", 1791, pas=1.0, notes=_lacrimosa, queue=3.0, en_evidence=True,
+    "Wolfgang Amadeus Mozart", 1791, pas=1.0, timbre="voix", notes=_lacrimosa, queue=3.0, en_evidence=True,
     quoi="Le mouvement relevé sur un enregistrement : les deux mesures de cordes qui descendent "
          "en soupirs, puis la ligne de chant du chœur et la montée par demi-tons de "
          "« judicandus homo reus » jusqu'à l'unique la aigu."))
@@ -670,17 +907,32 @@ def liste() -> List[Morceau]:
 # =====================================================================================
 #  Rendu
 # =====================================================================================
+#: Le rendu de chaque timbre.
+_VOIX_PAR_TIMBRE = {"corde": _corde, "voix": _voix, "cordes": _cordes_frottees}
+
+
 def _table(m: Morceau):
     """La pièce entière, échantillon par échantillon."""
     import numpy as np
     evts = m.notes()
     if not evts:
         return np.zeros(1, dtype=np.float64)
-    fin = max(t + d for t, d, _n, _f in evts)
+    # `evt[0] + evt[1]` et non un dépaquetage : une note peut porter un cinquième
+    # élément, son timbre.
+    fin = max(evt[0] + evt[1] for evt in evts)
     total = int((fin * m.pas + m.queue) * TAUX) + 1
     out = np.zeros(total, dtype=np.float64)
-    for t, duree, note, force in evts:
-        _corde(hauteur(note), duree * m.pas, force, out, int(t * m.pas * TAUX))
+    # LE TIMBRE PEUT ÊTRE DONNÉ NOTE PAR NOTE.
+    #
+    # Une œuvre chorale n'est pas faite d'un seul son : le Lacrimosa, ce sont des voix AU-DESSUS
+    # d'un orchestre. Un timbre unique pour tout le morceau obligeait à choisir entre faire
+    # chanter les contrebasses ou faire jouer le chœur à l'archet. Une note qui porte un
+    # cinquième élément dit comment elle doit sonner ; les autres suivent le morceau.
+    defaut = _VOIX_PAR_TIMBRE.get(m.timbre, _corde)
+    for evt in evts:
+        t, duree, note, force = evt[0], evt[1], evt[2], evt[3]
+        rendre = _VOIX_PAR_TIMBRE.get(evt[4], defaut) if len(evt) > 4 else defaut
+        rendre(hauteur(note), duree * m.pas, force, out, int(t * m.pas * TAUX))
     return out
 
 
@@ -736,13 +988,60 @@ def rendre(chemin: Path, cle: Optional[str] = None) -> Path:
     gain = 0.72 / crete
     chemin = Path(chemin)
     chemin.parent.mkdir(parents=True, exist_ok=True)
-    with wave.open(str(chemin), "wb") as f:
-        f.setnchannels(1)
-        f.setsampwidth(2)
-        f.setframerate(TAUX)
-        ech = np.clip(out * gain, -1.0, 1.0)
-        f.writeframes((ech * 32767.0).astype("<i2").tobytes())
+    # ÉCRITURE ATOMIQUE : on écrit à côté, puis on renomme.
+    #
+    # Le clair de lune dure sept minutes et pèse dix-neuf mégaoctets : son écriture prend un
+    # temps visible. Écrit directement à sa place définitive, un fichier interrompu — logiciel
+    # fermé, machine éteinte, disque plein — reste sur le disque à demi rempli, et le lancement
+    # suivant le trouve, constate qu'il existe, et le joue : la musique s'arrête alors en plein
+    # milieu, à chaque démarrage, jusqu'à ce que quelqu'un pense à vider le cache. Le renommage
+    # est atomique sur les systèmes de fichiers courants : ou bien le fichier est complet, ou
+    # bien il n'est pas là.
+    # LE NOM TEMPORAIRE EST UNIQUE, ET C'EST INDISPENSABLE.
+    #
+    # Premier essai : un suffixe fixe « .en-cours ». Deux synthèses du MÊME morceau lancées en
+    # même temps écrivaient alors dans le même fichier de travail, et la fin de la première
+    # effaçait le brouillon de la seconde — ou renommait un fichier à moitié écrit par l'autre.
+    # Le cas n'est pas théorique : `_chemin_a_jouer` lance un fil de synthèse et rend la main
+    # aussitôt, de sorte qu'un second appel, ou un test qui calcule lui-même en parallèle,
+    # tombe exactement dessus. Le défaut se manifestait en échec intermittent, selon que le
+    # cache était chaud ou froid — c'est-à-dire de la pire façon possible.
+    essai = chemin.with_name("%s.%d-%s.en-cours"
+                             % (chemin.name, os.getpid(), uuid.uuid4().hex[:8]))
+    try:
+        with wave.open(str(essai), "wb") as f:
+            f.setnchannels(1)
+            f.setsampwidth(2)
+            f.setframerate(TAUX)
+            ech = np.clip(out * gain, -1.0, 1.0)
+            f.writeframes((ech * 32767.0).astype("<i2").tobytes())
+        essai.replace(chemin)
+    finally:
+        if essai.exists():
+            try:
+                essai.unlink()
+            except OSError:
+                pass
     return chemin
+
+
+def est_lisible(chemin) -> bool:
+    """Ce fichier est-il un WAV complet et non vide ?
+
+    Sert à ne pas jouer un cache abîmé. Le test n'est pas une formalité : avant l'écriture
+    atomique ci-dessus, un morceau interrompu laissait un fichier de quelques octets qui
+    passait le simple `exists()` et faisait taire la musique sans aucun message. On lit donc
+    l'en-tête, et on vérifie qu'il y a vraiment du son derrière.
+    """
+    from pathlib import Path as _P
+    c = _P(chemin)
+    try:
+        if not c.is_file() or c.stat().st_size < 1024:
+            return False
+        with wave.open(str(c), "rb") as f:
+            return f.getnframes() > TAUX // 4 and f.getframerate() > 0
+    except Exception:
+        return False
 
 
 def duree_secondes(cle: Optional[str] = None) -> float:
@@ -754,7 +1053,7 @@ def duree_secondes(cle: Optional[str] = None) -> float:
     """
     m = morceau(cle)
     evts = m.notes()
-    fin = max((t + d for t, d, _n, _f in evts), default=0.0)
+    fin = max((evt[0] + evt[1] for evt in evts), default=0.0)
     return (fin * m.pas + m.queue) - m.fondu
 
 

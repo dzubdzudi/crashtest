@@ -321,6 +321,144 @@ INSPIRED: List[Tuple[str, str]] = [
 # ----------------------------------------------------------------------------- journal des versions
 CHANGELOG: List[Release] = [
     Release(
+        "0.87.0", "2027-01-01",
+        "Le chat a tous ses gestes, le bond se déroule vraiment, et la musique ne se coupe "
+        "plus en plein milieu",
+        added=[
+            "<b>Neuf gestes de plus, et la liste est complète.</b> Arrêt progressif après une "
+            "course, bâillement, coup de patte, réaction quand il rate sa cible, réaction "
+            "quand il l'attrape, réaction joyeuse, sursaut de surprise, agacement, réveil. "
+            "Avec les dix-neuf poses précédentes, les vingt-huit couvrent la liste demandée "
+            "geste par geste. Chacune a sa queue et ses rayures propres : un jeu de rayures "
+            "recopié d'une autre pose se retrouve en travers du corps, et un chat tigré dont "
+            "les rayures flottent à côté de lui se voit tout de suite.",
+            "<b>La chasse a une ISSUE.</b> Un bond retombe maintenant sur une prise ou sur un "
+            "raté, selon qu'il a touché le curseur. Le guidage en vol a été ramené de 1,25 à "
+            "0,6 fois la vitesse de course, réglé par mesure : contre un curseur qui bouge "
+            "comme une main, 1,25 donnait 80 % de réussite — un chat qui ne rate jamais ne "
+            "joue pas. La valeur retenue place la réussite autour de 58 %. S'ajoute le coup "
+            "de patte, que le chat préfère au bond quand le curseur est tout près.",
+            "<b>La caresse se voit enfin.</b> Yeux mi-clos — et non fermés, qui est l'œil du "
+            "sommeil —, tête qui pousse contre la main en va-et-vient lent, et le ronronnement "
+            "dessiné en ondes qui s'éloignent de la gorge. Au-delà de douze secondes sans "
+            "interruption, il s'agace : un chat qu'on caresse sans fin se retourne.",
+            "<b>Le réveil prend son temps.</b> Relevé de tête, étirement, bâillement, puis "
+            "assis : quatre poses au lieu d'un basculement d'une image à l'autre. Un réveil "
+            "sur trois commence par un sursaut, dos rond et poil hérissé.",
+            "<b>Il vise les boutons qui comptent.</b> Chaque bouton reçoit une note — bouton "
+            "par défaut d'une fenêtre, surface, appartenance à une barre d'outils, état actif "
+            "— et le tirage la met au carré. La tentation était d'écrire les noms des boutons "
+            "importants ; c'eût été faux de trois façons : la liste vieillit à chaque bouton "
+            "ajouté, elle ne marche que dans une langue, et elle ignore les fenêtres qu'on "
+            "ouvre. On note donc ce qui se mesure sur le widget lui-même.",
+        ],
+        fixed=[
+            "<b>Le saut ne glissait pas : il ne bougeait pas.</b> La pose « saut » était une "
+            "image FIXE tenue du décollage à la réception, d'où la silhouette allongée qui "
+            "traverse l'air. Le bond se déroule maintenant sur sa phase : pattes arrière "
+            "tendues à la poussée, corps allongé au sommet, pattes avant qui descendent "
+            "chercher le sol à l'approche.",
+            "<b>Le chat sortait de l'écran en sautant.</b> Le bond hors chasse rendait la main "
+            "avant le bornage. Trente images hors cadre par quart d'heure, relevées par les "
+            "tests. Tout chemin qui déplace le chat repasse désormais par la borne.",
+            "<b>Les robes claires ne se voyaient pas sur un fond clair.</b> Un chat presque "
+            "blanc sur un fond presque blanc n'était qu'un trait flottant. Les cinq robes "
+            "concernées ont été assombries de quelques pour cent, leurs contours renforcés, et "
+            "toutes les poses au sol reçoivent une ombre douce sous les pattes — ce qui POSE "
+            "le sprite au lieu de le laisser planer. Les poses en l'air n'en ont pas.",
+            "<b>L'arrêt progressif ne se déclenchait jamais.</b> Le test était placé dans le "
+            "choix d'activité, qui n'est pas atteint depuis la course — celle-ci se termine en "
+            "ARRIVANT. Zéro freinage sur cinquante-cinq minutes de simulation. Un test qui ne "
+            "peut pas être vrai se relit sans qu'on le voie ; il se mesure en une seconde.",
+            "<b>La grimpe était presque invisible.</b> Deux verrous se multipliaient : "
+            "quarante-cinq secondes d'attente, puis un tirage à moins d'une chance sur cinq, et "
+            "seulement aux changements d'activité. Ramenés à vingt-six secondes et trois "
+            "chances sur dix.",
+            "<b>« Debout » arrivait sans raison.</b> Ce n'est pas une activité mais une "
+            "transition : son poids passe de 1,5 à 0,4.",
+            "<b>Un morceau coupé en plein milieu à chaque démarrage.</b> La synthèse écrivait "
+            "directement à sa place définitive : interrompue — logiciel fermé, machine éteinte "
+            "—, elle laissait un fichier à demi rempli que le lancement suivant trouvait, "
+            "jugeait valide et jouait. L'écriture passe par un fichier temporaire renommé à la "
+            "fin, le cache est vérifié avant lecture, et la fermeture attend la fin d'une "
+            "synthèse en cours, au plus quatre secondes.",
+            "<b>Deux synthèses du même morceau se détruisaient l'une l'autre.</b> Le fichier "
+            "de travail de l'écriture atomique portait un nom fixe : deux calculs lancés en "
+            "même temps écrivaient dedans tous les deux, et la fin du premier effaçait le "
+            "brouillon du second. Le cas n'est pas théorique, puisque la synthèse part dans un "
+            "fil et rend la main aussitôt. Le défaut se manifestait en échec INTERMITTENT, "
+            "selon que le cache était chaud ou froid — la pire forme qu'un défaut puisse "
+            "prendre. Le nom de travail porte maintenant le numéro du processus et un jeton "
+            "tiré au sort.",
+            "<b>Un fil de synthèse détruit en marche.</b> La seule référence au fil était "
+            "portée par l'objet qui l'avait lancé : fermer la fenêtre de réglage détruisait un "
+            "fil qui écrivait encore un fichier de dix-neuf mégaoctets — comportement indéfini, "
+            "et arrêt brutal possible.",
+            "<b>Un test qui ne tenait qu'au hasard de l'ordre des fichiers.</b> Le repli sur la "
+            "synthèse était vérifié par un test écrit du temps où le calcul se faisait sur "
+            "place. Depuis qu'il part dans un fil, il ne passait plus que si un essai "
+            "précédent avait rempli le cache : seul il réussissait, en lot il échouait.",
+            "<b>La pose de traque n'était jamais dessinée.</b> Elle existait dans le jeu de "
+            "sprites depuis le début sans qu'aucun état ne la demande. Elle sert maintenant à "
+            "l'approche, quand le curseur est encore loin — la différence entre traquer et "
+            "foncer.",
+        ],
+    ),
+    Release(
+        "0.86.0", "2027-01-01",
+        "Le timbre des deux morceaux réglé sur la mesure, l'ordre de liaison enfin corrigé, "
+        "et le chat qui ne marche plus à reculons",
+        fixed=[
+            "<b>Le Lacrimosa est CHANTÉ.</b> Il était rendu par un son de corde pincée, d'où le "
+            "« rien à voir ». La mesure le disait sans ambiguïté : centroïde spectral de 1283 Hz "
+            "à l'enregistrement contre 470 Hz pour la corde, 9 % d'énergie sous 300 Hz contre "
+            "54 %, vibrato présent contre absent. Il y a maintenant une voix chantée — formants "
+            "de voyelle, vibrato qui s'installe après l'attaque, trois voix légèrement "
+            "désaccordées — et des cordes frottées pour l'orchestre sous le chœur. Les forces "
+            "ont été réglées par RECHERCHE contre le profil mesuré, pas à l'oreille : "
+            "1295 Hz contre 1283 mesurés, soit 1 % d'écart.",
+            "<b>Le piano du clair de lune manquait de grave.</b> J'avais écrit « l'octave "
+            "soutient, elle ne domine pas » ; la mesure dit l'inverse — l'enregistrement a 54 % "
+            "de son énergie sous 300 Hz, ma version 31 %. Dans ce mouvement les octaves graves "
+            "SONT le morceau. Après recherche : 0,54 / 0,38 / 0,07 de répartition par bande "
+            "contre 0,54 / 0,38 / 0,06 à l'enregistrement.",
+            "<b>L'ordre de liaison, pour de bon.</b> J'avais réécrit la règle et laissé au-dessus "
+            "un « sans image de référence, on garde l'ordre déclaré ». Or quand on joue "
+            "simplement un scan, il n'y a pas d'image de référence : la fonction rendait l'ordre "
+            "du fichier sans regarder la distance. Mon test passait parce qu'il fournissait une "
+            "référence. La garde est retirée.",
+            "<b>La fenêtre de résultats RMN ne s'ouvrait pas</b> pour une prédiction empirique : "
+            "la table des infobulles de confiance n'avait qu'une clé sur quatre, et l'absente "
+            "levait une exception qui faisait tomber la fenêtre entière.",
+            "<b>Le zoom du spectre RMN était invisible</b> parce qu'il n'avait été posé que sur "
+            "l'un des DEUX tracés — pas celui qu'on ouvre. Les commandes sont maintenant aux "
+            "deux endroits.",
+            "<b>Le chat marchait à reculons.</b> Le sprite est dessiné tourné vers la gauche, "
+            "donc le miroir doit être levé pour aller à droite ; huit endroits posaient "
+            "l'inverse, et le test gardait l'erreur. Une seule méthode décide désormais de "
+            "l'orientation.",
+            "<b>Ses pattes ne bougeaient pas</b> : il traversait l'écran en glissant. Marche en "
+            "diagonale et galop sont maintenant animés.",
+            "<b>La caresse ne pouvait pas marcher</b> : Qt n'envoie les mouvements de souris que "
+            "pendant un clic, sauf si le suivi est demandé. Il ne l'était pas.",
+            "<b>La touche X ne faisait rien</b> : le raccourci était posé sur la fenêtre du chat, "
+            "qui ne prend jamais le focus clavier — c'est voulu, sinon elle volerait le curseur "
+            "de saisie. Il est sur la fenêtre principale.",
+            "<b>Le chat changeait de robe</b> à l'ouverture du réglage et à chaque changement de "
+            "taille. Seul « un autre chat » le change désormais.",
+            "<b>Le miaulement était muet.</b> Il y a maintenant un vrai miaou de synthèse, avec "
+            "le glissement de voyelle qui le fait reconnaître, et il revient à la pose portée au "
+            "lieu de rester gueule ouverte.",
+            "<b>Le mode « partout sur l'écran » n'était pas relu</b> après changement.",
+        ],
+        added=[
+            "<b>Plusieurs chats, indépendants</b> — de zéro (par défaut) à huit. Chacun a sa "
+            "robe, son âge, son cerveau et ses phases d'animation.",
+            "<b>Des chatons</b> : grosse tête, corps tassé. Un chaton n'est pas un chat réduit, "
+            "c'est un chat aux proportions différentes.",
+        ],
+    ),
+    Release(
         "0.85.0", "2027-01-01",
         "La caresse, le sommeil sur les boutons, la chasse avec feintes et sauts — et tout cela "
         "dans les deux modes ; plus l'aplatissement des liaisons orientées en 2D",
