@@ -270,17 +270,24 @@ class LesReglagesDuChat(unittest.TestCase):
     def test_le_compteur_n_applique_pas_a_chaque_cran(self):
         """LE DÉFAUT : « le bouton pour augmenter le nombre bug, il passe de 1 à 8 tout seul ».
 
-        Ce n'est pas le compteur qui s'emballe : c'est l'application qui est lente. Chaque cran
-        créait aussitôt une fenêtre sans cadre et translucide ; pendant ce temps l'auto-répétition
-        de Qt empilait des clics, tous traités au retour. On attend donc que la valeur se soit
-        arrêtée de bouger avant d'appliquer quoi que ce soit.
+        Ce n'est pas le compteur qui s'emballait : chaque cran créait aussitôt une fenêtre sans
+        cadre et translucide, et pendant ce temps l'auto-répétition de Qt empilait des clics,
+        tous traités au retour.
+
+        LE REMÈDE A CHANGÉ DEPUIS, ET CE TEST AVEC LUI. Un délai d'inactivité réglait
+        l'emballement mais laissait un défaut plus discret : en tapant « 80 » au clavier,
+        l'étape intermédiaire « 8 » s'appliquait. L'application est désormais commandée par un
+        bouton. Ce qui reste vrai — et c'est le fond du test — est qu'un cran du compteur
+        n'applique RIEN par lui-même ; on ne vérifie plus le mécanisme, mais l'effet.
         """
         f = self._fenetre()
-        self.assertTrue(hasattr(f, "_attente"), "aucun délai entre le cran et l'application")
-        self.assertTrue(f._attente.isSingleShot())
-        self.assertGreaterEqual(f._attente.interval(), 120)
-        f.nombre.setValue(3)
-        self.assertTrue(f._attente.isActive(), "le cran applique immédiatement")
+        from lilian.ui import chat_fenetre as CF
+        avant = CF.nombre()
+        self.addCleanup(CF.poser_nombre, avant)
+        f.nombre.setValue(min(CF.NOMBRE_MAX, avant + 5))
+        self.assertEqual(CF.nombre(), avant,
+                         "un cran du compteur a appliqué le changement tout seul")
+        self.assertTrue(hasattr(f, "b_appliquer"), "aucun bouton pour appliquer")
 
     def test_un_chaton_est_deux_fois_plus_petit(self):
         from lilian.ui import chat_fenetre as CF

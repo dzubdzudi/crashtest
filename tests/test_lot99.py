@@ -287,8 +287,17 @@ class LeScanMontreCeQuiSePasse(unittest.TestCase):
         return False
 
     def test_l_avancement_ne_defile_pas(self):
+        """L'AVANCEMENT A ÉTÉ SÉPARÉ DU JOURNAL DEPUIS, et ce test suit.
+
+        Les deux ne faisaient qu'un : `scan_run` portait la barre, le pourcentage, puis un
+        journal de quatre-vingt-seize pixels. Épingler ce bloc épinglait donc aussi le journal,
+        et l'ensemble devenait assez haut pour que la barre — en haut du bloc — sorte malgré
+        tout de la fenêtre. Ce sont deux choses de nature différente : l'une qu'on surveille,
+        l'autre qu'on consulte. C'est désormais `scan_avancement` qui est épinglé, et le
+        journal reste dans la page, où il a la place de s'étendre.
+        """
         w = self._panneau()
-        self.assertFalse(self._dans_le_defilement(w, w.scan_run),
+        self.assertFalse(self._dans_le_defilement(w, w.scan_avancement),
                          "la barre d'avancement est dans la zone qui défile")
 
     def test_les_commandes_d_animation_ne_defilent_pas(self):
