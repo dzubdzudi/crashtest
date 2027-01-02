@@ -326,6 +326,20 @@ class NmrPanel(QWidget):
         self.split.setStretchFactor(2, 1)
         outer.addWidget(self.split, 1)
 
+    def _dossier_de_travail(self) -> str:
+        """Le dossier du calcul, que `workdir` soit un chemin ou une fonction qui le donne.
+
+        Les deux usages coexistent : la fenêtre principale passe une fonction, parce que le
+        dossier dépend du genre de calcul et n'existe qu'au moment de lancer ; les essais
+        passent un chemin déjà créé. Écrire `self._dossier_de_travail()` partout tombe sur le second,
+        écrire `self.workdir` tombe sur le premier. Un seul endroit tranche.
+        """
+        w = self.workdir
+        try:
+            return str(w() if callable(w) else w)
+        except Exception:
+            return ""
+
     # ------------------------------------------------------------ calcul
     def start(self):
         m = self.get_mol()
@@ -335,6 +349,48 @@ class NmrPanel(QWidget):
         if self.thread and self.thread.isRunning():
             return
         s = self.cfg.values()
+        # LE CODE DE REPRODUCTIBILITÉ EST FABRIQUÉ ICI, AU LANCEMENT.
+        #
+        # Il ne l'était pas, et c'est la cause réelle de « double-clic sur le résultat ne
+        # rouvre rien ». Le panneau RMN enregistrait son résultat avec un dossier VIDE et un
+        # code VIDE ; la liste des résultats recevait donc une entrée qui ne désignait aucun
+        # calcul, et la réouverture répondait, à juste titre, qu'il n'y avait rien à rouvrir.
+        # Les correctifs précédents portaient sur la LECTURE de ces données — ils étaient
+        # justes et sans objet, puisque rien n'était écrit.
+        #
+        # Deux chemins mènent à un calcul RMN : le panneau de calcul, qui fabriquait son code
+        # depuis toujours, et ce panneau-ci, qui ne le faisait pas. Une obligation du projet —
+        # tout calcul produit un code unique — tenue à un endroit sur deux ne tient pas.
+        self._params = {
+            "engine": "pyscf", "task": "nmr",
+            "level": qmnmr.pyscfrun.level_slug(s.level_index),
+            "solvent": [s.pcm_model, s.solvent], "charge": s.charge, "mult": s.multiplicity,
+            "conformers": s.conformers, "n_conf_max": s.n_conf_max,
+            "boltzmann_cut": s.boltzmann_cut, "temperature": s.temperature,
+            "optimize": s.optimize, "tms": s.tms_reference,
+            "polar_correction": s.polar_correction, "polar_shifts": dict(s.polar_shifts),
+            "average_equivalent": s.average_equivalent}
+        try:
+            from lilian.repro import code as _repro
+            els = [a.el for a in m.atoms]
+            xyz = [(a.x, a.y, a.z) for a in m.atoms]
+            self._params["code"] = _repro.encode_nmr(self._params, _repro.xyz_hash(els, xyz))
+        except Exception as e:
+            # UN ÉCHEC ICI SE VOIT DANS LE JOURNAL, il ne disparaît pas.
+            #
+            # La première version de ces lignes lisait `a.element`, attribut qui n'existe pas —
+            # il s'appelle `el`. L'exception était avalée par un `except` muet, le code
+            # ressortait vide, et le symptôme se manifestait beaucoup plus loin : un résultat
+            # sans code, donc impossible à rouvrir. Un `except` qui ne dit rien transforme une
+            # faute de frappe en défaut de comportement, et déplace le diagnostic à l'autre
+            # bout du logiciel.
+            #
+            # Le calcul continue tout de même : le dossier suffit à rouvrir le résultat, et
+            # perdre un code vaut mieux que perdre un calcul.
+            self._params["code"] = ""
+            J.ajouter(self.log, _tr("Code de reproductibilité non calculé : %s")
+                      % tr_erreur(e))
+        self._dossier = self._dossier_de_travail()
         self.log.clear()
         self.bar.setValue(0)
         self.b_run.setEnabled(False)
@@ -342,7 +398,7 @@ class NmrPanel(QWidget):
         n = "1 conformère" if not s.conformers else _tr("jusqu'à %d conformères") % s.n_conf_max
         self.lbl.setText(_tr("Calcul lancé : %s, %s%s.") % (n, qmnmr.pyscfrun.level_slug(s.level_index),
                                                        ", TMS calculé" if s.tms_reference else ""))
-        self.thread = NmrThread(m, self.workdir(), s)
+        self.thread = NmrThread(m, self._dossier_de_travail(), s)
         self.thread.log.connect(self._on_log)
         self.thread.progress.connect(self._on_progress)
         self.thread.done.connect(self._finished)
@@ -375,6 +431,13 @@ class NmrPanel(QWidget):
             self.lbl.setText("⚠ " + str(res.get("error", "échec"))[:300])
             return
         self.bar.setValue(1000)
+        # Le dossier et le code rejoignent le résultat : c'est par eux que la liste des
+        # résultats saura quoi rouvrir. `run_nmr` pose déjà « dir » ; on ne l'écrase que s'il
+        # manque, pour ne pas contredire le moteur.
+        res.setdefault("dir", getattr(self, "_dossier", "") or self._dossier_de_travail())
+        if not res.get("code"):
+            res["code"] = (getattr(self, "_params", None) or {}).get("code", "")
+        res.setdefault("params", getattr(self, "_params", {}) or {})
         preds = res.get("preds") or []
         self._fill(preds, res)
         self.lbl.setText(_tr("Terminé : %d signal(s). Référence : %s.") % (len(preds), res.get("reference_how", "—")))
@@ -591,8 +654,9 @@ class NmrPanel(QWidget):
             b_plein.clicked.connect(lambda _c=False, tr=trace: tr.echelle_entiere())
             rang.addWidget(b_fit)
             rang.addWidget(b_plein)
-            rang.addWidget(QLabel(_tr("molette : zoomer · glisser : déplacer · "
-                                      "double-clic : tout voir")))
+            # La ligne d'aide « molette : zoomer · glisser : déplacer · double-clic : tout
+            # voir » a disparu avec les gestes qu'elle annonçait. Une aide qui décrit ce qui
+            # n'existe plus est pire que pas d'aide : elle fait chercher.
             self._spec_layout.addLayout(rang)
         if any(p["nucleus"] == "1H" for p in preds):
             note = QLabel(_tr(

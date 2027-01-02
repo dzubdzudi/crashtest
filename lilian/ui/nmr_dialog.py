@@ -6,6 +6,8 @@ from PySide6.QtGui import QColor, QFont, QPainter, QPen
 from PySide6.QtWidgets import (QDialog, QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QTabWidget,
                                QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
+import math
+
 from lilian.nmr.display import COLORS
 
 def _tr(s):
@@ -114,40 +116,18 @@ class StickPlot(QWidget):
         self.lo, self.hi = lo, hi
         self.update()
 
-    def wheelEvent(self, e):
-        """Zoome AUTOUR DU CURSEUR : c'est le pic qu'on vise qui doit rester sous la souris."""
-        if not self.width():
-            return super().wheelEvent(e)
-        crans = e.angleDelta().y() / 120.0
-        if not crans:
-            return super().wheelEvent(e)
-        f = 0.82 ** crans
-        x = e.position().x() / max(1.0, float(self.width()))
-        # l'axe des déplacements est inversé : la gauche porte les ppm ÉLEVÉS
-        sous_curseur = self.hi - x * (self.hi - self.lo)
-        demi = (self.hi - self.lo) * f / 2.0
-        centre = sous_curseur + (0.5 - x) * (self.hi - self.lo) * f
-        self.poser_echelle(centre - demi, centre + demi)
-        e.accept()
-
-    def mousePressEvent(self, e):
-        self._glisse = (e.position().x(), self.lo, self.hi)
-        super().mousePressEvent(e)
-
-    def mouseMoveEvent(self, e):
-        if self._glisse and self.width():
-            x0, lo0, hi0 = self._glisse
-            d = (e.position().x() - x0) / float(self.width()) * (hi0 - lo0)
-            self.poser_echelle(lo0 + d, hi0 + d)
-        super().mouseMoveEvent(e)
-
-    def mouseReleaseEvent(self, e):
-        self._glisse = None
-        super().mouseReleaseEvent(e)
-
-    def mouseDoubleClickEvent(self, e):
-        self.echelle_entiere()
-        e.accept()
+    # LE ZOOM À LA MOLETTE ET LE DÉPLACEMENT AU GLISSÉ ONT ÉTÉ RETIRÉS.
+    #
+    # Il y avait ici quatre gestes : molette pour zoomer autour du curseur, glissé pour
+    # déplacer, double-clic pour tout revoir, et une ligne d'aide sous le tracé pour les
+    # annoncer. L'utilisateur les a fait retirer — « c'est juste chiant », et l'aide avec.
+    #
+    # Le motif tient, et il n'est pas seulement affaire de goût : la molette sert d'abord à
+    # FAIRE DÉFILER le panneau, et un tracé qui la capture pour zoomer piège le geste le plus
+    # banal — on veut descendre la page, on se retrouve à dix fois l'échelle sans comprendre.
+    # Le réglage de l'axe se fait maintenant au chiffre, dans les deux champs d'intervalle
+    # placés au-dessus : on DIT la fenêtre qu'on veut au lieu de la chercher à tâtons, ce qui
+    # est plus sûr et se note dans un cahier.
 
     def poser_integration(self, on: bool):
         self.montrer_integration = bool(on)
@@ -156,6 +136,29 @@ class StickPlot(QWidget):
     def poser_multiplicite(self, on: bool):
         self.montrer_multiplicite = bool(on)
         self.update()
+
+    def _pas_de_graduation(self):
+        """Le pas des graduations principales et secondaires, pour l'étendue affichée.
+
+        On cherche le pas « rond » le plus proche d'un dixième de l'étendue : 1, 2 ou 5 fois
+        une puissance de dix. C'est la règle ordinaire des axes, et elle vaut ici parce qu'un
+        spectre se lit en comparant des positions — un repère à 0,17 ppm n'aide personne.
+        """
+        etendue = max(1e-6, self.hi - self.lo)
+        dix = 10.0 ** math.floor(math.log10(etendue / 10.0))
+        # ON PREND LE PAS QUI APPROCHE LE MIEUX DIX INTERVALLES, et non le premier pas rond
+        # au-dessus du dixième de l'étendue. Cette première formule ARRONDISSAIT TOUJOURS VERS
+        # LE HAUT : sur 0–12 ppm elle retenait 2 ppm, soit six intervalles là où un pas de
+        # 1 ppm en donne douze et serre bien mieux la cible ; sur 0–220 elle retenait 50, soit
+        # quatre intervalles pour tout un spectre carbone. Comparer les candidats et garder le
+        # plus proche de la cible coûte quatre divisions et donne la bonne densité partout.
+        candidats = [f * dix for f in (0.5, 1.0, 2.0, 5.0, 10.0, 20.0)]
+        grand = min(candidats, key=lambda pas: abs(etendue / pas - 10.0))
+        # Cinq subdivisions sous un pas de 1, 5 ou 10 ; quatre sous un pas de 2. Dans tous les
+        # cas un nombre entier de traits, donc aucun reste visible en bout d'axe.
+        rapport = grand / dix
+        sous = 4.0 if abs(rapport - 2.0) < 1e-9 or abs(rapport - 20.0) < 1e-9 else 5.0
+        return grand, grand / sous
 
     def _x(self, ppm):
         return 30 + (self.hi - ppm) / (self.hi - self.lo) * (self.width() - 44)
@@ -196,14 +199,37 @@ class StickPlot(QWidget):
         haut = 34 if self.montrer_integration else 20
         p.setPen(QColor(110, 110, 110))
         p.drawLine(30, base, w - 8, base)
-        step = 20 if self.hi - self.lo > 100 else 1
-        v = int(self.lo // step * step)
-        while v <= self.hi:
-            if v >= self.lo:
+        # LE PAS SUIT L'ÉTENDUE AFFICHÉE.
+        #
+        # Il valait 1 ppm dès que l'étendue descendait sous 100, quelle qu'elle fût ensuite.
+        # Sur l'axe complet de l'hydrogène — 0 à 12 ppm — cela donne treize repères, ce qui
+        # va ;
+        # mais resserré sur 0–2 ppm, justement pour séparer deux signaux voisins, il n'en
+        # restait plus que TROIS. On venait de gagner la résolution et l'on perdait la règle
+        # qui permet de la lire.
+        #
+        # On vise donc une dizaine d'intervalles quelle que soit l'étendue, en s'arrêtant sur
+        # un pas « rond » — 1, 2 ou 5 fois une puissance de dix — parce qu'une graduation à
+        # 0,17 ppm ne se lit pas. Des traits SECONDAIRES, non étiquetés, subdivisent chaque
+        # intervalle : ils donnent la position à l'œil sans encombrer de chiffres.
+        grand, petit = self._pas_de_graduation()
+        p.setPen(QColor(170, 170, 176))
+        v = math.floor(self.lo / petit) * petit
+        while v <= self.hi + 1e-9:
+            if v >= self.lo - 1e-9:
                 x = self._x(v)
-                p.drawLine(QPointF(x, base), QPointF(x, base + 5))
-                p.drawText(QRectF(x - 20, base + 6, 40, 14), Qt.AlignCenter, str(v))
-            v += step
+                p.drawLine(QPointF(x, base), QPointF(x, base + 3))
+            v += petit
+        p.setPen(QColor(110, 110, 110))
+        decimales = max(0, min(3, -int(math.floor(math.log10(grand))) if grand < 1 else 0))
+        v = math.floor(self.lo / grand) * grand
+        while v <= self.hi + 1e-9:
+            if v >= self.lo - 1e-9:
+                x = self._x(v)
+                p.drawLine(QPointF(x, base), QPointF(x, base + 6))
+                p.drawText(QRectF(x - 24, base + 7, 48, 14), Qt.AlignCenter,
+                           ("%.*f" % (decimales, v)) if decimales else str(int(round(v))))
+            v += grand
         p.drawText(4, 14, _tr("δ (ppm)"))
 
         massifs = self._massifs()
@@ -229,7 +255,9 @@ class StickPlot(QWidget):
             if forme and n_raies > 1:
                 p.setFont(petite)
                 p.setPen(QColor(90, 94, 104))
-                etiquette = forme["abrege"]
+                # Les noms de massifs étaient dessinés tels quels, donc en français, y
+                # compris dans l'interface anglaise — ils ne passaient par aucun traducteur.
+                etiquette = _tr(forme["abrege"])
                 if forme["premier_ordre_douteux"]:
                     # Δν ≈ J : le massif réel n'est plus un multiplet de Pascal. On le signale
                     # plutôt que de laisser croire que la forme dessinée est celle qu'on verra.
