@@ -668,9 +668,28 @@ class FenetreReglageChat(QDialog):
         self.etat.setWordWrap(True)
         self.etat.setStyleSheet("color:#5c6170;font-size:11px;")
         lay.addWidget(self.etat)
+        # UN BOUTON POUR APPLIQUER, ET C'EST LE RÉGLAGE LUI-MÊME QUI L'EXIGE.
+        #
+        # Le nombre et la taille s'appliquaient seuls, après un court délai d'inactivité. Ce
+        # délai résolvait bien l'emballement du compteur, mais il laissait un défaut plus
+        # discret : en tapant une taille au clavier, « 80 » devient successivement 8 puis 80,
+        # et l'étape intermédiaire s'applique — on voit les chats rapetisser, puis grandir,
+        # puis parfois se figer dans un état transitoire. Avec la souris, chaque cran reste une
+        # recréation complète des fenêtres, donc une saccade.
+        #
+        # Ce réglage-ci a une particularité qui tranche la question : l'appliquer DÉTRUIT et
+        # RECRÉE les chats. Ce n'est pas un aperçu qu'on ajuste en continu, c'est une opération.
+        # Une opération se déclenche, elle ne se devine pas.
+        rangb = QHBoxLayout()
+        self.b_appliquer = QPushButton(_tr("Appliquer les changements"))
+        self.b_appliquer.setDefault(True)
+        self.b_appliquer.clicked.connect(self._appliquer)
+        rangb.addStretch(1)
+        rangb.addWidget(self.b_appliquer)
         b = QPushButton(_tr("Fermer"))
         b.clicked.connect(self.accept)
-        lay.addWidget(b, 0, Qt.AlignRight)
+        rangb.addWidget(b)
+        lay.addLayout(rangb)
         # LE NOMBRE ET LA TAILLE PASSENT PAR UN DÉLAI, LES CASES À COCHER NON.
         #
         # LE DÉFAUT : « le bouton pour augmenter le nombre bug, il passe de 1 à 8 tout seul ».
@@ -683,18 +702,25 @@ class FenetreReglageChat(QDialog):
         # Le remède n'est pas de créer les fenêtres plus vite — sept fenêtres coûteront toujours
         # cher — mais de ne pas les créer à chaque cran. On attend que le compteur se soit
         # arrêté de bouger, et l'on applique une seule fois la valeur finale.
-        self._attente = QTimer(self)
-        self._attente.setSingleShot(True)
-        self._attente.setInterval(220)
-        self._attente.timeout.connect(self._appliquer)
+        # Les cases à cocher et le mode restent immédiats : ils ne recréent rien, ils
+        # changent un réglage sur des chats déjà là. Seuls le nombre et la taille attendent.
         self.chk_devant.toggled.connect(self._appliquer)
-        self.nombre.valueChanged.connect(self._plus_tard)
-        self.taille.valueChanged.connect(self._plus_tard)
+        self.nombre.valueChanged.connect(self._marquer_en_attente)
+        self.taille.valueChanged.connect(self._marquer_en_attente)
         self._appliquer()
 
-    def _plus_tard(self, *_a):
-        """Remet l'application à plus tard, et repousse l'échéance à chaque nouveau cran."""
-        self._attente.start()
+    def _marquer_en_attente(self, *_a):
+        """Dit que quelque chose attend d'être appliqué, sans rien appliquer.
+
+        Sans ce retour, un réglage modifié et non appliqué est indiscernable d'un réglage en
+        vigueur : on repart en croyant avoir changé la taille. Le bouton le dit lui-même.
+        """
+        en_retard = (self.nombre.value() != nombre()
+                     or int(self.taille.value()) != taille())
+        self.b_appliquer.setText(_tr("Appliquer les changements") +
+                                 (" •" if en_retard else ""))
+        self.etat.setText(_tr("Changements en attente — cliquez sur « Appliquer ».")
+                          if en_retard else "")
 
     def _changer_les_chats(self):
         """Le SEUL endroit qui change l'apparence des chats."""
@@ -710,7 +736,6 @@ class FenetreReglageChat(QDialog):
             for f in vivants))
 
     def _appliquer(self, *_a):
-        self._attente.stop()
         poser_nombre(self.nombre.value())
         poser_actif(self.nombre.value() > 0)
         poser_devant(self.chk_devant.isChecked())
@@ -721,6 +746,11 @@ class FenetreReglageChat(QDialog):
         for f in chats():
             f.cerveau.mode = mode()
         _reglages().setValue(CLE_TAILLE, int(self.taille.value()))
+        # Le repère d'attente se rafraîchit APRÈS l'application, sans quoi il resterait allumé
+        # alors qu'il n'y a plus rien à appliquer — ce qui est exactement le malentendu qu'il
+        # sert à éviter.
+        if hasattr(self, "b_appliquer"):
+            self._marquer_en_attente()
         appliquer(self.parent())
         vivants = chats()
         if not vivants:

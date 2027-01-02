@@ -386,11 +386,40 @@ def _marques_du_corps(p, rb, pose):
             p.drawLine(QPointF(mx + (x0 - mx) * 0.45, my + (y0 - my) * 0.45),
                        QPointF(mx + (x1 - mx) * 0.45, my + (y1 - my) * 0.45))
     elif rb.motif == "rosettes":
-        p.setPen(QPen(rb.marques, 1.6))
+        # DES ANNEAUX OUVERTS ET IRRÉGULIERS, ET NON DES OVALES FERMÉS EN GRILLE.
+        #
+        # Premier dessin : deux ovales fermés, aux fractions 0,25 et 0,75 de chaque barre. Sur
+        # une pose où le corps est horizontal et les barres régulièrement espacées, cela fait
+        # une grille de trois colonnes par deux rangées — et l'œil y lit « 888 ». L'utilisateur
+        # l'a signalé comme un chat portant des chiffres, ce qui décrit très exactement ce qu'on
+        # voit : aucune autre lecture ne s'impose devant trois anneaux alignés.
+        #
+        # La correction est aussi la plus juste : une rosette de bengal n'est pas un anneau
+        # fermé mais une tache cernée d'un arc INCOMPLET, et deux rosettes voisines ne sont
+        # jamais de même taille ni exactement alignées. On ouvre donc l'anneau, et l'on décale
+        # chaque rosette d'un peu — de façon déterministe, calculée sur ses indices, pour que le
+        # même chat garde les mêmes taches d'une image à l'autre et ne scintille pas.
+        p.setPen(QPen(rb.marques, 1.5, Qt.SolidLine, Qt.RoundCap))
         p.setBrush(Qt.NoBrush)
-        for (x0, y0), (x1, y1) in barres:
-            for f in (0.25, 0.75):
-                p.drawPath(_e(x0 + (x1 - x0) * f, y0 + (y1 - y0) * f, 2.6, 2.2))
+        for i, ((x0, y0), (x1, y1)) in enumerate(barres):
+            for j, f in enumerate((0.22, 0.58, 0.88)):
+                # Un décalage propre à chaque rosette, tiré d'un sinus de ses indices : cela se
+                # recalcule à l'identique et n'a besoin d'aucun état conservé.
+                g = math.sin(i * 2.7 + j * 5.1)
+                h = math.cos(i * 3.9 + j * 1.7)
+                if j == 2 and i % 2 == 0:
+                    continue             # une rosette sur six manque : c'est ce qui casse la grille
+                fx = x0 + (x1 - x0) * (f + 0.06 * g)
+                fy = y0 + (y1 - y0) * (f + 0.06 * g) + 1.1 * h
+                rx, ry = 2.5 + 0.7 * h, 2.1 + 0.5 * g
+                # L'arc laisse un quart de tour ouvert, et l'ouverture tourne avec la rosette.
+                depart = int((60.0 + 90.0 * g) * 16)
+                p.drawArc(QRectF(fx - rx, fy - ry, 2 * rx, 2 * ry), depart, 290 * 16)
+                p.setBrush(rb.marques)
+                p.setPen(Qt.NoPen)
+                p.drawPath(_e(fx, fy, rx * 0.34, ry * 0.34))   # le cœur sombre de la rosette
+                p.setPen(QPen(rb.marques, 1.5, Qt.SolidLine, Qt.RoundCap))
+                p.setBrush(Qt.NoBrush)
     elif rb.motif == "ecaille":
         p.setPen(Qt.NoPen)
         p.setBrush(rb.marques)

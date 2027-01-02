@@ -1949,19 +1949,35 @@ class CalcPanel(QWidget):
         # réduit à presque rien dès qu'il y a des résultats. Or pendant un scan on regarde l'onglet Scan :
         # on n'y voyait ni le pourcentage ni le journal, et il fallait retirer la poignée à la main pour
         # savoir si le calcul avançait. Ils sont donc redonnés ici, alimentés par les mêmes signaux.
-        self.scan_run = QWidget()
-        rv = QVBoxLayout(self.scan_run)
-        rv.setContentsMargins(0, 0, 0, 0)
-        rv.setSpacing(2)
-        rowb = QHBoxLayout()
+        # L'AVANCEMENT ET LE JOURNAL SONT SÉPARÉS, et c'est ce qui rend l'un fiable.
+        #
+        # Ils ne faisaient qu'un : un bloc contenant la barre, le pourcentage, puis un journal
+        # de quatre-vingt-seize pixels. Épingler ce bloc sous la zone défilante épinglait donc
+        # aussi le journal, et l'ensemble devenait assez haut pour que la barre — qui est en
+        # haut du bloc — se retrouve malgré tout hors de la fenêtre. « On ne voit toujours pas
+        # le pourcentage d'avancement ni le temps restant. »
+        #
+        # Ce sont deux choses de nature différente : l'avancement tient en une ligne et doit
+        # être TOUJOURS visible, le journal est un texte qu'on consulte et qui peut défiler.
+        # Les réunir obligeait à les traiter pareil. L'avancement est donc son propre widget,
+        # épinglé, minuscule ; le journal reste dans la page, où il a la place de s'étendre.
+        self.scan_avancement = QWidget()
+        ra = QHBoxLayout(self.scan_avancement)
+        ra.setContentsMargins(0, 0, 0, 0)
+        ra.setSpacing(6)
         self.scan_bar = QProgressBar()
         self.scan_bar.setRange(0, 1000)
         self.scan_bar.setMaximumHeight(16)
         self.scan_lbl = QLabel("")
         self.scan_lbl.setStyleSheet("color:#5c6170;font-size:11px;")
-        rowb.addWidget(self.scan_bar, 2)
-        rowb.addWidget(self.scan_lbl, 3)
-        rv.addLayout(rowb)
+        ra.addWidget(self.scan_bar, 2)
+        ra.addWidget(self.scan_lbl, 3)
+        self.scan_avancement.setVisible(False)
+
+        self.scan_run = QWidget()
+        rv = QVBoxLayout(self.scan_run)
+        rv.setContentsMargins(0, 0, 0, 0)
+        rv.setSpacing(2)
         self.scan_log = QPlainTextEdit()
         self.scan_log.setReadOnly(True)
         self.scan_log.setFont(QFont("Consolas", 8))
@@ -1973,6 +1989,9 @@ class CalcPanel(QWidget):
 
         l.addWidget(self.scan_info); l.addLayout(rowp); l.addLayout(f)
         l.addWidget(self.b_scan); l.addWidget(self.b_scan_again)
+        # Le journal du scan reste DANS la page : c'est un texte qu'on consulte, pas un
+        # indicateur qu'on surveille, et il a ici la place de s'étendre.
+        l.addWidget(self.scan_run)
         # `self.scan_run` — la barre d'avancement, le pourcentage, le nombre d'images et le
         # temps restant — N'EST PLUS AJOUTÉ ICI. Il rejoint les commandes d'animation sous la
         # zone défilante ; voir l'assemblage de la page, plus bas.
@@ -2061,7 +2080,7 @@ class CalcPanel(QWidget):
         # et la surface d'énergie, qui s'étirent tous les deux — elle était donc poussée sous
         # le bord, au moment précis où l'on en a besoin, c'est-à-dire pendant que le calcul
         # tourne. Un indicateur d'avancement qu'il faut aller chercher n'indique rien.
-        ps.addWidget(self.scan_run)
+        ps.addWidget(self.scan_avancement)
         ps.addWidget(self.scan_slider)
         ps.addLayout(hb)
         # LE REPÈRE DÉSIGNE LE WIDGET POSÉ DANS L'ONGLET, et c'est maintenant le conteneur.
@@ -3111,6 +3130,8 @@ class CalcPanel(QWidget):
                 QTimer.singleShot(0, lambda: barre.verticalScrollBar().setValue(0))
         if hasattr(self, "scan_run"):
             self.scan_run.setVisible((not on) and bool(en_cours))
+        if hasattr(self, "scan_avancement"):
+            self.scan_avancement.setVisible((not on) and bool(en_cours))
         # LE JOURNAL DU BAS SE REPLIE PENDANT ET APRÈS LE SCAN.
         #
         # Pendant : l'onglet Scan a le sien, et les deux ensemble donnaient le même texte deux fois.
@@ -3131,6 +3152,24 @@ class CalcPanel(QWidget):
         self.b_cancel_pick.setVisible(bool(on))
         self.b_scan.setVisible(bool(on))
         self.b_scan_again.setVisible(not on)
+        # ON FORCE LE RECALCUL DU CALQUE, ET CE N'EST PAS UNE PRÉCAUTION.
+        #
+        # Masquer un widget suffit d'ordinaire à le retirer du calcul des tailles. Pas ici :
+        # mesure faite, la rangée des réglages — deux boîtes de couple, une case, une étiquette
+        # — gardait exactement 207 pixels alors que tout son contenu était caché, et ne tombait
+        # à zéro qu'après `invalidate()` puis `activate()` explicites. La page étant dans une
+        # zone défilante, Qt ne repropage pas de lui-même l'invalidation jusqu'au calque
+        # intérieur.
+        #
+        # Ces 207 pixels sont la bande vide que l'utilisateur voit au-dessus du graphe une fois
+        # le scan terminé : de la place réservée à des réglages qui ne sont plus là, prise sur
+        # le résultat qu'on est venu regarder.
+        page = getattr(self, "_scan_scroll", None)
+        page = page.widget() if page is not None else None
+        if page is not None and page.layout() is not None:
+            page.layout().invalidate()
+            page.layout().activate()
+            page.adjustSize()
 
     _level_sync = False
 
