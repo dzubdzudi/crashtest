@@ -321,6 +321,52 @@ INSPIRED: List[Tuple[str, str]] = [
 # ----------------------------------------------------------------------------- journal des versions
 CHANGELOG: List[Release] = [
     Release(
+        "0.90.0", "2027-01-02",
+        "Les réglages acceptés sont enfin appliqués, un calcul RMN se rouvre, l'axe du "
+        "spectre se lit",
+        added=[
+            "<b>Davantage de graduations sur l'axe RMN, quelle que soit l'étendue.</b> Le pas "
+            "suit la fenêtre affichée et s'arrête sur un nombre rond : entre sept et treize "
+            "repères chiffrés partout, de 0–220 ppm jusqu'à 7,20–7,40, avec des traits "
+            "secondaires entre eux.",
+        ],
+        fixed=[
+            "<b>La taille du chat bloquait à 200 px et le nombre à 8.</b> Les contrôles "
+            "avaient été élargis à 1 000 et 20 ; les fonctions qui RELISENT la valeur bornaient "
+            "encore aux anciennes limites. La valeur saisie était donc enregistrée, puis "
+            "rabotée à chaque lecture — le logiciel disait oui et faisait non. Les bornes ne "
+            "sont plus écrites qu'à un seul endroit, et un test vérifie que les contrôles s'y "
+            "accordent.",
+            "<b>Un calcul RMN ne laissait rien pour le rouvrir.</b> Le message « ce résultat ne "
+            "garde ni dossier de calcul ni code de reproductibilité » disait exactement la "
+            "vérité : le panneau RMN inscrivait son résultat avec les deux champs VIDES. Les "
+            "correctifs précédents portaient sur la lecture de ces données — justes, et sans "
+            "objet, puisque rien n'était écrit. Deux chemins mènent à un calcul RMN ; le "
+            "panneau de calcul fabriquait son code depuis toujours, celui-ci jamais. Une "
+            "obligation tenue à un endroit sur deux ne tient pas.",
+            "<b>Un « except » muet transformait une faute de frappe en défaut de "
+            "comportement.</b> Le code de reproductibilité lisait <code>a.element</code>, "
+            "attribut qui n'existe pas — il s'appelle <code>el</code>. L'exception était "
+            "avalée, le code ressortait vide, et le symptôme se manifestait à l'autre bout du "
+            "logiciel. L'échec s'inscrit désormais dans le journal.",
+            "<b>« sept » se lisait comme un nombre.</b> C'est l'abréviation conventionnelle de "
+            "septuplet, identique en anglais — et au-dessus d'un massif elle se lit d'abord "
+            "comme le chiffre. Remplacée par « hept ». Les noms longs des massifs n'étaient par "
+            "ailleurs traduits nulle part : ils restaient en français dans l'interface "
+            "anglaise.",
+            "<b>Le zoom à la molette et le déplacement au glissé sont retirés</b>, avec leur "
+            "ligne d'aide. La molette sert d'abord à faire défiler le panneau : un tracé qui "
+            "la capture piège le geste le plus banal. Le cadrage se règle au chiffre, dans les "
+            "champs d'intervalle.",
+            "<b>L'avancement du scan n'avait pas disparu : il était sous le bord.</b> "
+            "Pourcentage, nombre d'images et temps restant se trouvaient dans la zone "
+            "défilante, après le graphe et la surface d'énergie qui s'étirent tous les deux. "
+            "Ils sont épinglés avec les commandes d'animation. Le plafond du graphe passe de "
+            "480 à 240 pixels — celui de l'étape précédente valait encore le double de ce "
+            "qu'il faut.",
+        ],
+    ),
+    Release(
         "0.89.0", "2027-01-01",
         "Le clair de lune et le Lacrimosa sont maintenant JOUÉS, l'escalade du chat est "
         "retirée, les oreilles raccourcies d'un quart",

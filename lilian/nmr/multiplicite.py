@@ -49,7 +49,16 @@ NOMS = {1: "singulet", 2: "doublet", 3: "triplet", 4: "quadruplet", 5: "quintupl
         6: "sextuplet", 7: "septuplet"}
 
 #: Abréviations usuelles, celles qu'on écrit dans une partie expérimentale.
-ABREGES = {1: "s", 2: "d", 3: "t", 4: "q", 5: "quint", 6: "sext", 7: "sept"}
+#:
+#: « SEPT » A ÉTÉ REMPLACÉ PAR « hept ».
+#: C'est l'abréviation conventionnelle de « septuplet », et elle est la même en anglais, où
+#: « sept » abrège *septet*. Elle a pourtant dû partir : sur un spectre, au-dessus d'un massif,
+#: « sept » se lit d'abord comme le nombre SEPT — l'utilisateur l'a signalé comme un mot
+#: français resté dans l'interface anglaise, et il avait raison de le signaler, puisque c'est
+#: bien ainsi qu'on le lit. Une étiquette juste mais ambiguë vaut moins qu'une étiquette sans
+#: ambiguïté : « hept » renvoie à *heptuplet*, terme également reçu, et ne se confond avec
+#: aucun nombre.
+ABREGES = {1: "s", 2: "d", 3: "t", 4: "q", 5: "quint", 6: "sext", 7: "hept"}
 
 POLAIRES = ("O", "N", "S")
 
