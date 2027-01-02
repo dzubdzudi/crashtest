@@ -238,10 +238,17 @@ class LOngletScanNeMontreQueSonPropreBouton(unittest.TestCase):
                          "le curseur d'animation est dans la zone qui défile")
 
     def test_le_graphe_du_scan_a_un_plafond(self):
-        """Sans maximum, il prend toute la hauteur que l'étirement lui accorde."""
+        """Sans maximum, il prend toute la hauteur que l'étirement lui accorde.
+
+        La valeur exacte a été resserrée depuis : 480 pixels ne suffisaient pas, l'utilisateur
+        ne voyait toujours rien dessous. Le lot suivant vérifie la borne courante ; ici on ne
+        garde que l'exigence qui ne dépend pas du réglage — qu'un plafond EXISTE, et qu'il
+        laisse tout de même de quoi lire une courbe.
+        """
         w = self._panneau()
+        self.assertGreater(w.scan_plot.maximumHeight(), 0, "le graphe n'a aucun plafond")
         self.assertLessEqual(w.scan_plot.maximumHeight(), 600)
-        self.assertGreaterEqual(w.scan_plot.maximumHeight(), 300)
+        self.assertGreaterEqual(w.scan_plot.maximumHeight(), 180)
 
 
 class LesReglagesDuChat(unittest.TestCase):
