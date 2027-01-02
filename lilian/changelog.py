@@ -321,6 +321,52 @@ INSPIRED: List[Tuple[str, str]] = [
 # ----------------------------------------------------------------------------- journal des versions
 CHANGELOG: List[Release] = [
     Release(
+        "0.91.0", "2027-01-02",
+        "Des spectres exportés lisibles, un résultat RMN qui se rouvre en entier, et la place "
+        "rendue à l'onglet Scan",
+        added=[
+            "<b>Un bouton « Appliquer les changements » pour les réglages du chat.</b> "
+            "Appliquer ce réglage détruit et recrée les chats : c'est une opération, pas un "
+            "aperçu qu'on ajuste en continu. En tapant « 80 » au clavier, l'étape "
+            "intermédiaire « 8 » s'appliquait aussi. Un repère signale qu'un changement "
+            "attend.",
+            "<b>Les figures de spectre portent un cadre</b> et des graduations tournées vers "
+            "l'intérieur, comme un spectre publié.",
+        ],
+        fixed=[
+            "<b>Un chat portait « 888 » sur le flanc.</b> Les rosettes du bengal étaient deux "
+            "ovales fermés posés aux mêmes fractions de chaque barre : sur un corps horizontal "
+            "aux barres régulières, cela fait une grille de trois colonnes par deux rangées, et "
+            "l'œil y lit des chiffres. Une vraie rosette est un anneau INCOMPLET, et deux "
+            "rosettes voisines ne sont jamais de même taille ni alignées : la correction est "
+            "aussi la plus juste.",
+            "<b>Les spectres exportés étaient illisibles.</b> L'export à 600 points par pouce "
+            "redimensionne le tracé à quatre mille pixels et le fait redessiner — le principe "
+            "est bon, il supposait que le dessin s'adapte à la taille qu'on lui donne. Il ne "
+            "s'adaptait pas : polices, graduations, épaisseurs et marges étaient écrites en "
+            "pixels fixes, réglées pour une fenêtre de sept cents. Les chiffres de l'axe "
+            "occupaient trois millièmes de la largeur. Tout passe désormais par un facteur "
+            "d'échelle, y compris le calcul des positions — sans quoi les raies se "
+            "retrouvaient décalées par rapport à leurs propres graduations.",
+            "<b>Un résultat RMN ne se rouvrait qu'à moitié.</b> Le remplissage des "
+            "informations tenait la référence pour un dictionnaire des écrans du TMS par "
+            "noyau ; le moteur rend parfois un simple nombre. L'exception tombait EN PLEIN "
+            "MILIEU : le spectre et le tableau étaient posés, les informations non, et la "
+            "réouverture s'annonçait en échec. Les deux formes sont acceptées.",
+            "<b>Deux cents pixels réservés pour rien dans l'onglet Scan.</b> Replier les "
+            "réglages les masque, mais la rangée gardait exactement 207 pixels : la page étant "
+            "dans une zone défilante, Qt ne repropage pas l'invalidation jusqu'au calque "
+            "intérieur, et il faut la demander. C'est la bande vide au-dessus du graphe, prise "
+            "sur le résultat qu'on vient regarder.",
+            "<b>L'avancement du scan sortait encore de la fenêtre.</b> Il était noyé dans un "
+            "bloc contenant aussi un journal de quatre-vingt-seize pixels : l'épingler "
+            "épinglait le journal, et la barre — en haut du bloc — sortait malgré tout. Ce sont "
+            "deux choses de nature différente, l'une qu'on surveille et l'autre qu'on "
+            "consulte ; les réunir obligeait à les traiter pareil. L'avancement est désormais "
+            "un bandeau de seize pixels, épinglé ; le journal reste dans la page.",
+        ],
+    ),
+    Release(
         "0.90.0", "2027-01-02",
         "Les réglages acceptés sont enfin appliqués, un calcul RMN se rouvre, l'axe du "
         "spectre se lit",
