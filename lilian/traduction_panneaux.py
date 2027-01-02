@@ -3316,6 +3316,95 @@ RAPPORT: Dict[str, str] = {
     'Enregistrement impossible : %s': 'Saving failed: %s',
     'Tirage %d : force maximale (kJ/mol/nm)': 'Pull %d: maximum force (kJ/mol/nm)',
     'Tirage %d : travail total (kJ/mol)': 'Pull %d: total work (kJ/mol)',
+    # ---- Lot 101 : textes que le détecteur laissait passer (repli d'accents) ----
+    "{auteur} — code sous licence <b>MIT</b>. Les logiciels embarqués restent sous leurs licences respectives (deux d'entre eux, smina et Open Babel, sont sous GPL-2.0) : voir le tableau ci-dessous et l'onglet <b>Crédits</b>.":
+        '{auteur} — code under the <b>MIT</b> licence. The bundled programs stay under their own licences (two of them, smina and Open Babel, are under GPL-2.0): see the table below and the <b>Credits</b> tab.',
+    "la plateforme graphique demandée n'est pas disponible sur cette machine : choisis la plateforme CPU. Le journal dit si le greffon CUDA est fourni avec Lilian — auquel cas c'est le matériel ou le pilote qui manque, et la même version marchera telle quelle sur une machine équipée.":
+        'the requested graphics platform is not available on this machine: pick the CPU platform. The log says whether the CUDA plugin ships with Lilian — in which case it is the hardware or the driver that is missing, and this very build will run as it is on a machine that has one.',
+    "la simulation a divergé pendant « %s », au pas %d : une coordonnée est devenue NaN.%s\n  Quand une force atteint quelques millions de kJ/mol/nm, c'est presque toujours l'une de ces trois causes, dans cet ordre : deux atomes superposés (regarde la distance au voisin ci-dessus — en dessous de 0,8 Å, c'est elle) ; un ligand mal paramétré, dont les ordres de liaison ou la charge nette sont faux (donne son SMILES dans les réglages pour lever le doute) ; un pas de temps trop grand pour les contraintes choisies (2 fs demande que les liaisons avec l'hydrogène soient contraintes, ou bien la répartition de masse des hydrogènes).":
+        'the simulation blew up during “%s”, at step %d: a coordinate became NaN.%s\n  When a force reaches a few million kJ/mol/nm, it is almost always one of these three causes, in this order: two overlapping atoms (look at the nearest-neighbour distance above — below 0.8 Å, that is the one); a badly parameterised ligand, whose bond orders or net charge are wrong (give its SMILES in the settings to settle the doubt); a time step too large for the chosen constraints (2 fs requires that bonds to hydrogen be constrained, or else hydrogen mass repartitioning).',
+    "le pas de temps est de %.1f fs alors que les hydrogènes pèsent %.3f u, c'est-à-dire que la répartition de masse n'est PAS appliquée. Au-delà de 2 fs, un pas ne tient que si les hydrogènes ont été alourdis ; sinon le pas dépasse la période des vibrations qui subsistent et la trajectoire diverge — tôt, et toujours. Deux remèdes, au choix : ramener le pas à 2 fs, ou cocher « HMR » dans les réglages et REFAIRE LA PRÉPARATION, l'alourdissement se décidant à la construction du système.":
+        'the time step is %.1f fs while the hydrogens weigh %.3f u, that is, mass repartitioning is NOT applied. Beyond 2 fs, a step only holds if the hydrogens have been made heavier; otherwise the step exceeds the period of the vibrations that remain and the trajectory blows up — early, and always. Two remedies, as you prefer: bring the step back to 2 fs, or tick “HMR” in the settings and REDO THE PREPARATION, since the extra mass is decided when the system is built.',
+    "Hydrogènes échangeables (O–H, N–H, S–H) : leur déplacement expérimental provient en grande partie de liaisons hydrogène INTERMOLÉCULAIRES, qu'un calcul sur molécule isolée — même avec un solvant implicite — ne contient pas. Mesuré sur l'éthanol à PBE0/def2-SVP : le OH ressort à +0,14 ppm avec C-PCM/CDCl₃ et à −0,52 ppm sans solvant, contre environ 2,6 ppm observé, tandis que CH₂ (3,50 contre 3,72) et CH₃ (0,99 contre 1,25) sont justes. Ces lignes sont marquées d'un ⚠ dans le tableau. Le bouton « Calibrer les H échangeables… » permet de recaler à partir d'un déplacement mesuré dans vos conditions, qui dépendent du solvant, de la concentration et de la température.":
+        'Exchangeable hydrogens (O–H, N–H, S–H): their experimental shift comes largely from INTERMOLECULAR hydrogen bonds, which a calculation on an isolated molecule — even with an implicit solvent — does not contain. Measured on ethanol at PBE0/def2-SVP: the OH comes out at +0.14 ppm with C-PCM/CDCl₃ and at −0.52 ppm without solvent, against about 2.6 ppm observed, while CH₂ (3.50 against 3.72) and CH₃ (0.99 against 1.25) are right. These rows are marked with a ⚠ in the table. The “Calibrate exchangeable H…” button lets you rescale from a shift measured under your own conditions, which depend on the solvent, the concentration and the temperature.',
+    'pKa : aucun groupe reconnu pour cet atome':
+        'pKa: no group recognised for this atom',
+    'aucune pose écartée':
+        'no pose discarded',
+    'code inconnu dans cette banque':
+        'code unknown in this bank',
+    'préparation du ligand impossible (':
+        'ligand preparation failed (',
+    'aucun ligand : docking aveugle sur toute la protéine':
+        'no ligand: blind docking over the whole protein',
+    "aucune n'a passé l'essai : OpenMM choisira":
+        'none passed the test: OpenMM will choose',
+    'aucune protéine trouvée dans la trajectoire.':
+        'no protein found in the trajectory.',
+    "aucun carbone : la RMN 13C/1H n'a pas d'objet ici":
+        'no carbon: 13C/1H NMR has no object here',
+    "aucun conformère n'a abouti (voir le journal)":
+        'no conformer completed (see the log)',
+    'Carte ESP (potentiel électrostatique)':
+        'ESP map (electrostatic potential)',
+    'Carte ESP après optimisation':
+        'ESP map after optimisation',
+    'Mémoire insuffisante. Réduis le nombre de fils de calcul dans « Extras », ou prends une base plus petite.':
+        'Not enough memory. Reduce the number of compute threads in “Extras”, or pick a smaller basis set.',
+    'aucun électron : singulet par défaut':
+        'no electron: singlet by default',
+    ' — aucun électron célibataire':
+        ' — no unpaired electron',
+    'aucun atome transmis à xtb.':
+        'no atom passed to xtb.',
+    "Carte ESP : xtb n'a pas écrit de fonction d'onde. ":
+        'ESP map: xtb wrote no wavefunction. ',
+    'le fichier ne porte aucun élément':
+        'the file carries no element',
+    "Ce n'est PAS un état de transition : aucune fréquence imaginaire. La recherche est retombée sur un minimum.":
+        'This is NOT a transition state: no imaginary frequency. The search fell back onto a minimum.',
+    'aucune cible de docking indiquée':
+        'no docking target given',
+    'docking : aucune pose notée':
+        'docking: no pose scored',
+    'Couleur des points critiques':
+        'Critical point colour',
+    "Nulle aux points critiques et aux noyaux. Utile pour situer les points critiques à l'œil : ils sont les creux de cette carte.":
+        'Zero at the critical points and at the nuclei. Useful for spotting critical points by eye: they are the troughs of this map.',
+    "aucun carbone α : ce fichier n'est pas une protéine":
+        'no α carbon: this file is not a protein',
+    'aucun moteur trouvé':
+        'no engine found',
+    'État : rendu par la CARTE':
+        'State: rendered by the GRAPHICS CARD',
+    "pas d'application Qt en cours":
+        'no Qt application running',
+    'Impossible de rouvrir cette campagne :\n\n%s':
+        'This campaign cannot be reopened:\n\n%s',
+    "Cette campagne n'a pas pu être rouverte : %s\n\nSes fichiers sont intacts dans %s — rien n'est perdu.":
+        'This campaign could not be reopened: %s\n\nIts files are intact in %s — nothing is lost.',
+    'Résultat non enregistré sur le disque (%s) : la réouverture ne marchera pas pour ce calcul.':
+        'Result not saved to disk (%s): reopening will not work for this run.',
+    'Supprimer cette session, ses molécules et ses résultats ?':
+        'Delete this session, its molecules and its results?',
+    'le dossier de cette campagne est introuvable :\n%s':
+        'the folder of this campaign cannot be found:\n%s',
+    'Campagne rouverte depuis %s — %d molécule(s) retenue(s), %d bloc(s) au bilan. Les fichiers sont dans ce dossier.':
+        'Campaign reopened from %s — %d molecule(s) kept, %d block(s) in the summary. The files are in that folder.',
+    'Les molécules encore en course à la fin, avec toutes les propriétés calculées.':
+        'The molecules still in the running at the end, with every computed property.',
+    'Chaîne non reconstruite (%s) : les fichiers restent accessibles.':
+        'Chain not rebuilt (%s): the files remain accessible.',
+    '              les réglages ci-dessus disent le niveau, la base, le solvant et la charge.':
+        '              the settings above give the level, the basis set, the solvent and the charge.',
+    "Enthalpie de liaison en solvant implicite GBn2, sans aucun terme d'entropie : à utiliser pour CLASSER des ligands sur une même protéine, jamais comme une énergie libre absolue.":
+        'Binding enthalpy in the GBn2 implicit solvent, with no entropy term at all: use it to RANK ligands on one and the same protein, never as an absolute free energy.',
+    "    ATTENTION : le plus petit côté de la boîte est INFÉRIEUR à deux fois la coupure. Chaque atome voit alors plusieurs images du même voisin, et les forces n'ont plus de sens.":
+        '    WARNING: the smallest side of the box is SMALLER than twice the cutoff. Each atom then sees several images of the same neighbour, and the forces no longer mean anything.',
+    "<br><span style='color:#C0392B'>Au-delà d'une centaine d'images, prévoyez un niveau semi-empirique ou une petite base : chaque image est une optimisation complète.</span>":
+        "<br><span style='color:#C0392B'>Beyond a hundred or so frames, plan for a semi-empirical level or a small basis set: every frame is a full optimisation.</span>",
+    '</code>) : <b>rien à télécharger, rien à installer, aucun bouton à cliquer</b>. Tout fonctionne hors ligne.':
+        '</code>): <b>nothing to download, nothing to install, no button to click</b>. Everything works offline.',
 }
 
 # ===================================================================================================

@@ -1402,6 +1402,10 @@ class CalcPanel(QWidget):
         # hauteurs minimales tombent à zéro, et la poignée devient visible et large de sept pixels.
         scroll = QScrollArea()
         scroll.setWidget(cfg)
+        # GARDÉS SOUS LA MAIN POUR MESURER LA HAUTEUR RÉELLEMENT UTILE DU BANDEAU.
+        # Le `sizeHint` d'une zone défilante ne dit rien de ce qu'elle contient : c'est pour cela
+        # que le partage se rabattait sur une fraction forfaitaire de la fenêtre.
+        self._cfg_scroll, self._cfg_inner = scroll, cfg
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QScrollArea.NoFrame)
         scroll.setMinimumHeight(0)
@@ -1851,7 +1855,7 @@ class CalcPanel(QWidget):
         # de ce qu'il faut : l'utilisateur ne voyait toujours rien sous le graphe. Une courbe
         # d'énergie sur une dizaine d'images se lit parfaitement sur deux cent quarante pixels,
         # et tout ce qu'on prend au-delà, on le prend à ce qui vient dessous.
-        self.scan_plot.setMaximumHeight(240)
+        self.scan_plot.setMaximumHeight(self.HAUTEUR_MINIMALE_DU_GRAPHE)
         self.scan_slider = QSlider(Qt.Horizontal); self.scan_slider.valueChanged.connect(self._scan_pick)
         hb = QHBoxLayout()
         self.b_play = BoutonEtroit("▶ Animer"); self.b_play.clicked.connect(self._scan_play)
@@ -2041,6 +2045,12 @@ class CalcPanel(QWidget):
         pv.addLayout(rowx)
         self.pes_box.setVisible(False)
         l.addWidget(self.pes_box, 2)
+        # UN RESSORT EN FIN DE PAGE. Sans lui, quand plus rien ne peut s'étirer — le graphe est
+        # plafonné, la surface d'énergie est masquée — Qt répartit la place en trop ENTRE les
+        # lignes : un grand blanc sous la barre d'onglets, un autre avant les boutons. Le ressort
+        # recueille ce qui reste, en bas, où il ne sépare rien.
+        l.addStretch(0)
+        self._ressort_du_scan = l.itemAt(l.count() - 1)
         # LES COMMANDES D'ANIMATION NE DÉFILENT PAS. Voir l'assemblage juste en dessous.
         # ---- L'onglet Scan DÉFILE.
         #
@@ -3119,6 +3129,9 @@ class CalcPanel(QWidget):
         if on:
             self._proposer_xtb_pour_le_scan()
             self._deplier_journal()              # on prépare un calcul : le journal reprend sa place
+            # Et la place, comme pour la configuration du calcul ordinaire : on prépare un scan.
+            if getattr(self, "_results_room", False):
+                self._give_room_to_results(force=True, pour_configuration=True)
             # ET ON REMONTE EN HAUT DE LA PAGE.
             #
             # Les réglages reparaissaient au-dessus du bouton de lancement, mais la page restait
@@ -3170,6 +3183,13 @@ class CalcPanel(QWidget):
             page.layout().invalidate()
             page.layout().activate()
             page.adjustSize()
+        # ET REPLIER REND LA PLACE AU RÉSULTAT, symétriquement du dépliage.
+        #
+        # Déplier puis replier laissait le bandeau à la hauteur donnée aux réglages : la courbe se
+        # retrouvait plus à l'étroit APRÈS un aller-retour qu'avant, ce qui n'a aucun sens. Un
+        # repli libère de la place ; elle doit être rendue à ce qu'on regarde.
+        if not on and getattr(self, "_results_room", False):
+            self._repartager(pour_lecture=bool(getattr(self, "scan_frames", None)))
 
     _level_sync = False
 
@@ -3414,7 +3434,16 @@ class CalcPanel(QWidget):
         try:
             sur_le_scan = (index == self.SCAN_TAB)
             if getattr(self, "launch", None) is not None:
+                avant = self.launch.isVisible()
                 self.launch.setVisible(not sur_le_scan)
+                # LE PARTAGE SE REFAIT QUAND LE CONTENU DU BANDEAU CHANGE, ET SEULEMENT ALORS.
+                #
+                # Masquer le bouton libère sa hauteur, mais le répartiteur garde la taille qu'il
+                # avait donnée au bandeau : la place libérée restait vide au lieu de revenir au
+                # résultat. Le refaire à CHAQUE changement d'onglet serait pire — cela effacerait
+                # la séparation que l'utilisateur vient peut-être de déplacer à la main.
+                if avant != (not sur_le_scan) and getattr(self, "_results_room", False):
+                    self._repartager(pour_lecture=bool(getattr(self, "scan_frames", None)))
         except RuntimeError:
             return
         try:
@@ -3436,6 +3465,10 @@ class CalcPanel(QWidget):
         # résultat, on atterrissait donc sur la courbe accompagnée d'un texte disant de dessiner une
         # molécule, comme si rien n'avait été calculé.
         if getattr(self, "scan_frames", None):
+            # ON VIENT LIRE UN RÉSULTAT, PAS EN PRÉPARER UN. Le partage « configuration » donnait
+            # 58 % de la hauteur à des réglages repliés, et le reste — la courbe, les boutons
+            # d'animation, le tableau — se retrouvait comprimé sous la fenêtre.
+            self._repartager(pour_lecture=True)
             return
         try:
             m = self.get_mol() if callable(getattr(self, "get_mol", None)) else None
@@ -3594,6 +3627,14 @@ class CalcPanel(QWidget):
         self.setup.setVisible(bool(on))
         self.b_solv.setVisible(bool(on))
         self.b_cfg_again.setVisible(not on)
+        # RAMENER LES RÉGLAGES, C'EST AUSSI LEUR RAMENER LEUR PLACE.
+        #
+        # Le bandeau est réduit dès qu'on regarde un résultat : le rendre à nouveau visible sans
+        # lui rendre sa hauteur le laissait à l'étroit dans une zone défilante de quelques
+        # dizaines de pixels, et il fallait tirer la séparation à la main pour s'en servir. Le
+        # bouton promet de ramener la configuration ; il doit la ramener utilisable.
+        if on and getattr(self, "_results_room", False):
+            self._give_room_to_results(force=True, pour_configuration=True)
         if not on:
             self.b_cfg_again.setText(_tr("Modifier la configuration  (%s · %s)")
                                      % (self.setup.slug(), self.task))
@@ -4514,6 +4555,100 @@ class CalcPanel(QWidget):
             except Exception:
                 pass
 
+    def _hauteur_utile_du_haut(self) -> int:
+        """Hauteur dont le bandeau du haut a RÉELLEMENT besoin, ici et maintenant.
+
+        `self.split.widget(0).sizeHint()` ne peut pas répondre : ce bandeau contient une zone
+        défilante, dont le `sizeHint` vaut à peu près la même chose qu'elle soit vide ou pleine.
+        C'est la raison pour laquelle le partage se rabattait sur « au moins 30 % de la fenêtre »,
+        et c'est ce plancher forfaitaire qui réservait, sur l'onglet Scan, une grande bande vide
+        au-dessus des onglets : la configuration y est repliée et le bouton de lancement masqué,
+        de sorte que le bandeau n'a plus qu'un bouton à montrer — mais il gardait 30 % de la
+        hauteur, prise sur le résultat qu'on était venu regarder.
+
+        On additionne donc ce qui est VISIBLE : le contenu de la zone défilante, puis le bouton de
+        lancement s'il est encore là. Un widget masqué n'apporte rien, ce qui est précisément la
+        propriété qui manquait.
+        """
+        h = 0
+        inner = getattr(self, "_cfg_inner", None)
+        if inner is not None:
+            try:
+                h += inner.sizeHint().height()
+            except RuntimeError:
+                return self.split.widget(0).sizeHint().height()
+        lanceur = getattr(self, "launch", None)
+        if lanceur is not None:
+            try:
+                if lanceur.isVisible():
+                    h += lanceur.sizeHint().height()
+            except RuntimeError:
+                pass
+        return h + 12           # les marges et l'espacement du bandeau
+
+    HAUTEUR_MINIMALE_DU_GRAPHE = 240
+
+    def _ajuster_le_plafond_du_graphe(self) -> None:
+        """Le graphe du scan prend la place disponible, sans jamais repousser ce qui le suit.
+
+        DEUX DÉFAUTS OPPOSÉS, ET UNE SEULE CAUSE : UN PLAFOND ÉCRIT EN DUR.
+
+        Sans plafond, le graphe s'étirait et poussait le curseur et les boutons d'animation sous
+        le bord — « le graphe est trop grand, je vois pas le bouton animer ». Un plafond de 240
+        pixels l'a réglé, tant que le volet des résultats ne faisait que quatre cents pixels. Dès
+        qu'il en a fait sept cents, le même plafond a produit le défaut inverse : le graphe ne
+        pouvait plus grandir, et les trois cents pixels rendus au résultat sont partis en blancs
+        répartis entre les lignes.
+
+        Une hauteur fixe ne peut pas être juste dans les deux cas. On mesure donc ce que les
+        AUTRES lignes demandent, et le graphe reçoit le reste — jamais moins que ce qu'il faut
+        pour lire une courbe.
+        """
+        barre = getattr(self, "_scan_scroll", None)
+        graphe = getattr(self, "scan_plot", None)
+        if barre is None or graphe is None:
+            return
+        try:
+            page = barre.widget()
+            mise = page.layout() if page is not None else None
+            if mise is None:
+                return
+            autres = 0
+            for k in range(mise.count()):
+                item = mise.itemAt(k)
+                w = item.widget()
+                if w is None or w is graphe or not w.isVisible():
+                    continue
+                autres += w.sizeHint().height()
+            marges = mise.contentsMargins()
+            autres += marges.top() + marges.bottom() + mise.spacing() * max(0, mise.count() - 1)
+            dispo = barre.viewport().height() - autres
+            graphe.setMaximumHeight(max(self.HAUTEUR_MINIMALE_DU_GRAPHE, dispo))
+        except RuntimeError:
+            return
+
+    def _repartager(self, pour_lecture: bool = False) -> None:
+        """Refait le partage des volets SANS rien montrer ni masquer.
+
+        `_give_room_to_results` fait deux choses à la fois : elle fait APPARAÎTRE la zone des
+        résultats et le journal du bas, et elle répartit les hauteurs. La première est ce qu'il
+        faut au tout premier résultat ; la seconde est tout ce qu'il faut quand on se contente de
+        rendre une place libérée.
+
+        Les appeler ensemble a ramené le journal du bas pendant un scan, alors que la page du scan
+        montre déjà le sien : deux journaux à l'écran, dont l'un répète l'autre. L'affichage et la
+        répartition sont donc séparés ici, et ce qui était visible le reste.
+        """
+        etat_tabs = self.tabs.isVisible()
+        logw = getattr(self, "_logw", None)
+        etat_log = logw.isVisible() if logw is not None else None
+        self._give_room_to_results(force=True, pour_lecture=pour_lecture)
+        self.tabs.setVisible(etat_tabs)
+        if logw is not None and etat_log is not None:
+            logw.setVisible(etat_log)
+        from PySide6.QtCore import QTimer
+        QTimer.singleShot(0, self._ajuster_le_plafond_du_graphe)
+
     def _give_room_to_results(self, force: bool = False, pour_lecture: bool = False,
                               pour_configuration: bool = False):
         """Fait apparaître la partie résultats et lui donne sa place.
@@ -4547,15 +4682,24 @@ class CalcPanel(QWidget):
             return
         if pour_lecture:
             # La configuration garde de quoi rester identifiable, et les figures prennent le reste.
-            top = max(120, int(h * 0.18))
+            # 18 % DE LA FENÊTRE, MAIS JAMAIS PLUS QUE CE QUE LE BANDEAU A À MONTRER.
+            #
+            # Quand la configuration est repliée il ne lui reste qu'un bouton, et la fraction
+            # réserve alors une centaine de pixels de gris. Mesuré : ces pixels ne sont pas pris
+            # au journal du bas, qui reçoit au contraire 142 px au lieu de 131 — les trois volets
+            # se partagent ce qui reste, donc rétrécir le premier les sert tous les deux.
+            top = max(90, min(self._hauteur_utile_du_haut(), max(120, int(h * 0.18))))
             rest = h - top
             self.split.setSizes([top, int(rest * 0.82), int(rest * 0.18)])
             return
         # La configuration ne descend jamais sous la hauteur qu'il lui faut pour être LISIBLE EN ENTIER :
         # les deux listes, les mots-clés et la ligne « vous pourrez ensuite voir ». En dessous, on ne voit
         # plus que la moitié des mots-clés et il faut faire défiler pour savoir ce qu'on a coché.
-        need = self.split.widget(0).sizeHint().height()
-        top = max(int(h * 0.30), min(need, int(h * 0.55)))
+        # `max(30 % de la fenêtre, …)` réservait de la place à un contenu qui pouvait ne plus
+        # être affiché. La hauteur utile, elle, se mesure : elle suit le repli de la configuration
+        # et la disparition du bouton de lancement.
+        need = max(self._hauteur_utile_du_haut(), 90)
+        top = min(need, int(h * 0.55))
         rest = h - top
         self.split.setSizes([top, int(rest * 0.74), int(rest * 0.26)])
 

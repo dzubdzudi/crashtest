@@ -197,6 +197,14 @@ class MainWindow(QMainWindow):
         if kind == "dock_qtaimmm":
             self._rouvrir_qtaimmm(record)
             return
+        # LE CRIBLAGE A SA PROPRE FENÊTRE, ET SON PROPRE FORMAT D'ÉTAT.
+        #
+        # Il partait vers le panneau de docking, qui lit un `result.json` ; une campagne n'en écrit
+        # pas — elle garde son état dans `state.json`. La réouverture répondait donc que le dossier
+        # ne contenait aucun résultat exploitable, alors que les CSV y étaient tous.
+        if kind == "screen":
+            self._rouvrir_criblage(record)
+            return
         panel, dock = self.calc, self.calc_dock
         if kind.startswith("dock") or kind == "screen":
             panel, dock = self.dock_panel, self.dock_dock
@@ -224,6 +232,25 @@ class MainWindow(QMainWindow):
             # il doit être traduit AVANT que la raison n'y entre.
             QMessageBox.information(self, "Rouvrir le résultat",
                                     _tr("Impossible de rouvrir ce calcul :\n\n%s") % why)
+
+    def _rouvrir_criblage(self, record: dict):
+        """Rouvre une campagne de criblage : sa fenêtre, sa chaîne, son bilan, ses fichiers."""
+        from PySide6.QtWidgets import QMessageBox
+        self.open_screening()
+        fen = getattr(self, "_screen_win", None)
+        if fen is None:
+            return
+        try:
+            pourquoi = fen.rouvrir(record)
+        except Exception as e:
+            QMessageBox.warning(
+                self, "Rouvrir le résultat",
+                _tr("Cette campagne n'a pas pu être rouverte : %s\n\nSes fichiers sont intacts "
+                    "dans %s — rien n'est perdu.") % (tr_erreur(e), record.get("folder", "")))
+            return
+        if pourquoi:
+            QMessageBox.information(self, "Rouvrir le résultat",
+                                    _tr("Impossible de rouvrir cette campagne :\n\n%s") % pourquoi)
 
     def _rouvrir_qtaimmm(self, record: dict):
         """Rouvre une campagne QTAIM/MM : la fenêtre, puis sa galerie remplie depuis le disque."""
