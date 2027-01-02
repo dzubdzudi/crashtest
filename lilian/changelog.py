@@ -321,6 +321,43 @@ INSPIRED: List[Tuple[str, str]] = [
 # ----------------------------------------------------------------------------- journal des versions
 CHANGELOG: List[Release] = [
     Release(
+        "0.92.0", "2027-01-02",
+        "Un résultat RMN et une campagne de criblage qui se rouvrent vraiment, la place rendue "
+        "à la figure du scan, et trente-neuf textes français retrouvés",
+        fixed=[
+            "<b>Un calcul RMN n'écrivait aucun fichier de résultat.</b> Le panneau inscrivait "
+            "bien son calcul dans la liste des résultats, avec son dossier et son code — mais "
+            "personne n'écrivait jamais rien dans ce dossier. La réouverture, qui lit "
+            "<code>result.json</code>, ne pouvait que répondre que le dossier ne contenait aucun "
+            "résultat exploitable. Trois panneaux sur quatre écrivaient le leur ; celui-ci était "
+            "le seul à ne pas le faire, parce qu'il est le seul dont le moteur rend son résultat "
+            "en mémoire sans passer par un script de travail séparé.",
+            "<b>Une campagne de criblage partait vers le panneau de docking.</b> Ce panneau lit "
+            "<code>result.json</code> ; une campagne n'en écrit pas, elle garde son état dans "
+            "<code>state.json</code>. Le criblage a maintenant sa propre réouverture : la "
+            "chaîne de briques, le bilan par bloc et les CSV reviennent tels quels.",
+            "<b>Une bande vide au-dessus des onglets, sur la page du scan.</b> Le partage des "
+            "volets imposait au bandeau du haut une fraction fixe de la fenêtre. Une fraction ne "
+            "peut pas savoir que la configuration vient d'être repliée et que le bouton de "
+            "lancement est masqué : elle réservait plusieurs centaines de pixels à un seul "
+            "bouton, pris sur la figure qu'on venait regarder. La hauteur se mesure désormais.",
+            "<b>La figure du scan ne profitait pas de la place rendue.</b> Son plafond de "
+            "hauteur était écrit en dur. Sans plafond elle repoussait les boutons d'animation "
+            "hors de la fenêtre ; avec un plafond fixe, les pixels rendus repartaient en blancs "
+            "entre les lignes. Le plafond suit maintenant la place réellement offerte, sans "
+            "jamais descendre sous ce qu'il faut pour lire une courbe.",
+            "<b>Replier les réglages ne rendait pas leur place, et les déplier ne la reprenait "
+            "pas.</b> Un aller-retour laissait la courbe plus à l'étroit qu'avant.",
+            "<b>Trente-neuf textes français s'affichaient encore en anglais.</b> Le détecteur de "
+            "traductions manquantes les tenait pour traduits : il considérait comme traduite "
+            "toute chaîne que le traducteur rendait différente d'elle-même, or celui-ci replie "
+            "aussi les accents. Pour un nom de molécule ce repli EST la traduction — "
+            "« Acétone » donne « Acetone » — mais pour une phrase il ne traduit rien : un seul "
+            "accent en moins rendait invisible une phrase restée entièrement française. Le "
+            "critère est maintenant « le rendu n'est plus du français », et une entrée de table "
+            "tranche avant toute heuristique.",
+        ]),
+    Release(
         "0.91.0", "2027-01-02",
         "Des spectres exportés lisibles, un résultat RMN qui se rouvre en entier, et la place "
         "rendue à l'onglet Scan",
