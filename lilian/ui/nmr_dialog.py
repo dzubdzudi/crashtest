@@ -161,7 +161,18 @@ class StickPlot(QWidget):
         return grand, grand / sous
 
     def _x(self, ppm):
-        return 30 + (self.hi - ppm) / (self.hi - self.lo) * (self.width() - 44)
+        """L'abscisse d'un déplacement, en pixels. Les marges suivent l'échelle du dessin.
+
+        Elles étaient écrites en dur — 30 à gauche, 44 en tout. Sur une figure exportée quatre
+        mille pixels de large, une marge de trente pixels disparaît : le cadre et l'axe, eux,
+        sont tracés à l'échelle, de sorte que les raies se retrouvaient décalées par rapport à
+        leurs propres graduations. Une conversion de coordonnées doit employer les mêmes marges
+        que ce qui les dessine, faute de quoi la figure se ment à elle-même.
+        """
+        e = self._echelle()
+        gauche, droite = 34.0 * e, 12.0 * e
+        util = max(1.0, self.width() - gauche - droite)
+        return gauche + (self.hi - ppm) / max(1e-9, self.hi - self.lo) * util
 
     # ------------------------------------------------------------------ contenu
     def _massifs(self) -> List[Dict]:
@@ -188,17 +199,48 @@ class StickPlot(QWidget):
             vus[cle] = {"ppm": q["shift"], "conf": q["conf"], "n": n, "forme": forme}
         return list(vus.values())
 
+    #: Largeur pour laquelle toutes les dimensions de ce tracé ont été réglées. Voir `_echelle`.
+    LARGEUR_DE_REFERENCE = 760.0
+
+    def _echelle(self) -> float:
+        """Le facteur par lequel multiplier TOUTES les dimensions du dessin.
+
+        POURQUOI LES SPECTRES EXPORTÉS ÉTAIENT ILLISIBLES
+        --------------------------------------------------
+        L'export à 600 points par pouce ne capture pas l'écran : il REDIMENSIONNE le tracé à
+        quatre mille pixels de large et le fait redessiner à cette taille, ce qui donne des
+        traits nets au lieu d'une image agrandie. Le principe est bon ; il supposait seulement
+        que le dessin s'adapte à la taille qu'on lui donne.
+
+        Il ne s'adaptait pas. Les polices, les graduations, les épaisseurs de trait et les
+        marges étaient écrites en pixels fixes, réglés pour une fenêtre de sept cents pixels.
+        Portés tels quels sur quatre mille, les chiffres de l'axe occupaient trois millièmes de
+        la largeur : le fichier était juste, la figure inutilisable.
+
+        Tout passe donc par ce facteur. C'est la seule façon qu'une figure exportée ressemble à
+        ce qu'on voit à l'écran, en plus fin — et non en plus petit.
+        """
+        return max(0.75, min(8.0, self.width() / self.LARGEUR_DE_REFERENCE))
+
     def paintEvent(self, _):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
+        p.setRenderHint(QPainter.TextAntialiasing, True)
         p.fillRect(self.rect(), QColor("white"))
         w, h = self.width(), self.height()
-        base = h - 26
+        e = self._echelle()
+        marge_g, marge_d = 34.0 * e, 12.0 * e
+        base = h - 30.0 * e
         # De la place en haut pour les étiquettes : le nom du massif, et l'accolade avec le
         # nombre de hydrogènes quand il est demandé.
-        haut = 34 if self.montrer_integration else 20
-        p.setPen(QColor(110, 110, 110))
-        p.drawLine(30, base, w - 8, base)
+        haut = (34 if self.montrer_integration else 20) * e
+        # LE CADRE. Il n'y avait qu'une ligne d'axe ; un spectre publié se présente dans un
+        # cadre, qui donne une référence au regard et délimite la zone de mesure.
+        p.setPen(QPen(QColor(150, 150, 156), max(1.0, 1.1 * e)))
+        p.setBrush(Qt.NoBrush)
+        p.drawRect(QRectF(marge_g, 6.0 * e, w - marge_g - marge_d, base - 6.0 * e))
+        p.setPen(QPen(QColor(110, 110, 110), max(1.0, 1.3 * e)))
+        p.drawLine(QPointF(marge_g, base), QPointF(w - marge_d, base))
         # LE PAS SUIT L'ÉTENDUE AFFICHÉE.
         #
         # Il valait 1 ppm dès que l'étendue descendait sous 100, quelle qu'elle fût ensuite.
@@ -213,32 +255,46 @@ class StickPlot(QWidget):
         # 0,17 ppm ne se lit pas. Des traits SECONDAIRES, non étiquetés, subdivisent chaque
         # intervalle : ils donnent la position à l'œil sans encombrer de chiffres.
         grand, petit = self._pas_de_graduation()
-        p.setPen(QColor(170, 170, 176))
+        p.setPen(QPen(QColor(168, 168, 176), max(1.0, 0.9 * e)))
         v = math.floor(self.lo / petit) * petit
         while v <= self.hi + 1e-9:
             if v >= self.lo - 1e-9:
                 x = self._x(v)
-                p.drawLine(QPointF(x, base), QPointF(x, base + 3))
+                p.drawLine(QPointF(x, base), QPointF(x, base - 4.0 * e))
             v += petit
-        p.setPen(QColor(110, 110, 110))
+        p.setPen(QPen(QColor(90, 90, 96), max(1.0, 1.2 * e)))
+        chiffres = QFont(self.font())
+        chiffres.setPixelSize(max(9, int(round(12.0 * e))))
+        p.setFont(chiffres)
         decimales = max(0, min(3, -int(math.floor(math.log10(grand))) if grand < 1 else 0))
         v = math.floor(self.lo / grand) * grand
         while v <= self.hi + 1e-9:
             if v >= self.lo - 1e-9:
                 x = self._x(v)
-                p.drawLine(QPointF(x, base), QPointF(x, base + 6))
-                p.drawText(QRectF(x - 24, base + 7, 48, 14), Qt.AlignCenter,
+                # Les graduations pointent VERS L'INTÉRIEUR du cadre, comme sur un spectre
+                # publié : à l'extérieur, elles empiètent sur les chiffres.
+                p.drawLine(QPointF(x, base), QPointF(x, base - 8.0 * e))
+                p.drawText(QRectF(x - 40.0 * e, base + 3.0 * e, 80.0 * e, 18.0 * e),
+                           Qt.AlignHCenter | Qt.AlignTop,
                            ("%.*f" % (decimales, v)) if decimales else str(int(round(v))))
             v += grand
-        p.drawText(4, 14, _tr("δ (ppm)"))
+        titre = QFont(self.font())
+        titre.setPixelSize(max(10, int(round(13.0 * e))))
+        titre.setBold(True)
+        p.setFont(titre)
+        # Le libellé est posé À L'INTÉRIEUR du cadre, avec sa propre marge : collé au bord
+        # gauche, son delta était rogné d'un pixel ou deux — peu de chose, mais visible sur une
+        # figure destinée à être publiée.
+        p.drawText(QRectF(marge_g + 8.0 * e, 9.0 * e, 200.0 * e, 22.0 * e),
+                   Qt.AlignLeft | Qt.AlignTop, _tr("δ (ppm)"))
 
         massifs = self._massifs()
         mx = max([m["n"] for m in massifs], default=1)
         petite = QFont(self.font())
-        petite.setPixelSize(9)
+        petite.setPixelSize(max(8, int(round(10.5 * e))))
         for m in massifs:
             x = self._x(min(max(m["ppm"], self.lo), self.hi))
-            hauteur = (0.35 + 0.65 * m["n"] / mx) * (h - 52 - haut)
+            hauteur = (0.35 + 0.65 * m["n"] / mx) * (h - 52.0 * e - haut)
             couleur = QColor(*COLORS.get(m["conf"], COLORS["grey"]))
             forme = m["forme"]
             intensites = forme["intensites"] if forme else [1.0]
@@ -246,10 +302,11 @@ class StickPlot(QWidget):
             # totale qui porte le nombre de hydrogènes, pas la hauteur d'une raie.
             pic = max(intensites) or 1.0
             n_raies = len(intensites)
-            x0 = x - (n_raies - 1) * self.ECART_PX / 2.0
-            p.setPen(QPen(couleur, 2 if n_raies > 1 else 3))
+            ecart = self.ECART_PX * e
+            x0 = x - (n_raies - 1) * ecart / 2.0
+            p.setPen(QPen(couleur, (2 if n_raies > 1 else 3) * e))
             for k, inten in enumerate(intensites):
-                xi = x0 + k * self.ECART_PX
+                xi = x0 + k * ecart
                 p.drawLine(QPointF(xi, base), QPointF(xi, base - hauteur * inten / pic))
             sommet = base - hauteur
             if forme and n_raies > 1:
@@ -262,13 +319,15 @@ class StickPlot(QWidget):
                     # Δν ≈ J : le massif réel n'est plus un multiplet de Pascal. On le signale
                     # plutôt que de laisser croire que la forme dessinée est celle qu'on verra.
                     etiquette += " ?"
-                p.drawText(QRectF(x - 24, sommet - 14, 48, 12), Qt.AlignCenter, etiquette)
+                p.drawText(QRectF(x - 40.0 * e, sommet - 17.0 * e, 80.0 * e, 15.0 * e),
+                           Qt.AlignCenter, etiquette)
             if self.montrer_integration and m["n"] > 0 and self.preds[0]["nucleus"] == "1H":
-                self._accolade(p, x0 - 3, x0 + (n_raies - 1) * self.ECART_PX + 3,
-                               sommet - (26 if forme and n_raies > 1 else 16),
-                               _tr("%dH") % m["n"], petite)
+                self._accolade(p, x0 - 3.0 * e, x0 + (n_raies - 1) * ecart + 3.0 * e,
+                               sommet - (30.0 if forme and n_raies > 1 else 18.0) * e,
+                               _tr("%dH") % m["n"], petite, e)
 
-    def _accolade(self, p, gauche: float, droite: float, y: float, texte: str, police):
+    def _accolade(self, p, gauche: float, droite: float, y: float, texte: str, police,
+                  e: float = 1.0):
         """Une accolade COUCHÉE sur le massif, le nombre de hydrogènes au-dessus.
 
         C'est la notation d'une partie expérimentale : l'accolade embrasse le massif entier —
@@ -280,12 +339,12 @@ class StickPlot(QWidget):
         # UNE ACCOLADE TROP COURTE NE SE LIT PAS COMME UNE ACCOLADE : à dix pixels de large elle
         # ressemble à un accent circonflexe posé au hasard. On lui donne une largeur minimale,
         # quitte à déborder un peu du massif — ce que fait aussi une accolade tracée à la main.
-        LARGEUR_MIN = 26.0
+        LARGEUR_MIN = 26.0 * e
         if droite - gauche < LARGEUR_MIN:
             milieu = (gauche + droite) / 2.0
             gauche, droite = milieu - LARGEUR_MIN / 2.0, milieu + LARGEUR_MIN / 2.0
         milieu = (gauche + droite) / 2.0
-        creux = 5.0
+        creux = 5.0 * e
         che = QPainterPath()
         che.moveTo(gauche, y)
         che.quadTo(gauche, y - creux, gauche + creux, y - creux)
@@ -294,11 +353,12 @@ class StickPlot(QWidget):
         che.quadTo(milieu, y - creux, milieu + creux, y - creux)
         che.lineTo(droite - creux, y - creux)
         che.quadTo(droite, y - creux, droite, y)
-        p.setPen(QPen(QColor(110, 114, 126), 1.3))
+        p.setPen(QPen(QColor(110, 114, 126), max(1.0, 1.3 * e)))
         p.drawPath(che)
         p.setFont(police)
         p.setPen(QColor(60, 64, 74))
-        p.drawText(QRectF(milieu - 24, y - 2 * creux - 13, 48, 12), Qt.AlignCenter, texte)
+        p.drawText(QRectF(milieu - 40.0 * e, y - 2 * creux - 16.0 * e, 80.0 * e, 15.0 * e),
+                   Qt.AlignCenter, texte)
 
 
 class NmrDialog(QDialog):

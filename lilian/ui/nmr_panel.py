@@ -813,11 +813,32 @@ class NmrPanel(QWidget):
         h = ["<div style='font-family:sans-serif;font-size:12px'>"]
 
         # ---- référence
-        ref = res.get("reference") or {}
+        #
+        # LA RÉFÉRENCE N'A PAS TOUJOURS LA MÊME FORME, ET CE CODE N'EN CONNAISSAIT QU'UNE.
+        #
+        # Il appelait `.get("C")` dessus, c'est-à-dire qu'il la tenait pour un dictionnaire des
+        # écrans du TMS par noyau. Le moteur, lui, rend parfois un simple NOMBRE — l'écran
+        # unique employé pour référencer. Sur un tel résultat, la réouverture levait
+        # « 'float' object has no attribute 'get' » EN PLEIN MILIEU du remplissage : le tableau
+        # et le spectre étaient déjà posés, les informations ne l'étaient pas, et l'utilisateur
+        # voyait une réouverture à moitié faite sans comprendre laquelle des deux moitiés était
+        # la bonne.
+        #
+        # On accepte donc les deux formes, ce qui est le minimum pour une donnée relue d'un
+        # fichier écrit par une autre version du logiciel.
+        ref = res.get("reference")
+        if isinstance(ref, (int, float)):
+            ref = {"C": float(ref), "H": float(ref)}
+        elif not isinstance(ref, dict):
+            ref = {}
         h.append("<h3 style='margin:2px 0 4px'>%s</h3><table>" % _tr("Référence"))
         if ref:
-            h.append(ligne(_tr("Écran du TMS, carbone"), "σ(C) = %.2f ppm" % ref.get("C", float("nan"))))
-            h.append(ligne(_tr("Écran du TMS, hydrogène"), "σ(H) = %.2f ppm" % ref.get("H", float("nan"))))
+            def _sigma(cle):
+                v = ref.get(cle)
+                return ("σ(%s) = %.2f ppm" % (cle, float(v))) if isinstance(v, (int, float)) \
+                    else _tr("non enregistré")
+            h.append(ligne(_tr("Écran du TMS, carbone"), _sigma("C")))
+            h.append(ligne(_tr("Écran du TMS, hydrogène"), _sigma("H")))
             # Cette valeur vient du moteur, donc en français, et elle porte parfois une partie
             # variable (« TMS : construction impossible (…) ») : `tr_riche` sait traduire ce
             # qui est fixe sans toucher au reste.
