@@ -1847,7 +1847,11 @@ class CalcPanel(QWidget):
         # que l'étirement lui accorde et repousse tout ce qui le suit. Quatre cent quatre-vingts
         # pixels suffisent largement à lire une courbe d'énergie d'une dizaine d'images, et ce
         # qui reste profite à la surface d'énergie et aux boutons.
-        self.scan_plot.setMaximumHeight(480)
+        # DE 480 À 240 PIXELS. Le plafond posé à la version précédente était encore le double
+        # de ce qu'il faut : l'utilisateur ne voyait toujours rien sous le graphe. Une courbe
+        # d'énergie sur une dizaine d'images se lit parfaitement sur deux cent quarante pixels,
+        # et tout ce qu'on prend au-delà, on le prend à ce qui vient dessous.
+        self.scan_plot.setMaximumHeight(240)
         self.scan_slider = QSlider(Qt.Horizontal); self.scan_slider.valueChanged.connect(self._scan_pick)
         hb = QHBoxLayout()
         self.b_play = BoutonEtroit("▶ Animer"); self.b_play.clicked.connect(self._scan_play)
@@ -1968,7 +1972,10 @@ class CalcPanel(QWidget):
         self.scan_run.setVisible(False)
 
         l.addWidget(self.scan_info); l.addLayout(rowp); l.addLayout(f)
-        l.addWidget(self.b_scan); l.addWidget(self.b_scan_again); l.addWidget(self.scan_run)
+        l.addWidget(self.b_scan); l.addWidget(self.b_scan_again)
+        # `self.scan_run` — la barre d'avancement, le pourcentage, le nombre d'images et le
+        # temps restant — N'EST PLUS AJOUTÉ ICI. Il rejoint les commandes d'animation sous la
+        # zone défilante ; voir l'assemblage de la page, plus bas.
         l.addWidget(self.scan_plot, 1)
         # Les deux sorties d'un scan : les nombres pour les reprendre, l'image pour la figure.
         rs = QHBoxLayout()
@@ -2047,6 +2054,14 @@ class CalcPanel(QWidget):
         ps.setContentsMargins(0, 0, 0, 0)
         ps.setSpacing(3)
         ps.addWidget(scan_scroll, 1)
+        # L'AVANCEMENT EST ÉPINGLÉ AVEC LES COMMANDES, pour la même raison qu'elles.
+        #
+        # « t'as enlevé le pourcentage d'avancement, le nombre d'images et le temps restant » :
+        # rien n'avait été enlevé. La barre se trouvait dans la zone défilante, après le graphe
+        # et la surface d'énergie, qui s'étirent tous les deux — elle était donc poussée sous
+        # le bord, au moment précis où l'on en a besoin, c'est-à-dire pendant que le calcul
+        # tourne. Un indicateur d'avancement qu'il faut aller chercher n'indique rien.
+        ps.addWidget(self.scan_run)
         ps.addWidget(self.scan_slider)
         ps.addLayout(hb)
         # LE REPÈRE DÉSIGNE LE WIDGET POSÉ DANS L'ONGLET, et c'est maintenant le conteneur.

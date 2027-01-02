@@ -98,10 +98,28 @@ def cote_pour(chaton: bool) -> int:
     return max(24, int(taille() * (0.5 if chaton else 1.0)))
 
 
+#: Les bornes des réglages, DÉFINIES UNE SEULE FOIS.
+#:
+#: POURQUOI DES CONSTANTES PLUTÔT QUE DES NOMBRES ÉCRITS SUR PLACE
+#: ---------------------------------------------------------------
+#: Elles l'étaient : « 1000 » dans le réglage de la taille, « 200 » dans la fonction qui la
+#: relit ; « 20 » dans le compteur de chats, « 8 » dans la fonction qui le relit. Élargir les
+#: contrôles n'a donc rien changé — la valeur saisie était bien enregistrée, puis ramenée à
+#: l'ancienne borne à chaque lecture. L'utilisateur voyait un curseur qui monte jusqu'à mille
+#: et un chat qui refusait de dépasser deux cents, ce qui est la pire forme de défaut : le
+#: logiciel dit oui et fait non.
+#:
+#: Une borne écrite à deux endroits finit toujours par diverger, et rien ne le signale. Elles
+#: sont donc ici, et un test vérifie que les contrôles s'y accordent.
+TAILLE_MIN, TAILLE_MAX = 40, 1000
+NOMBRE_MAX = 20
+
+
 def taille() -> int:
     """Côté du sprite, en pixels."""
     try:
-        return max(40, min(200, int(_reglages().value(CLE_TAILLE, CS.TAILLE))))
+        return max(TAILLE_MIN, min(TAILLE_MAX,
+                                   int(_reglages().value(CLE_TAILLE, CS.TAILLE))))
     except (TypeError, ValueError):
         return CS.TAILLE
 
@@ -522,13 +540,13 @@ _CHATS: List["FenetreChat"] = []
 def nombre() -> int:
     """Combien de chats. ZÉRO par défaut."""
     try:
-        return max(0, min(8, int(_reglages().value(CLE_NOMBRE, 0))))
+        return max(0, min(NOMBRE_MAX, int(_reglages().value(CLE_NOMBRE, 0))))
     except (TypeError, ValueError):
         return 0
 
 
 def poser_nombre(n: int):
-    _reglages().setValue(CLE_NOMBRE, max(0, min(8, int(n))))
+    _reglages().setValue(CLE_NOMBRE, max(0, min(NOMBRE_MAX, int(n))))
 
 
 def chats() -> List["FenetreChat"]:
@@ -606,7 +624,7 @@ class FenetreReglageChat(QDialog):
         rang0 = QHBoxLayout()
         rang0.addWidget(QLabel(_tr("Nombre de chats :")))
         self.nombre = QSpinBox()
-        self.nombre.setRange(0, 20)
+        self.nombre.setRange(0, NOMBRE_MAX)
         self.nombre.setValue(nombre())
         self.nombre.setToolTip(_tr("Zéro par défaut, vingt au plus. Chaque chat est "
                                    "indépendant : sa robe, son âge et ce qu'il fait lui "
@@ -622,7 +640,7 @@ class FenetreReglageChat(QDialog):
         rang = QHBoxLayout()
         rang.addWidget(QLabel(_tr("Taille :")))
         self.taille = QSpinBox()
-        self.taille.setRange(40, 1000)
+        self.taille.setRange(TAILLE_MIN, TAILLE_MAX)
         self.taille.setSuffix(" px")
         self.taille.setValue(taille())
         rang.addWidget(self.taille)

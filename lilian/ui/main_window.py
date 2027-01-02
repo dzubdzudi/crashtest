@@ -602,11 +602,26 @@ class MainWindow(QMainWindow):
         return self.calc.ouvrir_neb()
 
     def _nmr_result(self, res):
+        """Inscrit un calcul RMN dans la liste des résultats de la session.
+
+        LE DOSSIER ET LE CODE ÉTAIENT PASSÉS VIDES, et c'est toute l'explication de
+        « le double-clic ne rouvre rien ». Les deux derniers arguments valaient `""` : la
+        liste recevait une entrée qui ne désignait aucun calcul, et la réouverture répondait —
+        correctement — qu'il n'y avait rien à rouvrir. On ne peut pas rouvrir ce qu'on n'a
+        jamais noté.
+
+        Les paramètres aussi étaient lus aux mauvaises clés : `res["level"]` et
+        `res["solvent"]` n'existent pas à la racine du résultat, de sorte que la ligne
+        affichait deux fois « None » dans la liste.
+        """
         try:
-            self._record_result("nmr", "RMN quantique (GIAO)",
-                                {"level": res.get("level"), "solvent": res.get("solvent")},
-                                {"n": len(res.get("preds") or []), "reference": res.get("reference_how")},
-                                "", "")
+            params = dict(res.get("params") or {})
+            self._record_result(
+                "nmr", "RMN quantique (GIAO)",
+                params or {"level": res.get("level"), "solvent": res.get("solvent")},
+                {"n": len(res.get("preds") or []),
+                 "reference": res.get("reference_how")},
+                res.get("code") or "", res.get("dir") or "")
         except Exception:
             pass
 
